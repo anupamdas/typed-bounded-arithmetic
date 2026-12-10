@@ -1,0 +1,8 @@
+-Q theories MuPV
+theories/Types.v
+theories/Terms.v
+theories/Semantics.v
+theories/Formulas.v
+theories/ProofSystems.v
+theories/BasicTheory.v
+theories/Summary.v

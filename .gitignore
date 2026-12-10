@@ -20,6 +20,18 @@
 *.vrb
 paper/main.pdf
 
+# Rocq / Coq build artifacts
+*.vo
+*.vos
+*.vok
+*.glob
+.*.aux
+.lia.cache
+.nia.cache
+rocq/Makefile.coq
+rocq/Makefile.coq.conf
+rocq/.Makefile.coq.d
+
 # OS / editor files
 .DS_Store
 *~

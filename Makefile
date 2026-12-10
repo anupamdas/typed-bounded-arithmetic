@@ -1,12 +1,16 @@
 PAPER_DIR := paper
+ROCQ_DIR := rocq
 MAIN_TEX := $(PAPER_DIR)/main.tex
 MAIN_PDF := $(PAPER_DIR)/main.pdf
 
-.PHONY: all paper clean distclean
+.PHONY: all paper rocq clean distclean
 
-all: paper
+all: paper rocq
 
 paper: $(MAIN_PDF)
+
+rocq:
+	$(MAKE) -C $(ROCQ_DIR)
 
 $(MAIN_PDF): $(MAIN_TEX) $(PAPER_DIR)/references.bib
 	@if command -v latexmk >/dev/null 2>&1; then \
@@ -32,3 +36,4 @@ distclean:
 	else \
 		$(MAKE) clean && rm -f $(MAIN_PDF); \
 	fi
+	$(MAKE) -C $(ROCQ_DIR) clean
