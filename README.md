@@ -1,4 +1,4 @@
-# typed-bounded-arithmetic
+# Typed Bounded Arithmetic
 
 A development and **100% axiom-free Rocq mechanisation** of Cook's $\mathsf{PV}$ (and logical extensions) in multi-sorted first-order logic over algebraic and positive inductive datatypes.
 
