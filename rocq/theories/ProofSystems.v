@@ -8,7 +8,7 @@
     - Section 3.2 & Definition 3.5: Non-logical axioms (D1)-(D5), (S1)-(S5),
       (N1)-(N2), conditional Cobham unfolding (I1), and bounded substructure
       induction (Delta^sqsubset_0-IND), defining [muIPV] and [muPV] (as well
-      as the multi-sorted hierarchy theories [muS^i_2] of Definition 7.3).
+      as the multi-sorted hierarchy theories [muS^i_2] of Definition 7.4).
     - Appendix A (Definition A.1, Figure 2, Proposition A.2): Context-indexed
       multi-sorted Natural Deduction calculi [ND^i_mu] and [ND^c_mu] and
       their exact equivalence [prop_A_2_hilbert_nd_equiv] with the Hilbert
@@ -1283,7 +1283,7 @@ Inductive muPV_axiom (m : mode) : ctx -> fm -> Prop :=
     is_Delta0 phi ->
     muPV_axiom m G (SubInd_fm m tau rho u phi).
 
-(** Theory abbreviations (Definition 3.5 & Definition 7.3) *)
+(** Theory abbreviations (Definition 3.5 & Definition 7.4) *)
 Definition muIPV_prv : ctx -> fm -> Prop :=
   hilbert_prv Intuitionistic (muPV_axiom Intuitionistic).
 
@@ -1296,7 +1296,7 @@ Definition muIPV_nd : ctx -> list fm -> fm -> Prop :=
 Definition muPV_nd : ctx -> list fm -> fm -> Prop :=
   nd_prv Classical (muPV_axiom Classical).
 
-(** The multi-sorted Polynomial Hierarchy theories [\mu S^i_2] (Definition 7.3) *)
+(** The multi-sorted Polynomial Hierarchy theories [\mu S^i_2] (Definition 7.4) *)
 Inductive muSi2_axiom (i : nat) : ctx -> fm -> Prop :=
 | Ax_Si2_Base : forall G phi,
     muPV_axiom Classical G phi ->
@@ -1311,7 +1311,7 @@ Inductive muSi2_axiom (i : nat) : ctx -> fm -> Prop :=
 Definition muSi2_prv (i : nat) : ctx -> fm -> Prop :=
   hilbert_prv Classical (muSi2_axiom i).
 
-(** Definition 7.3: [\mu S^0_2] is literally [\mu\mathsf{PV}]. *)
+(** Definition 7.4: [\mu S^0_2] is literally [\mu\mathsf{PV}]. *)
 Theorem muSi2_zero_iff_muPV : forall G phi,
   muSi2_prv 0 G phi <-> muPV_prv G phi.
 Proof.
