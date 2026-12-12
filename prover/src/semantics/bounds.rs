@@ -197,7 +197,8 @@ pub fn expand_monomials(p: &MPoly) -> BTreeMap<Vec<(usize, usize)>, usize> {
         MPoly::Add(a, b) => {
             let mut acc = expand_monomials(a);
             for (k, v) in expand_monomials(b) {
-                *acc.entry(k).or_insert(0) += v;
+                let slot = acc.entry(k).or_insert(0);
+                *slot = (*slot).saturating_add(v);
             }
             acc.retain(|_, v| *v > 0);
             acc
@@ -205,11 +206,13 @@ pub fn expand_monomials(p: &MPoly) -> BTreeMap<Vec<(usize, usize)>, usize> {
         MPoly::Mul(a, b) => {
             let ma = expand_monomials(a);
             let mb = expand_monomials(b);
-            let mut acc = BTreeMap::new();
+            let mut acc: BTreeMap<Vec<(usize, usize)>, usize> = BTreeMap::new();
             for (ka, va) in &ma {
                 for (kb, vb) in &mb {
                     let key = mul_mono(ka, kb);
-                    *acc.entry(key).or_insert(0) += va * vb;
+                    let prod = va.saturating_mul(*vb);
+                    let slot = acc.entry(key).or_insert(0);
+                    *slot = (*slot).saturating_add(prod);
                 }
             }
             acc.retain(|_, v| *v > 0);
@@ -226,8 +229,8 @@ fn mul_mono(a: &[(usize, usize)], b: &[(usize, usize)]) -> Vec<(usize, usize)> {
     map.into_iter().filter(|(_, p)| *p > 0).collect()
 }
 
-/// Format an `MPoly` as a simplified human-readable polynomial in `|x_0|, |x_1|, ...`.
-pub fn format_mpoly(p: &MPoly) -> String {
+/// Format an `MPoly` as a simplified human-readable polynomial using `param_names` when present.
+pub fn format_mpoly_named(p: &MPoly, param_names: &[String]) -> String {
     let monos = expand_monomials(p);
     if monos.is_empty() {
         return "0".to_string();
@@ -239,10 +242,14 @@ pub fn format_mpoly(p: &MPoly) -> String {
         } else {
             let mut var_parts = Vec::with_capacity(vars.len());
             for (v, pow) in vars {
+                let label = match param_names.get(v) {
+                    Some(name) if !name.is_empty() => name.clone(),
+                    _ => format!("x_{}", v),
+                };
                 if pow == 1 {
-                    var_parts.push(format!("|x_{}|", v));
+                    var_parts.push(format!("|{}|", label));
                 } else {
-                    var_parts.push(format!("|x_{}|^{}", v, pow));
+                    var_parts.push(format!("|{}|^{}", label, pow));
                 }
             }
             let mono_str = var_parts.join("*");
@@ -254,6 +261,11 @@ pub fn format_mpoly(p: &MPoly) -> String {
         }
     }
     terms.join(" + ")
+}
+
+/// Format an `MPoly` as a simplified human-readable polynomial in `|x_0|, |x_1|, ...`.
+pub fn format_mpoly(p: &MPoly) -> String {
+    format_mpoly_named(p, &[])
 }
 
 impl fmt::Display for MPoly {

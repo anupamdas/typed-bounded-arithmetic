@@ -1,0 +1,698 @@
+// Standard library tally natural numbers (sort N1 = mu X. 1 + X) in intuitionistic muIPV.
+module std_tally
+
+import std.bool
+
+def pred (n : N1) : N1 :=
+  case out(n) {
+    inl u => 0
+  | inr m => m
+  }
+
+def is_zero (n : N1) : Two :=
+  case out(n) {
+    inl u => tt
+  | inr m => ff
+  }
+
+def monus (a : N1) (b : N1) : N1 :=
+  iter[N1](b, z => case z {
+    inl u => a
+  | inr r => pred(r)
+  }, a)
+
+def n1_leb (a : N1) (b : N1) : Two := is_zero(monus(a, b))
+
+def n1_eqb (a : N1) (b : N1) : Two := band(n1_leb(a, b), n1_leb(b, a))
+
+theorem succ_neq_zero (n : N1) : succ(n) != 0 [muIPV] := by {
+  intro h;
+  have hsym : 0 = succ(n) := by {
+    sym
+    exact h
+  }
+  have hdis : inl[One, N1](()) = inr[One, N1](n) := by {
+    trans out(0) {
+      simp_eq
+    } {
+      trans out(succ(n)) {
+        cong (x => out(x)) hsym
+      } {
+        simp_eq
+      }
+    }
+  }
+  apply ax_d3_disj((), n) {
+    exact hdis
+  }
+}
+
+theorem succ_inj (a : N1) (b : N1) : succ(a) = succ(b) -> a = b [muIPV] := by {
+  intro h;
+  trans pred(succ(a)) {
+    simp_eq
+  } {
+    trans pred(succ(b)) {
+      cong (x => pred(x)) h
+    } {
+      simp_eq
+    }
+  }
+}
+
+theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+  n1_ind n {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
+  n1_ind m {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem add_comm (m : N1) (n : N1) : m + n = n + m [muIPV] := by {
+  n1_ind m {
+    zero =>
+      simp
+      rw add_n_zero(n)
+      refl
+  | succ k ih =>
+      simp
+      rw ih
+      rw add_succ_r(n, k)
+      refl
+  }
+}
+
+theorem add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) [muIPV] := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem mul_n_zero (n : N1) : n * 0 = 0 [muIPV] := by {
+  n1_ind n {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      exact ih
+  }
+}
+
+theorem mul_succ_r (m : N1) (n : N1) : m * succ(n) = (m * n) + m [muIPV] := by {
+  n1_ind m {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      rw add_succ_r(n + (k * n), k)
+      rw add_assoc(n, k * n, k)
+      simp_eq
+  }
+}
+
+theorem mul_comm (m : N1) (n : N1) : m * n = n * m [muIPV] := by {
+  n1_ind m {
+    zero =>
+      simp
+      sym
+      exact mul_n_zero(n)
+  | succ k ih =>
+      simp
+      rw ih
+      rw mul_succ_r(n, k)
+      rw add_comm(n, n * k)
+      refl
+  }
+}
+
+theorem mul_distrib_l (a : N1) (b : N1) (c : N1) : a * (b + c) = (a * b) + (a * c) [muIPV] := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      have hmid : c + ((k * b) + (k * c)) = (k * b) + (c + (k * c)) := by {
+        rw <- add_assoc(c, k * b, k * c)
+        rw add_comm(c, k * b)
+        rw add_assoc(k * b, c, k * c)
+        refl
+      }
+      rw add_assoc(b, c, (k * b) + (k * c))
+      rw hmid
+      rw <- add_assoc(b, k * b, c + (k * c))
+      refl
+  }
+}
+
+theorem n1_le_succ (x : N1) : x <= succ(x) [muIPV] := by {
+  apply ax_s4(N1, x, inr[One, N1](x)) {
+    right
+    apply ax_s3_r(One, x, x) {
+      right
+      refl
+    }
+  }
+}
+
+theorem n1_le_zero (n : N1) : 0 <= n [muIPV] := by {
+  n1_ind n {
+    zero => refl
+  | succ k ih =>
+      trans_sub k {
+        exact ih
+      } {
+        exact n1_le_succ(k)
+      }
+  }
+}
+
+theorem n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 [muIPV] := by {
+  intro h;
+  have hdisj : a = 0 \/ a <= inl[One, N1](()) := by {
+    apply ax_s4(N1, a, inl[One, N1](())) {
+      exact h
+    }
+  }
+  cases_or hdisj {
+    heq => exact heq
+  | hsub =>
+      have hinl : a <= () := by {
+        have h3 : bot \/ a <= () := by {
+          apply ax_s3_l(N1, a, ()) {
+            exact hsub
+          }
+        }
+        cases_or h3 {
+          hbot =>
+            exfalso
+            exact hbot
+        | h1 => exact h1
+        }
+      }
+      exfalso
+      apply ax_s1(a) {
+        exact hinl
+      }
+  }
+}
+
+theorem n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <= b [muIPV] := by {
+  intro h;
+  have h1 : a = succ(b) \/ a <= inr[One, N1](b) := by {
+    apply ax_s4(N1, a, inr[One, N1](b)) {
+      exact h
+    }
+  }
+  cases_or h1 {
+    heq =>
+      left
+      exact heq
+  | hr =>
+      have h2 : bot \/ a <= b := by {
+        apply ax_s3_r(One, a, b) {
+          exact hr
+        }
+      }
+      cases_or h2 {
+        hbot =>
+          exfalso
+          exact hbot
+      | hsub =>
+          right
+          exact hsub
+      }
+  }
+}
+
+theorem n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) [muIPV] := by {
+  n1_ind b {
+    zero =>
+      intro h;
+      have ha0 : a = 0 := by {
+        apply n1_zero_sub_elim(a) {
+          exact h
+        }
+      }
+      rw ha0
+      refl
+  | succ k ih =>
+      intro h;
+      have hdisj : a = succ(k) \/ a <= k := by {
+        apply n1_sub_succ_elim(a, k) {
+          exact h
+        }
+      }
+      cases_or hdisj {
+        heq =>
+          rw heq
+          refl
+      | hsub =>
+          trans_sub succ(k) {
+            apply ih {
+              exact hsub
+            }
+          } {
+            exact n1_le_succ(succ(k))
+          }
+      }
+  }
+}
+
+theorem n1_not_succ_le_self (k : N1) : ~(succ(k) <= k) [muIPV] := by {
+  n1_ind k {
+    zero =>
+      intro h;
+      have heq : succ(0) = 0 := by {
+        apply n1_zero_sub_elim(succ(0)) {
+          exact h
+        }
+      }
+      apply succ_neq_zero(0) {
+        exact heq
+      }
+  | succ m ih =>
+      intro h;
+      have hdisj : succ(succ(m)) = succ(m) \/ succ(succ(m)) <= m := by {
+        apply n1_sub_succ_elim(succ(succ(m)), m) {
+          exact h
+        }
+      }
+      cases_or hdisj {
+        heq =>
+          have hm : succ(m) = m := by {
+            apply succ_inj(succ(m), m) {
+              exact heq
+            }
+          }
+          apply ih {
+            rw hm
+            refl
+          }
+      | hsub =>
+          apply ih {
+            trans_sub succ(succ(m)) {
+              exact n1_le_succ(succ(m))
+            } {
+              exact hsub
+            }
+          }
+      }
+  }
+}
+
+theorem n1_le_antisym (b : N1) (a : N1) : a <= b -> b <= a -> a = b [muIPV] := by {
+  n1_ind b {
+    zero =>
+      intro hab;
+      intro hba;
+      apply n1_zero_sub_elim(a) {
+        exact hab
+      }
+  | succ k ih =>
+      intro hab;
+      intro hba;
+      have hdisj : a = succ(k) \/ a <= k := by {
+        apply n1_sub_succ_elim(a, k) {
+          exact hab
+        }
+      }
+      cases_or hdisj {
+        heq => exact heq
+      | hsub =>
+          exfalso
+          apply n1_not_succ_le_self(k) {
+            trans_sub a {
+              exact hba
+            } {
+              exact hsub
+            }
+          }
+      }
+  }
+}
+
+theorem le_add_r (a : N1) (b : N1) : a <= a + b [muIPV] := by {
+  n1_ind b {
+    zero =>
+      rw add_n_zero(a)
+      refl
+  | succ k ih =>
+      rw add_succ_r(a, k)
+      trans_sub a + k {
+        exact ih
+      } {
+        exact n1_le_succ(a + k)
+      }
+  }
+}
+
+theorem le_add_l (a : N1) (b : N1) : b <= a + b [muIPV] := by {
+  rw add_comm(a, b)
+  exact le_add_r(b, a)
+}
+
+theorem add_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c + a <= c + b [muIPV] := by {
+  n1_ind c {
+    zero =>
+      intro h;
+      simp
+      exact h
+  | succ k ih =>
+      intro h;
+      simp
+      apply n1_sub_succ_mono(k + b, k + a) {
+        apply ih {
+          exact h
+        }
+      }
+  }
+}
+
+theorem add_le_mono (a : N1) (b : N1) (c : N1) (d : N1) : a <= b -> c <= d -> a + c <= b + d [muIPV] := by {
+  intro hab;
+  intro hcd;
+  trans_sub a + d {
+    apply add_le_mono_l(a, c, d) {
+      exact hcd
+    }
+  } {
+    rw add_comm(a, d)
+    rw add_comm(b, d)
+    apply add_le_mono_l(d, a, b) {
+      exact hab
+    }
+  }
+}
+
+theorem norm_add_eq (a : N1) (b : N1) : succ(succ(succ(|a + b|))) = |a| + |b| [muIPV] := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem norm_succ_add_le (a : N1) (b : N1) : |succ(a + b)| <= |a| + |b| [muIPV] := by {
+  have h1 : |succ(a + b)| = succ(succ(|a + b|)) := by { simp_eq }
+  rw h1
+  rw <- norm_add_eq(a, b)
+  exact n1_le_succ(succ(succ(|a + b|)))
+}
+
+theorem pred_le (n : N1) : pred(n) <= n [muIPV] := by {
+  n1_ind n {
+    zero =>
+      simp
+      refl
+  | succ k ih =>
+      simp
+      exact n1_le_succ(k)
+  }
+}
+
+theorem monus_zero_r (a : N1) : monus(a, 0) = a [muIPV] := by {
+  unfold_iter {
+    simp
+    refl
+  }
+  simp_eq
+}
+
+theorem monus_le (a : N1) (b : N1) : monus(a, b) <= a [muIPV] := by {
+  n1_ind b {
+    zero =>
+      rw monus_zero_r(a)
+      refl
+  | succ k ih =>
+      have heq : monus(a, succ(k)) = pred(monus(a, k)) := by {
+        unfold_iter {
+          simp
+          trans_sub |monus(a, k)| {
+            apply ax_s5_norm_mono(pred(monus(a, k)), monus(a, k)) {
+              exact pred_le(monus(a, k))
+            }
+          } {
+            apply ax_s5_norm_mono(monus(a, k), a) {
+              exact ih
+            }
+          }
+        }
+        simp_eq
+      }
+      rw heq
+      trans_sub monus(a, k) {
+        exact pred_le(monus(a, k))
+      } {
+        exact ih
+      }
+  }
+}
+
+theorem monus_succ_r (a : N1) (k : N1) : monus(a, succ(k)) = pred(monus(a, k)) [muIPV] := by {
+  unfold_iter {
+    simp
+    trans_sub |monus(a, k)| {
+      apply ax_s5_norm_mono(pred(monus(a, k)), monus(a, k)) {
+        exact pred_le(monus(a, k))
+      }
+    } {
+      apply ax_s5_norm_mono(monus(a, k), a) {
+        exact monus_le(a, k)
+      }
+    }
+  }
+  simp_eq
+}
+
+theorem monus_succ_succ (b : N1) (a : N1) : monus(succ(a), succ(b)) = monus(a, b) [muIPV] := by {
+  n1_ind b {
+    zero =>
+      rw monus_succ_r(succ(a), 0)
+      rw monus_zero_r(succ(a))
+      rw monus_zero_r(a)
+      simp_eq
+  | succ k ih =>
+      rw monus_succ_r(succ(a), succ(k))
+      rw ih
+      rw monus_succ_r(a, k)
+      refl
+  }
+}
+
+theorem monus_diag (n : N1) : monus(n, n) = 0 [muIPV] := by {
+  n1_ind n {
+    zero => exact monus_zero_r(0)
+  | succ k ih =>
+      rw monus_succ_succ(k, k)
+      exact ih
+  }
+}
+
+theorem n1_zero_or_succ_pred (r : N1) : r = 0 \/ r = succ(pred(r)) [muIPV] := by {
+  n1_ind r {
+    zero =>
+      left
+      refl
+  | succ k ih =>
+      right
+      simp_eq
+  }
+}
+
+theorem le_add_monus (a : N1) (b : N1) : a <= b + monus(a, b) [muIPV] := by {
+  n1_ind b {
+    zero =>
+      rw monus_zero_r(a)
+      simp
+      refl
+  | succ k ih =>
+      rw monus_succ_r(a, k)
+      have hdisj : monus(a, k) = 0 \/ monus(a, k) = succ(pred(monus(a, k))) := by {
+        exact n1_zero_or_succ_pred(monus(a, k))
+      }
+      cases_or hdisj {
+        h0 =>
+          have hak : a <= k := by {
+            trans_sub k + monus(a, k) {
+              exact ih
+            } {
+              rw h0
+              rw add_n_zero(k)
+              refl
+            }
+          }
+          trans_sub k {
+            exact hak
+          } {
+            trans_sub k + pred(monus(a, k)) {
+              exact le_add_r(k, pred(monus(a, k)))
+            } {
+              simp
+              exact n1_le_succ(k + pred(monus(a, k)))
+            }
+          }
+      | hs =>
+          have heq : k + monus(a, k) = succ(k) + pred(monus(a, k)) := by {
+            rw hs
+            simp
+            exact add_succ_r(k, pred(monus(a, k)))
+          }
+          rw <- heq
+          exact ih
+      }
+  }
+}
+
+theorem le_imp_monus_eq_zero (b : N1) (a : N1) : a <= b -> monus(a, b) = 0 [muIPV] := by {
+  n1_ind b {
+    zero =>
+      intro h;
+      have ha0 : a = 0 := by {
+        apply n1_zero_sub_elim(a) {
+          exact h
+        }
+      }
+      rw ha0
+      exact monus_zero_r(0)
+  | succ k ih =>
+      intro h;
+      have hdisj : a = succ(k) \/ a <= k := by {
+        apply n1_sub_succ_elim(a, k) {
+          exact h
+        }
+      }
+      cases_or hdisj {
+        heq =>
+          rw heq
+          exact monus_diag(succ(k))
+      | hsub =>
+          have hk0 : monus(a, k) = 0 := by {
+            apply ih {
+              exact hsub
+            }
+          }
+          rw monus_succ_r(a, k)
+          rw hk0
+          simp_eq
+      }
+  }
+}
+
+theorem is_zero_eq_tt_iff (n : N1) : is_zero(n) = tt <-> n = 0 [muIPV] := by {
+  n1_ind n {
+    zero =>
+      split {
+        intro h;
+        refl
+      } {
+        intro h;
+        simp_eq
+      }
+  | succ k ih =>
+      split {
+        intro h;
+        have hft : ff = tt := by {
+          trans is_zero(succ(k)) {
+            simp_eq
+          } {
+            exact h
+          }
+        }
+        exfalso
+        apply ff_neq_tt {
+          exact hft
+        }
+      } {
+        intro h;
+        exfalso
+        apply succ_neq_zero(k) {
+          exact h
+        }
+      }
+  }
+}
+
+theorem n1_leb_eq_tt_iff (a : N1) (b : N1) : n1_leb(a, b) = tt <-> a <= b [muIPV] := by {
+  split {
+    intro h;
+    have hm : monus(a, b) = 0 := by {
+      apply is_zero_eq_tt_iff(monus(a, b)) {
+        exact h
+      }
+    }
+    trans_sub b + monus(a, b) {
+      exact le_add_monus(a, b)
+    } {
+      rw hm
+      rw add_n_zero(b)
+      refl
+    }
+  } {
+    intro h;
+    apply is_zero_eq_tt_iff(monus(a, b)) {
+      apply le_imp_monus_eq_zero(b, a) {
+        exact h
+      }
+    }
+  }
+}
+
+theorem n1_eqb_eq_tt_iff (a : N1) (b : N1) : n1_eqb(a, b) = tt <-> a = b [muIPV] := by {
+  split {
+    intro h;
+    have hpair : n1_leb(a, b) = tt /\ n1_leb(b, a) = tt := by {
+      apply band_eq_tt_iff(n1_leb(a, b), n1_leb(b, a)) {
+        exact h
+      }
+    }
+    cases_and hpair { (h1, h2) =>
+      have hab : a <= b := by {
+        apply n1_leb_eq_tt_iff(a, b) {
+          exact h1
+        }
+      }
+      have hba : b <= a := by {
+        apply n1_leb_eq_tt_iff(b, a) {
+          exact h2
+        }
+      }
+      apply n1_le_antisym(b, a) {
+        exact hab
+      } {
+        exact hba
+      }
+    }
+  } {
+    intro h;
+    apply band_eq_tt_iff(n1_leb(a, b), n1_leb(b, a)) {
+      split {
+        apply n1_leb_eq_tt_iff(a, b) {
+          rw h
+          refl
+        }
+      } {
+        apply n1_leb_eq_tt_iff(b, a) {
+          rw h
+          refl
+        }
+      }
+    }
+  }
+}

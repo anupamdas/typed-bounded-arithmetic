@@ -4,6 +4,7 @@
 pub mod extract;
 pub mod format;
 pub mod kernel;
+pub mod lsp;
 pub mod rocq_bridge;
 pub mod semantics;
 pub mod surface;

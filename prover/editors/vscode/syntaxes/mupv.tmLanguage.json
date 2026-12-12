@@ -1,0 +1,86 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "muPV",
+  "scopeName": "source.mupv",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#holes" },
+    { "include": "#keywords" },
+    { "include": "#tactics" },
+    { "include": "#types" },
+    { "include": "#budgets" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.mupv",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.mupv",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "holes": {
+      "patterns": [
+        {
+          "name": "variable.other.hole.mupv",
+          "match": "\\?[A-Za-z_][A-Za-z0-9_]*|\\?(?![A-Za-z0-9_])"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.mupv",
+          "match": "\\b(module|import|as|type|rec|def|theorem|by|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|succ|default|absurd|emp)\\b"
+        }
+      ]
+    },
+    "tactics": {
+      "patterns": [
+        {
+          "name": "entity.name.function.tactic.mupv",
+          "match": "\\b(intro|bintro|have|rw|simp|simp_eq|n1_ring|n1_linarith|unfold_iter|sub_auto|contradiction|discriminate|decide|delta0_lem|by_cases|sym|refl|cong|trans|trans_sub|split|left|right|exfalso|bexists|apply|exact|assumption|trivial|cases|cases_sum|cases_and|cases_or|cases_exists|bcases_exists|by_lem|n1_ind|list_ind|tree_ind|sub_ind)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.mupv",
+          "match": "\\b(Zero|One|Two|N1|W2|PureTree|List|Rose|mu)\\b"
+        }
+      ]
+    },
+    "budgets": {
+      "patterns": [
+        {
+          "name": "constant.language.footprint.mupv",
+          "match": "\\[(?:muIPV|muPV|muIS2\\([0-9]+\\)|muS2\\([0-9]+\\))\\]"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.mupv",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.mupv",
+          "match": "<=_norm|<-|->|=>|:=|<=|>=|!=|/\\\\|\\\\/|~|[=+*|<>]"
+        }
+      ]
+    }
+  }
+}

@@ -3159,16 +3159,28 @@ fn interpret_module_entries(
         for (p_idx, ty) in cur_entry.ctx.iter().enumerate() {
             ctx_vars.push((ng.fresh(&format!("arg{}", p_idx)), ty.clone()));
         }
-        let res = interpret_cproof(ng, &thm_env, &cur_entry.ctx, &ctx_vars, &[], &cur_entry.proof)?;
-        cur_entry.target_goal = res.goal.clone();
-        let clean_w = simplify_htm(ng, &res.wc);
-        thm_env.push(InterpretedThm {
-            ctx_vars,
-            goal: cur_entry.orig_goal.clone(),
-            u_ty: res.u_ty,
-            v_ty: res.v_ty,
-            w_tm: clean_w,
-        });
+        let (expected_u_ty, expected_v_ty) = dialectica_types(&cur_entry.target_goal);
+        if expected_u_ty == HTy::Unit {
+            thm_env.push(InterpretedThm {
+                ctx_vars,
+                goal: cur_entry.orig_goal.clone(),
+                u_ty: expected_u_ty,
+                v_ty: expected_v_ty,
+                w_tm: HTm::HUnit,
+            });
+        } else {
+            let res =
+                interpret_cproof(ng, &thm_env, &cur_entry.ctx, &ctx_vars, &[], &cur_entry.proof)?;
+            cur_entry.target_goal = res.goal.clone();
+            let clean_w = simplify_htm(ng, &res.wc);
+            thm_env.push(InterpretedThm {
+                ctx_vars,
+                goal: cur_entry.orig_goal.clone(),
+                u_ty: res.u_ty,
+                v_ty: res.v_ty,
+                w_tm: clean_w,
+            });
+        }
         c_entries.push(cur_entry);
     }
     Ok((c_entries, thm_env))

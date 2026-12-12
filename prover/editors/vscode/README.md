@@ -1,0 +1,16 @@
+# muPV VS Code Extension
+
+Lightweight syntax highlighting and zero-dependency LSP 3.17 integration for `.mupv` bounded-arithmetic developments via `mupv lsp`.
+
+## Features
+
+- Syntax highlighting for sorts (`Zero`, `One`, `Two`, `N1`, `W2`, `PureTree`, `List`, `Rose`, `mu`), footprints (`[muIPV]`, `[muPV]`, `[muIS2(i)]`, `[muS2(i)]`), `rec def ... bounded_by`, tactics (`n1_ind`, `list_ind`, `tree_ind`, `sub_ind`, `n1_ring`, `n1_linarith`, `decide`, `sub_auto`, `contradiction`, `discriminate`), and interactive goal holes (`?`, `?label`).
+- Live parse/elaboration/kernel diagnostics and interactive goal-hole context inspection (`textDocument/publishDiagnostics`).
+- Hover tooltips (`textDocument/hover`) displaying Theorem 2.11 size/cost polynomial bounds on `def`/`rec def`, footprints and Witness/KPT extractability on `theorem`s, and goal-hole states on `?` / `?label`.
+- Document outline (`textDocument/documentSymbol`) for `type`, `def`/`rec def`, and `theorem` declarations.
+
+## Local Setup
+
+1. Build the `mupv` binary (`make prover` at repo root) and add `prover/target/debug` to `PATH` (or configure `mupv.executablePath` in VS Code settings).
+2. Symlink `prover/editors/vscode` into `~/.vscode/extensions/mupv-vscode` (or launch VS Code with `--extensionDevelopmentPath=/path/to/prover/editors/vscode`).
+3. Optional: set `mupv.includeDirs` in workspace settings for additional `-I` search directories.

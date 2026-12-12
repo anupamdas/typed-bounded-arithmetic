@@ -39,3 +39,7 @@ rocq/.Makefile.coq.d
 
 # Rust prover build artifacts
 /prover/target/
+
+# WebAssembly / Browser Studio build artifacts
+/web/dist/
+/web/wasm/target/

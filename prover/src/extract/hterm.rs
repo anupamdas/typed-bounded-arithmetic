@@ -2175,6 +2175,69 @@ pub fn simplify_htm(ng: &mut NameGen, tm: &HTm) -> HTm {
     cur
 }
 
+fn bind_case_arm(
+    ng: &mut NameGen,
+    var: &VarId,
+    var_ty: &HTy,
+    payload: &HTm,
+    arm: &HTm,
+) -> HTm {
+    if should_inline_let(var, payload, arm) {
+        subst_htm(ng, arm, var, payload)
+    } else {
+        HTm::Let(
+            var.clone(),
+            var_ty.clone(),
+            Box::new(payload.clone()),
+            Box::new(arm.clone()),
+        )
+    }
+}
+
+fn can_fuse_inj_pair(b1: &HTm, b2: &HTm, l1: &HTm, r1: &HTm) -> bool {
+    match (b1, b2) {
+        (HTm::HInl(_, _, _), HTm::HInr(_, _, _))
+        | (HTm::HInr(_, _, _), HTm::HInl(_, _, _)) => true,
+        (HTm::HInl(_, _, _), HTm::HInl(_, _, _)) => htm_size_at_most(l1, 24).is_some(),
+        (HTm::HInr(_, _, _), HTm::HInr(_, _, _)) => htm_size_at_most(r1, 24).is_some(),
+        _ => false,
+    }
+}
+
+fn freshen_arm_binder(
+    ng: &mut NameGen,
+    var: VarId,
+    var_ty: &HTy,
+    body: HTm,
+    avoid: &HashSet<VarId>,
+) -> (VarId, HTm) {
+    if avoid.contains(&var) {
+        let fresh = ng.fresh(&var.hint);
+        let new_body = subst_htm(ng, &body, &var, &HTm::Var(fresh.clone(), var_ty.clone()));
+        (fresh, new_body)
+    } else {
+        (var, body)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fuse_inj_arm(
+    ng: &mut NameGen,
+    br: HTm,
+    lv: &VarId,
+    lt: &HTy,
+    l1: &HTm,
+    rv: &VarId,
+    rt: &HTy,
+    r1: &HTm,
+) -> HTm {
+    match br {
+        HTm::HInl(_, _, a) => bind_case_arm(ng, lv, lt, &a, l1),
+        HTm::HInr(_, _, b) => bind_case_arm(ng, rv, rt, &b, r1),
+        other => other,
+    }
+}
+
 fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
     if infer_hty(tm) == HTy::Unit && !matches!(tm, HTm::HUnit) {
         return HTm::HUnit;
@@ -2327,6 +2390,24 @@ fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
             HTm::Let(v, vt, rhs, body) => {
                 HTm::Let(v, vt, rhs, Box::new(HTm::HFst(body)))
             }
+            HTm::HCase(s, lv, lt, l, rv, rt, r) => HTm::HCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::HFst(l)),
+                rv,
+                rt,
+                Box::new(HTm::HFst(r)),
+            ),
+            HTm::FCase(s, lv, lt, l, rv, rt, r) => HTm::FCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::HFst(l)),
+                rv,
+                rt,
+                Box::new(HTm::HFst(r)),
+            ),
             other => HTm::HFst(Box::new(other)),
         },
         HTm::HSnd(p) => match simp_pass(ng, p) {
@@ -2335,6 +2416,24 @@ fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
             HTm::Let(v, vt, rhs, body) => {
                 HTm::Let(v, vt, rhs, Box::new(HTm::HSnd(body)))
             }
+            HTm::HCase(s, lv, lt, l, rv, rt, r) => HTm::HCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::HSnd(l)),
+                rv,
+                rt,
+                Box::new(HTm::HSnd(r)),
+            ),
+            HTm::FCase(s, lv, lt, l, rv, rt, r) => HTm::FCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::HSnd(l)),
+                rv,
+                rt,
+                Box::new(HTm::HSnd(r)),
+            ),
             other => HTm::HSnd(Box::new(other)),
         },
         HTm::HInl(a, b, x) => HTm::HInl(a.clone(), b.clone(), Box::new(simp_pass(ng, x))),
@@ -2344,29 +2443,89 @@ fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
             match s1 {
                 HTm::HInl(_, _, v) => {
                     let l1 = simp_pass(ng, l);
-                    if should_inline_let(lv, &v, &l1) {
-                        subst_htm(ng, &l1, lv, &v)
-                    } else {
-                        HTm::Let(lv.clone(), lt.clone(), v, Box::new(l1))
-                    }
+                    bind_case_arm(ng, lv, lt, &v, &l1)
                 }
                 HTm::HInr(_, _, v) => {
                     let r1 = simp_pass(ng, r);
-                    if should_inline_let(rv, &v, &r1) {
-                        subst_htm(ng, &r1, rv, &v)
-                    } else {
-                        HTm::Let(rv.clone(), rt.clone(), v, Box::new(r1))
+                    bind_case_arm(ng, rv, rt, &v, &r1)
+                }
+                other => {
+                    let l1 = simp_pass(ng, l);
+                    let r1 = simp_pass(ng, r);
+                    if let HTy::Sum(ta, tb) = infer_hty(&other) {
+                        if *ta == *lt
+                            && *tb == *rt
+                            && matches!(&l1, HTm::HInl(_, _, x) if matches!(x.as_ref(), HTm::Var(v, _) if v == lv))
+                            && matches!(&r1, HTm::HInr(_, _, y) if matches!(y.as_ref(), HTm::Var(v, _) if v == rv))
+                        {
+                            return other;
+                        }
+                    }
+                    let compute_outer_fvs = || {
+                        let mut fvs = HashSet::new();
+                        let mut bl = HashSet::new();
+                        bl.insert(lv.clone());
+                        free_vars_htm(&l1, &bl, &mut fvs);
+                        let mut br = HashSet::new();
+                        br.insert(rv.clone());
+                        free_vars_htm(&r1, &br, &mut fvs);
+                        fvs
+                    };
+                    match other {
+                        HTm::FCase(is, ilv, ilt, il, irv, irt, ir)
+                            if can_fuse_inj_pair(&il, &ir, &l1, &r1) =>
+                        {
+                            let avoid = compute_outer_fvs();
+                            let lt_b = HTy::Base(ilt.clone());
+                            let rt_b = HTy::Base(irt.clone());
+                            let (ilv_c, il_c) = freshen_arm_binder(ng, ilv, &lt_b, *il, &avoid);
+                            let (irv_c, ir_c) = freshen_arm_binder(ng, irv, &rt_b, *ir, &avoid);
+                            let new_il = fuse_inj_arm(ng, il_c, lv, lt, &l1, rv, rt, &r1);
+                            let new_ir = fuse_inj_arm(ng, ir_c, lv, lt, &l1, rv, rt, &r1);
+                            HTm::FCase(
+                                is,
+                                ilv_c,
+                                ilt,
+                                Box::new(new_il),
+                                irv_c,
+                                irt,
+                                Box::new(new_ir),
+                            )
+                        }
+                        HTm::HCase(is, ilv, ilt, il, irv, irt, ir)
+                            if can_fuse_inj_pair(&il, &ir, &l1, &r1) =>
+                        {
+                            let avoid = compute_outer_fvs();
+                            let (ilv_c, il_c) = freshen_arm_binder(ng, ilv, &ilt, *il, &avoid);
+                            let (irv_c, ir_c) = freshen_arm_binder(ng, irv, &irt, *ir, &avoid);
+                            let new_il = fuse_inj_arm(ng, il_c, lv, lt, &l1, rv, rt, &r1);
+                            let new_ir = fuse_inj_arm(ng, ir_c, lv, lt, &l1, rv, rt, &r1);
+                            HTm::HCase(
+                                is,
+                                ilv_c,
+                                ilt,
+                                Box::new(new_il),
+                                irv_c,
+                                irt,
+                                Box::new(new_ir),
+                            )
+                        }
+                        HTm::If(ic, it, ie) if can_fuse_inj_pair(&it, &ie, &l1, &r1) => {
+                            let new_it = fuse_inj_arm(ng, *it, lv, lt, &l1, rv, rt, &r1);
+                            let new_ie = fuse_inj_arm(ng, *ie, lv, lt, &l1, rv, rt, &r1);
+                            HTm::If(ic, Box::new(new_it), Box::new(new_ie))
+                        }
+                        other => HTm::HCase(
+                            Box::new(other),
+                            lv.clone(),
+                            lt.clone(),
+                            Box::new(l1),
+                            rv.clone(),
+                            rt.clone(),
+                            Box::new(r1),
+                        ),
                     }
                 }
-                other => HTm::HCase(
-                    Box::new(other),
-                    lv.clone(),
-                    lt.clone(),
-                    Box::new(simp_pass(ng, l)),
-                    rv.clone(),
-                    rt.clone(),
-                    Box::new(simp_pass(ng, r)),
-                ),
             }
         }
         HTm::If(c, t, e) => {
@@ -2379,6 +2538,12 @@ fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
                     let e1 = simp_pass(ng, e);
                     if htm_alpha_eq(&t1, &e1) {
                         t1
+                    } else if (&t1, &e1) == (&HTm::BoolLit(true), &HTm::BoolLit(false)) {
+                        c1
+                    } else if (&t1, &e1) == (&HTm::BoolLit(false), &HTm::BoolLit(true)) {
+                        HTm::BoolNot(Box::new(c1))
+                    } else if let HTm::BoolNot(inner_c) = c1 {
+                        HTm::If(inner_c, Box::new(e1), Box::new(t1))
                     } else {
                         HTm::If(Box::new(c1), Box::new(t1), Box::new(e1))
                     }
@@ -2418,10 +2583,50 @@ fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
         HTm::FPair(a, b) => HTm::FPair(Box::new(simp_pass(ng, a)), Box::new(simp_pass(ng, b))),
         HTm::FFst(x) => match simp_pass(ng, x) {
             HTm::FPair(a, _) => *a,
+            HTm::If(c, t, e) => HTm::If(c, Box::new(HTm::FFst(t)), Box::new(HTm::FFst(e))),
+            HTm::Let(v, vt, rhs, body) => HTm::Let(v, vt, rhs, Box::new(HTm::FFst(body))),
+            HTm::HCase(s, lv, lt, l, rv, rt, r) => HTm::HCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::FFst(l)),
+                rv,
+                rt,
+                Box::new(HTm::FFst(r)),
+            ),
+            HTm::FCase(s, lv, lt, l, rv, rt, r) => HTm::FCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::FFst(l)),
+                rv,
+                rt,
+                Box::new(HTm::FFst(r)),
+            ),
             other => HTm::FFst(Box::new(other)),
         },
         HTm::FSnd(x) => match simp_pass(ng, x) {
             HTm::FPair(_, b) => *b,
+            HTm::If(c, t, e) => HTm::If(c, Box::new(HTm::FSnd(t)), Box::new(HTm::FSnd(e))),
+            HTm::Let(v, vt, rhs, body) => HTm::Let(v, vt, rhs, Box::new(HTm::FSnd(body))),
+            HTm::HCase(s, lv, lt, l, rv, rt, r) => HTm::HCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::FSnd(l)),
+                rv,
+                rt,
+                Box::new(HTm::FSnd(r)),
+            ),
+            HTm::FCase(s, lv, lt, l, rv, rt, r) => HTm::FCase(
+                s,
+                lv,
+                lt,
+                Box::new(HTm::FSnd(l)),
+                rv,
+                rt,
+                Box::new(HTm::FSnd(r)),
+            ),
             other => HTm::FSnd(Box::new(other)),
         },
         HTm::FInl(a, b, x) => HTm::FInl(a.clone(), b.clone(), Box::new(simp_pass(ng, x))),
@@ -2443,15 +2648,25 @@ fn simp_pass(ng: &mut NameGen, tm: &HTm) -> HTm {
                     HTm::Let(rv.clone(), HTy::Base(rt.clone()), b, Box::new(r1))
                 }
             }
-            other => HTm::FCase(
-                Box::new(other),
-                lv.clone(),
-                lt.clone(),
-                Box::new(simp_pass(ng, l)),
-                rv.clone(),
-                rt.clone(),
-                Box::new(simp_pass(ng, r)),
-            ),
+            other => {
+                let l1 = simp_pass(ng, l);
+                let r1 = simp_pass(ng, r);
+                if infer_hty(&other) == HTy::Base(Ty::sum(lt.clone(), rt.clone()))
+                    && matches!(&l1, HTm::FInl(a, b, x) if a == lt && b == rt && matches!(x.as_ref(), HTm::Var(v, _) if v == lv))
+                    && matches!(&r1, HTm::FInr(a, b, y) if a == lt && b == rt && matches!(y.as_ref(), HTm::Var(v, _) if v == rv))
+                {
+                    return other;
+                }
+                HTm::FCase(
+                    Box::new(other),
+                    lv.clone(),
+                    lt.clone(),
+                    Box::new(l1),
+                    rv.clone(),
+                    rt.clone(),
+                    Box::new(r1),
+                )
+            }
         },
         HTm::FIn(f, x) => HTm::FIn(f.clone(), Box::new(simp_pass(ng, x))),
         HTm::FOut(x) => match simp_pass(ng, x) {

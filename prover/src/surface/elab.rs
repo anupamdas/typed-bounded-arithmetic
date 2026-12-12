@@ -1,32 +1,70 @@
 //! Bidirectional type/term/formula/tactic elaborator from `.mupv` AST down to
 //! verified Layer 1 `KThmEntry` certificates (`prover::kernel::check_module`).
 
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::kernel::formulas::kfm_inst_args;
 use crate::kernel::terms::list_ktm_subst as kernel_list_ktm_subst;
 use crate::kernel::types::up_ren;
 use crate::kernel::{
-    check_kaxiom, check_kfm, check_module, def_ktm, emp_ktm, f_list, f_n1, ind_hyp_ante,
-    infer_ktype, is_closed, kfm_bexists_prec, kfm_bexists_strict_sub, kfm_bexists_sub,
-    kfm_bforall_prec, kfm_bforall_strict_sub, kfm_bforall_sub, kfm_eq_erased, kfm_iff,
-    kfm_not, kfm_prec, kfm_ren, kfm_shift, kfm_strict_sub, kfm_subst0, ktm_cons, ktm_eq_erased,
-    ktm_ff, ktm_nat, ktm_nil, ktm_shift, ktm_subst, ktm_subst0, ktm_succ, ktm_tt, ty_inst,
-    ty_list, ty_n1, ty_pure_tree, ty_rose, ty_subst0, ty_two, ty_w2, unfold_mu, wf_ty, CheckedThm,
-    Ctx, Footprint, KAxiom, KFm, KProof, KThmEntry, KTm, Mode, Ty,
+    check_kaxiom, check_kfm, check_module, def_ktm, emp_ktm, f_list, f_n1, f_pure_tree,
+    ind_hyp_ante, infer_ktype, is_closed, is_delta0, kfm_bexists_prec, kfm_bexists_strict_sub,
+    kfm_bexists_sub, kfm_bforall_prec, kfm_bforall_strict_sub, kfm_bforall_sub, kfm_eq_erased,
+    kfm_iff, kfm_not, kfm_prec, kfm_ren, kfm_shift, kfm_strict_sub, kfm_subst0, ktm_cons,
+    ktm_eq_erased, ktm_ff, ktm_nat, ktm_nil, ktm_ren, ktm_shift, ktm_subst, ktm_subst0, ktm_succ,
+    ktm_tt, ty_inst, ty_list, ty_n1, ty_pure_tree, ty_rose, ty_subst0, ty_two, ty_w2, unfold_mu,
+    wf_ty, CheckedThm, Ctx, Footprint, IndTier, KAxiom, KFm, KProof, KThmEntry, KTm, Mode, Ty,
 };
+use crate::semantics::{cost_poly, format_mpoly_named, size_poly};
 use crate::surface::ast::*;
 use crate::surface::lexer::{Span, SurfaceError};
 use crate::surface::parser::{parse_surface_module, parse_surface_term};
+use crate::surface::pretty::{pretty_kfm, pretty_ty};
+use crate::tactics::induct::{kproof_ren, select_constructive_ind_axiom};
+use crate::tactics::n1_arith::{
+    finalize_bootstrap_module, is_bootstrap_sentinel, prove_n1_linarith_raw, prove_n1_ring_raw,
+    prove_remark_4_6_i1_guard_raw,
+};
+use crate::tactics::sub_auto::{prove_contradiction_raw, prove_sub_auto_raw};
 use crate::tactics::{
-    abstract_term_in_fm, build_rw_step, prove_cong, prove_list_ind, prove_n1_ind, prove_sub_ind,
-    prove_sub_refl, reduce_term_eq, select_general_ind_axiom,
+    abstract_term_in_fm, build_rw_step, compile_rec_def, is_mu_free, ktm_drop_unused_var,
+    ktm_uses_var, mu_free_bound_term, prove_cases_list, prove_cases_mu, prove_cases_n1,
+    prove_cases_prod, prove_cases_pure_tree, prove_cases_sum, prove_cases_two, prove_cong,
+    prove_delta0_lem, prove_ground_decide, prove_list_ind, prove_n1_ind, prove_pure_tree_ind,
+    prove_sub_ind, prove_sub_refl, reduce_term_eq, select_general_ind_axiom, RecDefKind,
+    RecDefSpec,
 };
 
 #[derive(Debug, Clone)]
+pub struct GoalHole {
+    pub module_name: String,
+    pub span: Span,
+    pub label: Option<String>,
+    pub theorem_name: String,
+    pub budget: Option<Footprint>,
+    pub used_footprint: Footprint,
+    pub context: Vec<(String, Ty)>,
+    pub hypotheses: Vec<(String, KFm)>,
+    pub goal: KFm,
+    pub formatted: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LoadedProgram {
+    pub root_module: String,
+    pub entries: Vec<KThmEntry>,
+    pub checked: Vec<CheckedThm>,
+    pub root_start_idx: usize,
+}
+
+#[derive(Debug, Clone)]
 struct TypeDef {
-    params: Vec<String>,
-    body: STy,
+    arity: usize,
+    kty: Ty,
 }
 
 #[derive(Debug, Clone)]
@@ -41,12 +79,27 @@ struct ThmSig {
     id: usize,
     ctx: Ctx,
     goal: KFm,
+    exported_footprint: Footprint,
+}
+
+fn axiom_footprint(ax: &KAxiom) -> Footprint {
+    match ax {
+        KAxiom::SubInd(mode, ..) => Footprint {
+            mode: *mode,
+            tier: IndTier::Delta0,
+        },
+        KAxiom::ISi2Ind(i, ..) => Footprint::mu_isi2(*i),
+        KAxiom::Si2Ind(i, ..) => Footprint::mu_si2(*i),
+        _ => Footprint::mu_ipv(),
+    }
 }
 
 #[derive(Debug, Clone)]
 struct TermScope<'a> {
     type_defs: &'a HashMap<String, TypeDef>,
     term_defs: &'a HashMap<String, TermDef>,
+    ambiguous_types: &'a HashSet<String>,
+    ambiguous_terms: &'a HashSet<String>,
     ty_vars: Vec<String>,
     ctx: Ctx,
     var_names: Vec<String>,
@@ -113,16 +166,31 @@ impl<'a> TermScope<'a> {
                         return Ok(Ty::Var(pos));
                     }
                 }
-                let tdef = self.type_defs.get(name).ok_or_else(|| {
-                    SurfaceError::new(*sp, format!("unbound type or constructor `{}`", name))
-                })?;
-                if tdef.params.len() != args.len() {
+                let tdef = match self.type_defs.get(name) {
+                    Some(d) => d,
+                    None => {
+                        if self.ambiguous_types.contains(name) {
+                            return Err(SurfaceError::new(
+                                *sp,
+                                format!(
+                                    "ambiguous reference `{}` (imported from multiple modules; use qualified name)",
+                                    name
+                                ),
+                            ));
+                        }
+                        return Err(SurfaceError::new(
+                            *sp,
+                            format!("unbound type or constructor `{}`", name),
+                        ));
+                    }
+                };
+                if tdef.arity != args.len() {
                     return Err(SurfaceError::new(
                         *sp,
                         format!(
                             "type `{}` expects {} parameter(s), got {}",
                             name,
-                            tdef.params.len(),
+                            tdef.arity,
                             args.len()
                         ),
                     ));
@@ -130,10 +198,7 @@ impl<'a> TermScope<'a> {
                 let elab_args: Result<Vec<Ty>, SurfaceError> =
                     args.iter().map(|a| self.elab_ty_with(tvs, a)).collect();
                 let elab_args = elab_args?;
-                // Elaborate `tdef.body` in `[params[0], ..., params[k-1]]` and instantiate.
-                let mut inner_tvs = tdef.params.clone();
-                let raw_body = self.elab_ty_with(&mut inner_tvs, &tdef.body)?;
-                Ok(ty_inst(&elab_args, &raw_body))
+                Ok(ty_inst(&elab_args, &tdef.kty))
             }
         }
     }
@@ -164,15 +229,39 @@ impl<'a> TermScope<'a> {
                         format!("`{}` expects {} argument(s)", name, d.params.len()),
                     ));
                 }
+                if self.ambiguous_terms.contains(name) {
+                    return Err(SurfaceError::new(
+                        *sp,
+                        format!(
+                            "ambiguous reference `{}` (imported from multiple modules; use qualified name)",
+                            name
+                        ),
+                    ));
+                }
                 Err(SurfaceError::new(
                     *sp,
                     format!("unbound term variable or definition `{}`", name),
                 ))
             }
             STm::Call(sp, name, args) => {
-                let d = self.term_defs.get(name).ok_or_else(|| {
-                    SurfaceError::new(*sp, format!("unknown function definition `{}`", name))
-                })?;
+                let d = match self.term_defs.get(name) {
+                    Some(d) => d,
+                    None => {
+                        if self.ambiguous_terms.contains(name) {
+                            return Err(SurfaceError::new(
+                                *sp,
+                                format!(
+                                    "ambiguous reference `{}` (imported from multiple modules; use qualified name)",
+                                    name
+                                ),
+                            ));
+                        }
+                        return Err(SurfaceError::new(
+                            *sp,
+                            format!("unknown function definition `{}`", name),
+                        ));
+                    }
+                };
                 if args.len() != d.params.len() {
                     return Err(SurfaceError::new(
                         *sp,
@@ -185,8 +274,8 @@ impl<'a> TermScope<'a> {
                     ));
                 }
                 let mut elab_args = Vec::with_capacity(args.len());
-                for (arg_tm, param_ty) in args.iter().zip(d.params.iter()) {
-                    elab_args.push(self.elab_tm_check(arg_tm, param_ty)?);
+                for (arg_stm, param_ty) in args.iter().zip(d.params.iter()) {
+                    elab_args.push(self.elab_tm_check(arg_stm, param_ty)?);
                 }
                 let instantiated = ktm_subst(&d.body, &|i| list_ktm_subst(&elab_args, i));
                 Ok((instantiated, d.ret.clone()))
@@ -770,10 +859,17 @@ fn list_ktm_subst(args: &[KTm], i: usize) -> KTm {
 
 #[derive(Debug, Clone)]
 struct ProofEnv<'a> {
+    module_name: &'a str,
+    theorem_name: &'a str,
     type_defs: &'a HashMap<String, TypeDef>,
     term_defs: &'a HashMap<String, TermDef>,
     thms: &'a HashMap<String, ThmSig>,
+    ambiguous_types: &'a HashSet<String>,
+    ambiguous_terms: &'a HashSet<String>,
+    ambiguous_thms: &'a HashSet<String>,
     max_footprint: Option<Footprint>,
+    used_fp: &'a Cell<Footprint>,
+    holes: &'a RefCell<Vec<GoalHole>>,
     ctx: Ctx,
     var_names: Vec<String>,
     hyp_names: Vec<String>,
@@ -781,10 +877,86 @@ struct ProofEnv<'a> {
 }
 
 impl<'a> ProofEnv<'a> {
+    fn note_fp(&self, fp: Footprint) {
+        self.used_fp.set(self.used_fp.get().join(fp));
+    }
+
+    fn record_hole(&self, sp: Span, label: Option<&str>, goal: &KFm) -> KProof {
+        let mut formatted = String::new();
+        let hole_lbl = match label {
+            Some(l) => format!("?{}", l),
+            None => "?".to_string(),
+        };
+        let budget_str = match self.max_footprint {
+            Some(fp) => fp.theory_name(),
+            None => "unbounded".to_string(),
+        };
+        let used = self.used_fp.get();
+        let _ = writeln!(
+            formatted,
+            "{}:{}: hole `{}` in theorem `{}.{}` [budget: {}, used: {}]",
+            sp.line, sp.col, hole_lbl, self.module_name, self.theorem_name, budget_str, used
+        );
+        let _ = writeln!(formatted, "  context:");
+        if self.ctx.is_empty() {
+            let _ = writeln!(formatted, "    (empty)");
+        } else {
+            for (v, ty) in self.var_names.iter().rev().zip(self.ctx.iter().rev()) {
+                let _ = writeln!(formatted, "    {} : {}", v, pretty_ty(ty));
+            }
+        }
+        let _ = writeln!(formatted, "  hypotheses:");
+        if self.hyp_fms.is_empty() {
+            let _ = writeln!(formatted, "    (none)");
+        } else {
+            for (h, hfm) in self.hyp_names.iter().rev().zip(self.hyp_fms.iter().rev()) {
+                let _ = writeln!(
+                    formatted,
+                    "    {} : {}",
+                    h,
+                    pretty_kfm(&self.var_names, hfm)
+                );
+            }
+        }
+        let _ = writeln!(formatted, "  goal:");
+        let _ = write!(formatted, "    {}", pretty_kfm(&self.var_names, goal));
+
+        let context: Vec<(String, Ty)> = self
+            .var_names
+            .iter()
+            .rev()
+            .cloned()
+            .zip(self.ctx.iter().rev().cloned())
+            .collect();
+        let hypotheses: Vec<(String, KFm)> = self
+            .hyp_names
+            .iter()
+            .rev()
+            .cloned()
+            .zip(self.hyp_fms.iter().rev().cloned())
+            .collect();
+
+        self.holes.borrow_mut().push(GoalHole {
+            module_name: self.module_name.to_string(),
+            span: sp,
+            label: label.map(str::to_string),
+            theorem_name: self.theorem_name.to_string(),
+            budget: self.max_footprint,
+            used_footprint: used,
+            context,
+            hypotheses,
+            goal: goal.clone(),
+            formatted,
+        });
+        KProof::TopI
+    }
+
     fn term_scope(&self) -> TermScope<'a> {
         TermScope {
             type_defs: self.type_defs,
             term_defs: self.term_defs,
+            ambiguous_types: self.ambiguous_types,
+            ambiguous_terms: self.ambiguous_terms,
             ty_vars: Vec::new(),
             ctx: self.ctx.clone(),
             var_names: self.var_names.clone(),
@@ -847,6 +1019,16 @@ impl<'a> ProofEnv<'a> {
         expected: Option<&KFm>,
     ) -> Result<(KFm, KProof), SurfaceError> {
         match sprf {
+            SProof::Hole(sp, label) => {
+                let goal = expected.ok_or_else(|| {
+                    SurfaceError::new(
+                        *sp,
+                        "`?` hole requires an expected formula annotation (e.g. `have h : <formula> := ?`)",
+                    )
+                })?;
+                let prf = self.record_hole(*sp, label.as_deref(), goal);
+                Ok((goal.clone(), prf))
+            }
             SProof::By(sp, stmts) => {
                 let goal = expected.ok_or_else(|| {
                     SurfaceError::new(
@@ -858,22 +1040,55 @@ impl<'a> ProofEnv<'a> {
                 Ok((goal.clone(), prf))
             }
             SProof::Ref(sp, name, args) => {
-                if args.is_empty() {
-                    if let Some((idx, fm)) = self.lookup_hyp(name) {
-                        if let Some(exp) = expected {
-                            if !kfm_eq_erased(fm, exp) {
+                if let Some((idx, fm)) = self.lookup_hyp(name) {
+                    let mut cur_fm = fm.clone();
+                    let mut cur_prf = KProof::Hyp(idx);
+                    for arg_stm in args {
+                        match cur_fm {
+                            KFm::Forall(sig, body) => {
+                                let karg = self.elab_tm_check(arg_stm, &sig)?;
+                                cur_fm = kfm_subst0(&karg, &body);
+                                cur_prf = KProof::ForallE(Box::new(cur_prf), karg);
+                            }
+                            _ => {
                                 return Err(SurfaceError::new(
                                     *sp,
-                                    format!("hypothesis `{}` does not match goal", name),
+                                    format!(
+                                        "hypothesis `{}` is not universally quantified (cannot apply term argument)",
+                                        name
+                                    ),
                                 ));
                             }
                         }
-                        return Ok((fm.clone(), KProof::Hyp(idx)));
                     }
+                    if let Some(exp) = expected {
+                        if !kfm_eq_erased(&cur_fm, exp) {
+                            return Err(SurfaceError::new(
+                                *sp,
+                                format!("hypothesis `{}` does not match goal", name),
+                            ));
+                        }
+                    }
+                    return Ok((cur_fm, cur_prf));
                 }
-                let thm = self.thms.get(name).ok_or_else(|| {
-                    SurfaceError::new(*sp, format!("unbound hypothesis or lemma `{}`", name))
-                })?;
+                let thm = match self.thms.get(name) {
+                    Some(t) => t,
+                    None => {
+                        if self.ambiguous_thms.contains(name) {
+                            return Err(SurfaceError::new(
+                                *sp,
+                                format!(
+                                    "ambiguous reference `{}` (imported from multiple modules; use qualified name)",
+                                    name
+                                ),
+                            ));
+                        }
+                        return Err(SurfaceError::new(
+                            *sp,
+                            format!("unbound hypothesis or lemma `{}`", name),
+                        ));
+                    }
+                };
                 if args.len() != thm.ctx.len() {
                     return Err(SurfaceError::new(
                         *sp,
@@ -885,6 +1100,7 @@ impl<'a> ProofEnv<'a> {
                         ),
                     ));
                 }
+                self.note_fp(thm.exported_footprint);
                 let mut elab_args = Vec::with_capacity(args.len());
                 for (arg_stm, param_ty) in args.iter().zip(thm.ctx.iter()) {
                     elab_args.push(self.elab_tm_check(arg_stm, param_ty)?);
@@ -902,8 +1118,9 @@ impl<'a> ProofEnv<'a> {
             }
             SProof::AxCall(sp, raw_name, args) => {
                 let ax = self.elab_axiom(*sp, raw_name, args)?;
-                let (fm, _) = check_kaxiom(&self.ctx, &ax)
+                let (fm, ax_fp) = check_kaxiom(&self.ctx, &ax)
                     .map_err(|e| SurfaceError::new(*sp, e.message))?;
+                self.note_fp(ax_fp);
                 if let Some(exp) = expected {
                     if !kfm_eq_erased(&fm, exp) {
                         return Err(SurfaceError::new(
@@ -1340,11 +1557,205 @@ impl<'a> ProofEnv<'a> {
                     }
                     Ok(acc)
                 }
+                KFm::Sub(sig, tau, lhs, rhs) => {
+                    let (lhs_nf, p_l) =
+                        reduce_term_eq(&self.ctx, lhs, 64).map_err(|e| SurfaceError::new(sp, e))?;
+                    let (rhs_nf, p_r) =
+                        reduce_term_eq(&self.ctx, rhs, 64).map_err(|e| SurfaceError::new(sp, e))?;
+                    let next_goal = KFm::Sub(sig.clone(), tau.clone(), lhs_nf.clone(), rhs_nf.clone());
+                    let mut acc = self.elab_tactic_seq(rest, &next_goal)?;
+                    if !ktm_eq_erased(rhs, &rhs_nf) {
+                        let m_r = KFm::Sub(
+                            sig.clone(),
+                            tau.clone(),
+                            ktm_shift(&lhs_nf),
+                            KTm::Var(0),
+                        );
+                        acc = KProof::EqE(
+                            m_r,
+                            Box::new(KProof::EqSym(Box::new(p_r))),
+                            Box::new(acc),
+                        );
+                    }
+                    if !ktm_eq_erased(lhs, &lhs_nf) {
+                        let m_l = KFm::Sub(
+                            sig.clone(),
+                            tau.clone(),
+                            KTm::Var(0),
+                            ktm_shift(rhs),
+                        );
+                        acc = KProof::EqE(
+                            m_l,
+                            Box::new(KProof::EqSym(Box::new(p_l))),
+                            Box::new(acc),
+                        );
+                    }
+                    Ok(acc)
+                }
                 _ => Err(SurfaceError::new(
                     sp,
-                    "`simp` expects an equality goal `lhs = rhs`",
+                    "`simp` expects an equality goal `lhs = rhs` or substructure goal `lhs <= rhs`",
                 )),
             },
+            STactic::N1Ring(_) => {
+                ensure_terminal("n1_ring")?;
+                match goal {
+                    KFm::Eq(sig, lhs, rhs) if *sig == ty_n1() => {
+                        prove_n1_ring_raw(&self.ctx, lhs, rhs).map_err(|e| SurfaceError::new(sp, e))
+                    }
+                    _ => Err(SurfaceError::new(
+                        sp,
+                        "`n1_ring` expects an equality goal of sort `N1`",
+                    )),
+                }
+            }
+            STactic::N1Linarith(_) => {
+                ensure_terminal("n1_linarith")?;
+                prove_n1_linarith_raw(&self.ctx, &self.hyp_fms, goal)
+                    .map_err(|e| SurfaceError::new(sp, e))
+            }
+            STactic::SubAuto(_) => {
+                ensure_terminal("sub_auto")?;
+                prove_sub_auto_raw(&self.ctx, &self.hyp_fms, goal)
+                    .map_err(|e| SurfaceError::new(sp, e))
+            }
+            STactic::Contradiction(_) => {
+                ensure_terminal("contradiction")?;
+                prove_contradiction_raw(&self.ctx, &self.hyp_fms, goal)
+                    .map_err(|e| SurfaceError::new(sp, e))
+            }
+            STactic::Decide(_) => {
+                ensure_terminal("decide")?;
+                prove_ground_decide(&self.ctx, goal).map_err(|e| SurfaceError::new(sp, e))
+            }
+            STactic::Delta0Lem(_) => {
+                ensure_terminal("delta0_lem")?;
+                let (phi, neg_phi) = match goal {
+                    KFm::Or(l, r) => match r.as_ref() {
+                        KFm::Imp(l2, bot) if matches!(bot.as_ref(), KFm::Bot) => {
+                            if !kfm_eq_erased(l, l2) {
+                                return Err(SurfaceError::new(
+                                    sp,
+                                    "`delta0_lem` expects goal `phi \\/ ~phi` with identical `phi`",
+                                ));
+                            }
+                            (l.as_ref(), r.as_ref())
+                        }
+                        _ => {
+                            return Err(SurfaceError::new(
+                                sp,
+                                "`delta0_lem` expects goal of shape `phi \\/ ~phi`",
+                            ))
+                        }
+                    },
+                    _ => {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`delta0_lem` expects goal of shape `phi \\/ ~phi`",
+                        ))
+                    }
+                };
+                let _ = neg_phi;
+                let prf = prove_delta0_lem(&self.ctx, phi).map_err(|e| SurfaceError::new(sp, e))?;
+                self.note_fp(Footprint::mu_ipv());
+                Ok(prf)
+            }
+            STactic::UnfoldIter(_, bnd_tacs) => match goal {
+                KFm::Eq(sig, lhs, rhs) => {
+                    fn extract_iter_in(tm: &KTm) -> Option<(&Ty, &Ty, &KTm, &KTm, &KTm)> {
+                        if let KTm::Iter {
+                            f_body,
+                            target_ty,
+                            scrut,
+                            step,
+                            bound,
+                        } = tm
+                        {
+                            if let KTm::In(_, v) = scrut.as_ref() {
+                                return Some((f_body, target_ty, v.as_ref(), step.as_ref(), bound.as_ref()));
+                            }
+                        }
+                        None
+                    }
+                    let (on_lhs, (f_body, target_ty, v, step, bound)) =
+                        if let Some(parts) = extract_iter_in(lhs) {
+                            (true, parts)
+                        } else if let Some(parts) = extract_iter_in(rhs) {
+                            (false, parts)
+                        } else {
+                            return Err(SurfaceError::new(
+                                sp,
+                                "`unfold_iter` expects `iter(... in(v) ..., ...) = rhs` or symmetric",
+                            ));
+                        };
+                    let ax = KAxiom::I1(
+                        f_body.clone(),
+                        target_ty.clone(),
+                        v.clone(),
+                        step.clone(),
+                        bound.clone(),
+                    );
+                    let (ax_fm, _) = check_kaxiom(&self.ctx, &ax)
+                        .map_err(|e| SurfaceError::new(sp, e.message))?;
+                    let (guard_fm, cand) = match ax_fm {
+                        KFm::Imp(g, eq_f) => match *eq_f {
+                            KFm::Eq(_, _, c) => (*g, c),
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let p_bnd = if bnd_tacs.is_empty() {
+                        if is_mu_free(target_ty) {
+                            prove_remark_4_6_i1_guard_raw(
+                                &self.ctx,
+                                &self.hyp_fms,
+                                f_body,
+                                target_ty,
+                                v,
+                                step,
+                                bound,
+                            )
+                            .map_err(|e| SurfaceError::new(sp, e))?
+                        } else {
+                            prove_n1_linarith_raw(&self.ctx, &self.hyp_fms, &guard_fm)
+                                .map_err(|e| SurfaceError::new(sp, e))?
+                        }
+                    } else {
+                        self.elab_tactic_seq(bnd_tacs, &guard_fm)?
+                    };
+                    let p_unf = KProof::ImpE(Box::new(KProof::Ax(ax)), Box::new(p_bnd));
+                    if on_lhs {
+                        if rest.is_empty() && ktm_eq_erased(&cand, rhs) {
+                            Ok(p_unf)
+                        } else {
+                            let p_rest = self.elab_tactic_seq(
+                                rest,
+                                &KFm::Eq(sig.clone(), cand, rhs.clone()),
+                            )?;
+                            Ok(KProof::EqTrans(Box::new(p_unf), Box::new(p_rest)))
+                        }
+                    } else if rest.is_empty() && ktm_eq_erased(lhs, &cand) {
+                        Ok(KProof::EqSym(Box::new(p_unf)))
+                    } else {
+                        let p_rest = self.elab_tactic_seq(
+                            rest,
+                            &KFm::Eq(sig.clone(), lhs.clone(), cand),
+                        )?;
+                        Ok(KProof::EqTrans(
+                            Box::new(p_rest),
+                            Box::new(KProof::EqSym(Box::new(p_unf))),
+                        ))
+                    }
+                }
+                _ => Err(SurfaceError::new(
+                    sp,
+                    "`unfold_iter` expects an equality goal involving `iter(...)`",
+                )),
+            },
+            STactic::Hole(hsp, label) => {
+                ensure_terminal("`?` hole")?;
+                Ok(self.record_hole(*hsp, label.as_deref(), goal))
+            }
             STactic::Sym(_) => match goal {
                 KFm::Eq(sig, a, b) => {
                     let rev = self.elab_tactic_seq(rest, &KFm::Eq(sig.clone(), b.clone(), a.clone()))?;
@@ -1860,7 +2271,36 @@ impl<'a> ProofEnv<'a> {
                 ensure_terminal("by_lem")?;
                 let kphi = self.elab_fm(phi)?;
                 self.check_closed_kfm(phi.span(), &kphi)?;
+                self.note_fp(Footprint::mu_pv());
                 let p_lem = KProof::Lem(kphi.clone());
+                let pl = self
+                    .with_hyp(pos_hyp.clone(), kphi.clone())
+                    .elab_tactic_seq(pos_tacs, goal)?;
+                let pr = self
+                    .with_hyp(neg_hyp.clone(), kfm_not(kphi))
+                    .elab_tactic_seq(neg_tacs, goal)?;
+                Ok(KProof::OrE(Box::new(p_lem), Box::new(pl), Box::new(pr)))
+            }
+            STactic::ByCases {
+                phi,
+                pos_hyp,
+                pos_tacs,
+                neg_hyp,
+                neg_tacs,
+                ..
+            } => {
+                ensure_terminal("by_cases")?;
+                let kphi = self.elab_fm(phi)?;
+                self.check_closed_kfm(phi.span(), &kphi)?;
+                if !is_delta0(&kphi) {
+                    return Err(SurfaceError::new(
+                        phi.span(),
+                        "`by_cases` requires a `Delta^sub_0` formula (Theorem 5.2); use `by_lem` under `[muPV]`/`[muS2(i)]` for non-Delta0 classical splits",
+                    ));
+                }
+                let p_lem = prove_delta0_lem(&self.ctx, &kphi)
+                    .map_err(|e| SurfaceError::new(sp, e))?;
+                self.note_fp(Footprint::mu_ipv());
                 let pl = self
                     .with_hyp(pos_hyp.clone(), kphi.clone())
                     .elab_tactic_seq(pos_tacs, goal)?;
@@ -1887,6 +2327,10 @@ impl<'a> ProofEnv<'a> {
                         "n1_ind: induction variable/term does not occur in goal",
                     ));
                 }
+                let ind_ax = select_constructive_ind_axiom(&n1, &u, &phi, self.max_footprint)
+                    .map_err(|e| SurfaceError::new(sp, e))?;
+                self.note_fp(axiom_footprint(&ind_ax));
+
                 let base_goal = kfm_subst0(&crate::kernel::ktm_zero_n1(), &phi);
                 let p_base = self.elab_tactic_seq(zero_tacs, &base_goal)?;
 
@@ -1930,6 +2374,11 @@ impl<'a> ProofEnv<'a> {
                         "list_ind: induction variable/term does not occur in goal",
                     ));
                 }
+                let ind_ax =
+                    select_constructive_ind_axiom(&ty_list(&elem_ty), &u, &phi, self.max_footprint)
+                        .map_err(|e| SurfaceError::new(sp, e))?;
+                self.note_fp(axiom_footprint(&ind_ax));
+
                 let base_goal = kfm_subst0(&ktm_nil(&elem_ty), &phi);
                 let p_nil = self.elab_tactic_seq(nil_tacs, &base_goal)?;
 
@@ -1954,6 +2403,70 @@ impl<'a> ProofEnv<'a> {
                     self.max_footprint,
                 )
                 .map_err(|e| SurfaceError::new(sp, e))
+            }
+            STactic::TreeInd {
+                target,
+                leaf_tacs,
+                l_var,
+                r_var,
+                ihl_hyp,
+                ihr_hyp,
+                node_tacs,
+                ..
+            } => {
+                ensure_terminal("tree_ind")?;
+                let (u, u_ty) = self.elab_tm_infer(target)?;
+                let pt = ty_pure_tree();
+                if u_ty != pt {
+                    return Err(SurfaceError::new(
+                        target.span(),
+                        format!("`tree_ind` expects PureTree sort, got `{}`", u_ty),
+                    ));
+                }
+                let (phi, count) = abstract_term_in_fm(goal, &u, 0);
+                if count == 0 {
+                    return Err(SurfaceError::new(
+                        sp,
+                        "tree_ind: induction variable/term does not occur in goal",
+                    ));
+                }
+                let ind_ax =
+                    select_constructive_ind_axiom(&pt, &u, &phi, self.max_footprint)
+                        .map_err(|e| SurfaceError::new(sp, e))?;
+                self.note_fp(axiom_footprint(&ind_ax));
+
+                let f_pt = f_pure_tree();
+                let prod_pt = Ty::prod(pt.clone(), pt.clone());
+                let leaf_tm = KTm::In(
+                    f_pt.clone(),
+                    Box::new(KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Unit))),
+                );
+                let leaf_goal = kfm_subst0(&leaf_tm, &phi);
+                let p_leaf = self.elab_tactic_seq(leaf_tacs, &leaf_goal)?;
+
+                let env_l = self.with_term_binder(l_var.clone(), pt.clone());
+                let env_r = env_l.with_term_binder(r_var.clone(), pt.clone());
+                let phi_l = kfm_ren(&phi, &|i| if i == 0 { 1 } else { i + 1 });
+                let phi_r = kfm_ren(&phi, &|i| if i == 0 { 0 } else { i + 1 });
+                let env_ihl = env_r.with_hyp(ihl_hyp.clone(), phi_l);
+                let env_ihr = env_ihl.with_hyp(ihr_hyp.clone(), phi_r);
+                let phi_lift2 = kfm_ren(
+                    &kfm_ren(&phi, &|i| up_ren(&|j| j + 1, i)),
+                    &|i| up_ren(&|j| j + 1, i),
+                );
+                let node_tm = KTm::In(
+                    f_pt,
+                    Box::new(KTm::Inr(
+                        Ty::One,
+                        prod_pt,
+                        Box::new(KTm::Pair(Box::new(KTm::Var(1)), Box::new(KTm::Var(0)))),
+                    )),
+                );
+                let node_goal = kfm_subst0(&node_tm, &phi_lift2);
+                let p_node = env_ihr.elab_tactic_seq(node_tacs, &node_goal)?;
+
+                prove_pure_tree_ind(&self.ctx, &u, &phi, p_leaf, p_node, self.max_footprint)
+                    .map_err(|e| SurfaceError::new(sp, e))
             }
             STactic::SubInd {
                 hint,
@@ -1981,6 +2494,7 @@ impl<'a> ProofEnv<'a> {
                     self.max_footprint,
                 )
                 .map_err(|e| SurfaceError::new(sp, e))?;
+                self.note_fp(axiom_footprint(&ind_ax));
 
                 let env_x = self.with_term_binder(x_var.clone(), tau.clone());
                 let bnd_fm = KFm::Sub(tau.clone(), tau.clone(), KTm::Var(0), ktm_shift(&u));
@@ -1992,18 +2506,540 @@ impl<'a> ProofEnv<'a> {
                 prove_sub_ind(&self.ctx, &u, &phi, ind_mode, ind_ax, p_body)
                     .map_err(|e| SurfaceError::new(sp, e))
             }
+            STactic::Cases {
+                scrut,
+                eq_hyp,
+                arms,
+                ..
+            } => {
+                ensure_terminal("cases")?;
+                let (k_scrut, scrut_ty) = self.elab_tm_infer(scrut)?;
+                let (goal_abs, _) = abstract_term_in_fm(goal, &k_scrut, 0);
+
+                let build_handler = |binders: Vec<(String, Ty)>,
+                                     pat_tm: KTm,
+                                     body: &[STactic]|
+                 -> Result<KProof, SurfaceError> {
+                    let mut branch_env = self.clone();
+                    for (b_name, b_ty) in &binders {
+                        branch_env = branch_env.with_term_binder(b_name.clone(), b_ty.clone());
+                    }
+                    let k = binders.len();
+                    let scrut_k = ktm_ren(&k_scrut, &|i| i + k);
+                    let eq_fm = KFm::Eq(scrut_ty.clone(), scrut_k, pat_tm.clone());
+                    let goal_abs_k = kfm_ren(&goal_abs, &|i| if i == 0 { 0 } else { i + k });
+                    let branch_goal = kfm_subst0(&pat_tm, &goal_abs_k);
+                    let mut p_acc = if let Some(h_name) = eq_hyp {
+                        let hyp_env = branch_env.with_hyp(h_name.clone(), eq_fm.clone());
+                        let p_body = hyp_env.elab_tactic_seq(body, &branch_goal)?;
+                        KProof::ImpI(eq_fm, Box::new(p_body))
+                    } else {
+                        let p_body = branch_env.elab_tactic_seq(body, &branch_goal)?;
+                        let p_shifted = kproof_ren(&p_body, &|i| i, &|h| h + 1);
+                        KProof::ImpI(eq_fm, Box::new(p_shifted))
+                    };
+                    for (_, b_ty) in binders.iter().rev() {
+                        p_acc = KProof::ForallI(b_ty.clone(), Box::new(p_acc));
+                    }
+                    Ok(p_acc)
+                };
+
+                if arms.len() == 1 {
+                    if let (SCasesPat::In(z), Ty::Mu(f_body)) = (&arms[0].pat, &scrut_ty) {
+                        let pat = KTm::In((**f_body).clone(), Box::new(KTm::Var(0)));
+                        let handler = build_handler(
+                            vec![(z.clone(), unfold_mu(f_body))],
+                            pat,
+                            &arms[0].body,
+                        )?;
+                        return Ok(prove_cases_mu(&k_scrut, &goal_abs, handler));
+                    }
+                }
+
+                if scrut_ty == ty_two() {
+                    let mut ff_arm = None;
+                    let mut tt_arm = None;
+                    let mut inl_arm = None;
+                    let mut inr_arm = None;
+                    for arm in arms {
+                        match &arm.pat {
+                            SCasesPat::Ff => {
+                                if ff_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `ff` branch in `cases`",
+                                    ));
+                                }
+                                ff_arm = Some(arm);
+                            }
+                            SCasesPat::Tt => {
+                                if tt_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `tt` branch in `cases`",
+                                    ));
+                                }
+                                tt_arm = Some(arm);
+                            }
+                            SCasesPat::Inl(x) => {
+                                if inl_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `inl` branch in `cases`",
+                                    ));
+                                }
+                                inl_arm = Some((x.clone(), arm));
+                            }
+                            SCasesPat::Inr(y) => {
+                                if inr_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `inr` branch in `cases`",
+                                    ));
+                                }
+                                inr_arm = Some((y.clone(), arm));
+                            }
+                            _ => {
+                                return Err(SurfaceError::new(
+                                    arm.span,
+                                    "invalid constructor pattern for sort `Two` (expected `ff`/`tt` or `inl`/`inr`)",
+                                ))
+                            }
+                        }
+                    }
+                    if let (Some(fa), Some(ta)) = (ff_arm, tt_arm) {
+                        if inl_arm.is_some() || inr_arm.is_some() {
+                            return Err(SurfaceError::new(
+                                sp,
+                                "cannot mix `ff`/`tt` and `inl`/`inr` patterns on `Two`",
+                            ));
+                        }
+                        let ff_h = build_handler(Vec::new(), ktm_ff(), &fa.body)?;
+                        let tt_h = build_handler(Vec::new(), ktm_tt(), &ta.body)?;
+                        return prove_cases_two(&self.ctx, &k_scrut, goal, &goal_abs, ff_h, tt_h)
+                            .map_err(|e| SurfaceError::new(sp, e));
+                    } else if let (Some((lx, la)), Some((ry, ra))) = (inl_arm, inr_arm) {
+                        if ff_arm.is_some() || tt_arm.is_some() {
+                            return Err(SurfaceError::new(
+                                sp,
+                                "cannot mix `ff`/`tt` and `inl`/`inr` patterns on `Two`",
+                            ));
+                        }
+                        let lh = build_handler(
+                            vec![(lx, Ty::One)],
+                            KTm::Inl(Ty::One, Ty::One, Box::new(KTm::Var(0))),
+                            &la.body,
+                        )?;
+                        let rh = build_handler(
+                            vec![(ry, Ty::One)],
+                            KTm::Inr(Ty::One, Ty::One, Box::new(KTm::Var(0))),
+                            &ra.body,
+                        )?;
+                        return Ok(prove_cases_sum(
+                            &k_scrut, &Ty::One, &Ty::One, goal, &goal_abs, lh, rh,
+                        ));
+                    } else {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`cases` on `Two` requires both `ff` and `tt` (or `inl` and `inr`) arms",
+                        ));
+                    }
+                }
+
+                if let Ty::Sum(a, b) = &scrut_ty {
+                    let mut l_arm = None;
+                    let mut r_arm = None;
+                    for arm in arms {
+                        match &arm.pat {
+                            SCasesPat::Inl(x) => {
+                                if l_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `inl` branch in `cases`",
+                                    ));
+                                }
+                                l_arm = Some((x.clone(), arm));
+                            }
+                            SCasesPat::Inr(y) => {
+                                if r_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `inr` branch in `cases`",
+                                    ));
+                                }
+                                r_arm = Some((y.clone(), arm));
+                            }
+                            _ => {
+                                return Err(SurfaceError::new(
+                                    arm.span,
+                                    format!("expected `inl`/`inr` pattern for sort `{}`", scrut_ty),
+                                ))
+                            }
+                        }
+                    }
+                    let (Some((lx, la)), Some((ry, ra))) = (l_arm, r_arm) else {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`cases` on sum sort requires both `inl` and `inr` branches",
+                        ));
+                    };
+                    let lh = build_handler(
+                        vec![(lx, (**a).clone())],
+                        KTm::Inl((**a).clone(), (**b).clone(), Box::new(KTm::Var(0))),
+                        &la.body,
+                    )?;
+                    let rh = build_handler(
+                        vec![(ry, (**b).clone())],
+                        KTm::Inr((**a).clone(), (**b).clone(), Box::new(KTm::Var(0))),
+                        &ra.body,
+                    )?;
+                    return Ok(prove_cases_sum(&k_scrut, a, b, goal, &goal_abs, lh, rh));
+                }
+
+                if let Ty::Prod(a, b) = &scrut_ty {
+                    if arms.len() != 1 {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`cases` on product sort expects a single `(x, y)` branch",
+                        ));
+                    }
+                    let (x, y) = match &arms[0].pat {
+                        SCasesPat::Pair(x, y) => (x.clone(), y.clone()),
+                        _ => {
+                            return Err(SurfaceError::new(
+                                arms[0].span,
+                                format!("expected `(x, y)` pair pattern for sort `{}`", scrut_ty),
+                            ))
+                        }
+                    };
+                    let pat = KTm::Pair(Box::new(KTm::Var(1)), Box::new(KTm::Var(0)));
+                    let ph = build_handler(
+                        vec![(x, (**a).clone()), (y, (**b).clone())],
+                        pat,
+                        &arms[0].body,
+                    )?;
+                    return Ok(prove_cases_prod(&k_scrut, &goal_abs, ph));
+                }
+
+                if scrut_ty == ty_n1() {
+                    let mut z_arm = None;
+                    let mut s_arm = None;
+                    for arm in arms {
+                        match &arm.pat {
+                            SCasesPat::Zero => {
+                                if z_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `zero` branch in `cases`",
+                                    ));
+                                }
+                                z_arm = Some(arm);
+                            }
+                            SCasesPat::Succ(k) => {
+                                if s_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `succ` branch in `cases`",
+                                    ));
+                                }
+                                s_arm = Some((k.clone(), arm));
+                            }
+                            _ => {
+                                return Err(SurfaceError::new(
+                                    arm.span,
+                                    "expected `zero` and `succ` patterns for sort `N1`",
+                                ))
+                            }
+                        }
+                    }
+                    let (Some(za), Some((k_var, sa))) = (z_arm, s_arm) else {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`cases` on `N1` requires both `zero` and `succ` branches",
+                        ));
+                    };
+                    let zh = build_handler(Vec::new(), ktm_nat(0), &za.body)?;
+                    let sh = build_handler(
+                        vec![(k_var, ty_n1())],
+                        ktm_succ(KTm::Var(0)),
+                        &sa.body,
+                    )?;
+                    return prove_cases_n1(&self.ctx, &k_scrut, goal, &goal_abs, zh, sh)
+                        .map_err(|e| SurfaceError::new(sp, e));
+                }
+
+                if scrut_ty == ty_pure_tree() {
+                    let mut l_arm = None;
+                    let mut n_arm = None;
+                    for arm in arms {
+                        match &arm.pat {
+                            SCasesPat::Leaf => {
+                                if l_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `leaf` branch in `cases`",
+                                    ));
+                                }
+                                l_arm = Some(arm);
+                            }
+                            SCasesPat::Node(l, r) => {
+                                if n_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `node` branch in `cases`",
+                                    ));
+                                }
+                                n_arm = Some((l.clone(), r.clone(), arm));
+                            }
+                            _ => {
+                                return Err(SurfaceError::new(
+                                    arm.span,
+                                    "expected `leaf` and `node` patterns for sort `PureTree`",
+                                ))
+                            }
+                        }
+                    }
+                    let (Some(la), Some((lv, rv, na))) = (l_arm, n_arm) else {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`cases` on `PureTree` requires both `leaf` and `node` branches",
+                        ));
+                    };
+                    let f_pt = Ty::sum(Ty::One, Ty::prod(Ty::Var(0), Ty::Var(0)));
+                    let pt = ty_pure_tree();
+                    let prod_pt = Ty::prod(pt.clone(), pt.clone());
+                    let leaf_pat = KTm::In(
+                        f_pt.clone(),
+                        Box::new(KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Unit))),
+                    );
+                    let node_pat = KTm::In(
+                        f_pt,
+                        Box::new(KTm::Inr(
+                            Ty::One,
+                            prod_pt,
+                            Box::new(KTm::Pair(Box::new(KTm::Var(1)), Box::new(KTm::Var(0)))),
+                        )),
+                    );
+                    let lh = build_handler(Vec::new(), leaf_pat, &la.body)?;
+                    let nh =
+                        build_handler(vec![(lv, pt.clone()), (rv, pt)], node_pat, &na.body)?;
+                    return prove_cases_pure_tree(&self.ctx, &k_scrut, goal, &goal_abs, lh, nh)
+                        .map_err(|e| SurfaceError::new(sp, e));
+                }
+
+                if let Some(elem_ty) = match_list_elem(&scrut_ty) {
+                    let mut n_arm = None;
+                    let mut c_arm = None;
+                    for arm in arms {
+                        match &arm.pat {
+                            SCasesPat::Nil => {
+                                if n_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `nil` branch in `cases`",
+                                    ));
+                                }
+                                n_arm = Some(arm);
+                            }
+                            SCasesPat::Cons(h, t) => {
+                                if c_arm.is_some() {
+                                    return Err(SurfaceError::new(
+                                        arm.span,
+                                        "duplicate `cons` branch in `cases`",
+                                    ));
+                                }
+                                c_arm = Some((h.clone(), t.clone(), arm));
+                            }
+                            _ => {
+                                return Err(SurfaceError::new(
+                                    arm.span,
+                                    format!(
+                                        "expected `nil` and `cons` patterns for sort `{}`",
+                                        scrut_ty
+                                    ),
+                                ))
+                            }
+                        }
+                    }
+                    let (Some(na), Some((hv, tv, ca))) = (n_arm, c_arm) else {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`cases` on `List` requires both `nil` and `cons` branches",
+                        ));
+                    };
+                    let nh = build_handler(Vec::new(), ktm_nil(&elem_ty), &na.body)?;
+                    let cons_pat = ktm_cons(&elem_ty, KTm::Var(1), KTm::Var(0));
+                    let ch = build_handler(
+                        vec![(hv, elem_ty.clone()), (tv, scrut_ty.clone())],
+                        cons_pat,
+                        &ca.body,
+                    )?;
+                    return prove_cases_list(&self.ctx, &elem_ty, &k_scrut, goal, &goal_abs, nh, ch)
+                        .map_err(|e| SurfaceError::new(sp, e));
+                }
+
+                Err(SurfaceError::new(
+                    sp,
+                    format!(
+                        "`cases`: unsupported scrutinee sort `{}` (or mismatched patterns)",
+                        scrut_ty
+                    ),
+                ))
+            }
         }
     }
 }
 
-/// Elaborate a `.mupv` surface AST into Layer 1 `KThmEntry`s and verify via `kernel::check_module`.
-pub fn elaborate_module(
+#[derive(Debug, Clone)]
+struct ExportedModule {
+    module_name: String,
+    type_defs: HashMap<String, TypeDef>,
+    term_defs: HashMap<String, TermDef>,
+    thms: HashMap<String, ThmSig>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct LinkEnv {
+    type_defs: HashMap<String, TypeDef>,
+    term_defs: HashMap<String, TermDef>,
+    thms: HashMap<String, ThmSig>,
+    ambiguous_types: HashSet<String>,
+    ambiguous_terms: HashSet<String>,
+    ambiguous_thms: HashSet<String>,
+    unqual_type_owners: HashMap<String, usize>,
+    unqual_term_owners: HashMap<String, usize>,
+    unqual_thm_owners: HashMap<String, usize>,
+}
+
+impl LinkEnv {
+    fn import_module(&mut self, imp: &SImport, dep_id: usize, dep: &ExportedModule) {
+        let prefixes: Vec<String> = if let Some(alias) = &imp.alias {
+            vec![alias.clone()]
+        } else {
+            let last_seg = imp.path.last().cloned().unwrap_or_default();
+            let joined = imp.path.join(".");
+            let mut ps = Vec::new();
+            for cand in [last_seg, joined, dep.module_name.clone()] {
+                if !cand.is_empty() && !ps.contains(&cand) {
+                    ps.push(cand);
+                }
+            }
+            ps
+        };
+
+        for (k, v) in &dep.type_defs {
+            for p in &prefixes {
+                self.type_defs.insert(format!("{}.{}", p, k), v.clone());
+            }
+            if imp.alias.is_none() {
+                match self.unqual_type_owners.get(k).copied() {
+                    Some(prev_id) if prev_id != dep_id => {
+                        self.type_defs.remove(k);
+                        self.ambiguous_types.insert(k.clone());
+                    }
+                    _ => {
+                        if !self.ambiguous_types.contains(k) {
+                            self.unqual_type_owners.insert(k.clone(), dep_id);
+                            self.type_defs.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+            }
+        }
+
+        for (k, v) in &dep.term_defs {
+            for p in &prefixes {
+                self.term_defs.insert(format!("{}.{}", p, k), v.clone());
+            }
+            if imp.alias.is_none() {
+                match self.unqual_term_owners.get(k).copied() {
+                    Some(prev_id) if prev_id != dep_id => {
+                        self.term_defs.remove(k);
+                        self.ambiguous_terms.insert(k.clone());
+                    }
+                    _ => {
+                        if !self.ambiguous_terms.contains(k) {
+                            self.unqual_term_owners.insert(k.clone(), dep_id);
+                            self.term_defs.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+            }
+        }
+
+        for (k, v) in &dep.thms {
+            for p in &prefixes {
+                self.thms.insert(format!("{}.{}", p, k), v.clone());
+            }
+            if imp.alias.is_none() {
+                match self.unqual_thm_owners.get(k).copied() {
+                    Some(prev_id) if prev_id != dep_id => {
+                        self.thms.remove(k);
+                        self.ambiguous_thms.insert(k.clone());
+                    }
+                    _ => {
+                        if !self.ambiguous_thms.contains(k) {
+                            self.unqual_thm_owners.insert(k.clone(), dep_id);
+                            self.thms.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn format_holes_error(holes: &[GoalHole]) -> SurfaceError {
+    let sp = holes[0].span;
+    let joined: Vec<&str> = holes.iter().map(|h| h.formatted.as_str()).collect();
+    SurfaceError::new(sp, joined.join("\n\n"))
+}
+
+fn infer_kproof_footprint(entry_fps: &[Footprint], p: &KProof) -> Footprint {
+    match p {
+        KProof::Ax(ax) => axiom_footprint(ax),
+        KProof::Hyp(_) | KProof::TopI | KProof::EqI(_) => Footprint::mu_ipv(),
+        KProof::Lemma(id, _) if is_bootstrap_sentinel(*id) => Footprint::mu_ipv(),
+        KProof::Lemma(id, _) => entry_fps[*id],
+        KProof::Lem(_) => Footprint::mu_pv(),
+        KProof::BotE(_, a)
+        | KProof::AndE1(a)
+        | KProof::AndE2(a)
+        | KProof::OrI1(a, _)
+        | KProof::OrI2(_, a)
+        | KProof::ImpI(_, a)
+        | KProof::ForallI(_, a)
+        | KProof::ForallE(a, _)
+        | KProof::ExistsI(_, _, _, a)
+        | KProof::EqSym(a) => infer_kproof_footprint(entry_fps, a),
+        KProof::AndI(a, b)
+        | KProof::ImpE(a, b)
+        | KProof::ExistsE(_, a, b)
+        | KProof::EqE(_, a, b)
+        | KProof::EqTrans(a, b)
+        | KProof::SumCases {
+            left_branch: a,
+            right_branch: b,
+            ..
+        } => infer_kproof_footprint(entry_fps, a).join(infer_kproof_footprint(entry_fps, b)),
+        KProof::OrE(d, l, r) => infer_kproof_footprint(entry_fps, d)
+            .join(infer_kproof_footprint(entry_fps, l))
+            .join(infer_kproof_footprint(entry_fps, r)),
+    }
+}
+
+fn elaborate_single_parsed_module(
     smod: &SModule,
-) -> Result<(String, Vec<KThmEntry>, Vec<CheckedThm>), SurfaceError> {
-    let mut type_defs: HashMap<String, TypeDef> = HashMap::new();
-    let mut term_defs: HashMap<String, TermDef> = HashMap::new();
-    let mut thms: HashMap<String, ThmSig> = HashMap::new();
-    let mut entries: Vec<KThmEntry> = Vec::new();
+    mut link: LinkEnv,
+    is_root: bool,
+    entries: &mut Vec<KThmEntry>,
+    entry_fps: &mut Vec<Footprint>,
+    entry_spans: &mut HashMap<String, Span>,
+    holes_out: &mut Vec<GoalHole>,
+) -> Result<ExportedModule, SurfaceError> {
+    let mut local_types: HashMap<String, TypeDef> = HashMap::new();
+    let mut local_terms: HashMap<String, TermDef> = HashMap::new();
+    let mut local_thms: HashMap<String, ThmSig> = HashMap::new();
 
     for decl in &smod.decls {
         match decl {
@@ -2013,15 +3049,17 @@ pub fn elaborate_module(
                 params,
                 body,
             } => {
-                if type_defs.contains_key(name) {
+                if local_types.contains_key(name) {
                     return Err(SurfaceError::new(
                         *span,
                         format!("duplicate type definition `{}`", name),
                     ));
                 }
                 let scope = TermScope {
-                    type_defs: &type_defs,
-                    term_defs: &term_defs,
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
                     ty_vars: params.clone(),
                     ctx: Vec::new(),
                     var_names: Vec::new(),
@@ -2030,16 +3068,19 @@ pub fn elaborate_module(
                 if !wf_ty(params.len(), &kty) {
                     return Err(SurfaceError::new(
                         *span,
-                        format!("type `{}` has free type variables beyond declared parameters", name),
+                        format!(
+                            "type `{}` has free type variables beyond declared parameters",
+                            name
+                        ),
                     ));
                 }
-                type_defs.insert(
-                    name.clone(),
-                    TypeDef {
-                        params: params.clone(),
-                        body: body.clone(),
-                    },
-                );
+                let tdef = TypeDef {
+                    arity: params.len(),
+                    kty,
+                };
+                link.ambiguous_types.remove(name);
+                link.type_defs.insert(name.clone(), tdef.clone());
+                local_types.insert(name.clone(), tdef);
             }
             SDecl::TermDef {
                 span,
@@ -2048,15 +3089,17 @@ pub fn elaborate_module(
                 ret,
                 body,
             } => {
-                if term_defs.contains_key(name) {
+                if local_terms.contains_key(name) {
                     return Err(SurfaceError::new(
                         *span,
                         format!("duplicate definition `{}`", name),
                     ));
                 }
                 let base_scope = TermScope {
-                    type_defs: &type_defs,
-                    term_defs: &term_defs,
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
                     ty_vars: Vec::new(),
                     ctx: Vec::new(),
                     var_names: Vec::new(),
@@ -2069,24 +3112,480 @@ pub fn elaborate_module(
                 }
                 let ret_ty = base_scope.elab_closed_ty(ret)?;
                 let mut body_scope = TermScope {
-                    type_defs: &type_defs,
-                    term_defs: &term_defs,
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
                     ty_vars: Vec::new(),
                     ctx: ctx.clone(),
                     var_names,
                 };
                 let kbody = body_scope.elab_tm_check(body, &ret_ty)?;
                 if infer_ktype(&ctx, &kbody).as_ref() != Some(&ret_ty) {
-                    return Err(SurfaceError::new(*span, "kernel type check failed on `def` body"));
+                    return Err(SurfaceError::new(
+                        *span,
+                        "kernel type check failed on `def` body",
+                    ));
                 }
-                term_defs.insert(
-                    name.clone(),
-                    TermDef {
-                        params: ctx,
-                        ret: ret_ty,
-                        body: kbody,
-                    },
-                );
+                let tdef = TermDef {
+                    params: ctx,
+                    ret: ret_ty,
+                    body: kbody,
+                };
+                link.ambiguous_terms.remove(name);
+                link.term_defs.insert(name.clone(), tdef.clone());
+                local_terms.insert(name.clone(), tdef);
+            }
+            SDecl::RecDef {
+                span,
+                name,
+                params,
+                ret,
+                bound,
+                body,
+            } => {
+                if local_terms.contains_key(name) {
+                    return Err(SurfaceError::new(
+                        *span,
+                        format!("duplicate definition `{}`", name),
+                    ));
+                }
+                let base_scope = TermScope {
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
+                    ty_vars: Vec::new(),
+                    ctx: Vec::new(),
+                    var_names: Vec::new(),
+                };
+                let mut ctx = Vec::with_capacity(params.len());
+                let mut var_names = Vec::with_capacity(params.len());
+                let mut params_ty = Vec::with_capacity(params.len());
+                for (p_name, p_sty) in params {
+                    let p_ty = base_scope.elab_closed_ty(p_sty)?;
+                    ctx.push(p_ty.clone());
+                    var_names.push(p_name.clone());
+                    params_ty.push((p_name.clone(), p_ty));
+                }
+                let ret_ty = base_scope.elab_closed_ty(ret)?;
+                let scrut_name = match body {
+                    SRecBody::N1Match { scrut, .. }
+                    | SRecBody::ListMatch { scrut, .. }
+                    | SRecBody::TreeMatch { scrut, .. }
+                    | SRecBody::FunctorStep { scrut, .. } => scrut.as_str(),
+                };
+                let u_idx = params
+                    .iter()
+                    .position(|(pn, _)| pn == scrut_name)
+                    .ok_or_else(|| {
+                        SurfaceError::new(
+                            *span,
+                            format!(
+                                "rec def `{}` scrutinee `{}` is not a declared parameter",
+                                name, scrut_name
+                            ),
+                        )
+                    })?;
+                let scrut_ty = ctx[u_idx].clone();
+                let f_body = match &scrut_ty {
+                    Ty::Mu(f) => (**f).clone(),
+                    other => {
+                        return Err(SurfaceError::new(
+                            *span,
+                            format!(
+                                "rec def `{}` scrutinee `{}` must have inductive `mu` sort, got `{}`",
+                                name, scrut_name, other
+                            ),
+                        ))
+                    }
+                };
+                let mut body_scope = TermScope {
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
+                    ty_vars: Vec::new(),
+                    ctx: ctx.clone(),
+                    var_names,
+                };
+                let (k_bound, remark_4_6_auto) = if let Some(b_stm) = bound {
+                    (body_scope.elab_tm_infer(b_stm)?.0, false)
+                } else {
+                    if !is_mu_free(&ret_ty) {
+                        return Err(SurfaceError::new(
+                            *span,
+                            format!(
+                                "rec def `{}` returns non-mu-free sort `{}`; specify `bounded_by <bound>`",
+                                name, ret_ty
+                            ),
+                        ));
+                    }
+                    (mu_free_bound_term(&ret_ty), true)
+                };
+
+                let replace_param_two = |repl: &KTm, tm: &KTm| -> KTm {
+                    crate::kernel::terms::ktm_subst(tm, &|i| {
+                        if i == u_idx {
+                            repl.clone()
+                        } else if i > u_idx {
+                            KTm::Var(i + 1)
+                        } else {
+                            KTm::Var(i)
+                        }
+                    })
+                };
+
+                let (step_ktm, kind) = match body {
+                    SRecBody::N1Match {
+                        zero_body,
+                        k_var,
+                        rec_var,
+                        succ_body,
+                        ..
+                    } => {
+                        if scrut_ty != ty_n1() {
+                            return Err(SurfaceError::new(
+                                *span,
+                                format!(
+                                    "rec def `{}`: `zero`/`succ` match expects sort `N1`, got `{}`",
+                                    name, scrut_ty
+                                ),
+                            ));
+                        }
+                        let zero_ktm = body_scope.elab_tm_check(zero_body, &ret_ty)?;
+                        body_scope.push_var(k_var.clone(), ty_n1());
+                        body_scope.push_var(rec_var.clone(), ret_ty.clone());
+                        let succ_raw = body_scope.elab_tm_check(succ_body, &ret_ty);
+                        body_scope.pop_var();
+                        body_scope.pop_var();
+                        let succ_raw = succ_raw?;
+                        if ktm_uses_var(1, &succ_raw) {
+                            return Err(SurfaceError::new(
+                                succ_body.span(),
+                                format!(
+                                    "rec def `{}`: `succ` branch cannot reference predecessor `{}` directly in pure iteration (`KTm::Iter`); use `{}` or accumulator pairing",
+                                    name, k_var, rec_var
+                                ),
+                            ));
+                        }
+                        if ktm_uses_var(u_idx + 2, &succ_raw) {
+                            return Err(SurfaceError::new(
+                                succ_body.span(),
+                                format!(
+                                    "rec def `{}`: `succ` branch cannot reference outer scrutinee `{}` directly",
+                                    name, scrut_name
+                                ),
+                            ));
+                        }
+                        let succ_in_ret = ktm_drop_unused_var(1, &succ_raw);
+                        let step = KTm::Case(
+                            Box::new(KTm::Var(0)),
+                            Box::new(ktm_shift(&ktm_shift(&zero_ktm))),
+                            Box::new(succ_raw),
+                        );
+                        let kbody_preview = KTm::Iter {
+                            f_body: f_body.clone(),
+                            target_ty: ret_ty.clone(),
+                            scrut: Box::new(KTm::Var(u_idx)),
+                            step: Box::new(step.clone()),
+                            bound: Box::new(k_bound.clone()),
+                        };
+                        let succ_rhs_in_ctor = ktm_subst0(&kbody_preview, &succ_in_ret);
+                        (
+                            step,
+                            RecDefKind::N1 {
+                                zero_rhs: zero_ktm,
+                                k_var: k_var.clone(),
+                                succ_rhs_in_ctor,
+                            },
+                        )
+                    }
+                    SRecBody::ListMatch {
+                        nil_body,
+                        h_var,
+                        t_var,
+                        rec_var,
+                        cons_body,
+                        ..
+                    } => {
+                        let elem_ty = match_list_elem(&scrut_ty).ok_or_else(|| {
+                            SurfaceError::new(
+                                *span,
+                                format!(
+                                    "rec def `{}`: `nil`/`cons` match expects `List` sort, got `{}`",
+                                    name, scrut_ty
+                                ),
+                            )
+                        })?;
+                        let nil_ktm = body_scope.elab_tm_check(nil_body, &ret_ty)?;
+                        body_scope.push_var(h_var.clone(), elem_ty.clone());
+                        body_scope.push_var(t_var.clone(), scrut_ty.clone());
+                        body_scope.push_var(rec_var.clone(), ret_ty.clone());
+                        let cons_raw = body_scope.elab_tm_check(cons_body, &ret_ty);
+                        body_scope.pop_var();
+                        body_scope.pop_var();
+                        body_scope.pop_var();
+                        let cons_raw = cons_raw?;
+                        if ktm_uses_var(1, &cons_raw) {
+                            return Err(SurfaceError::new(
+                                cons_body.span(),
+                                format!(
+                                    "rec def `{}`: `cons` branch cannot reference tail `{}` directly in pure iteration (`KTm::Iter`); use `{}`",
+                                    name, t_var, rec_var
+                                ),
+                            ));
+                        }
+                        if ktm_uses_var(u_idx + 3, &cons_raw) {
+                            return Err(SurfaceError::new(
+                                cons_body.span(),
+                                format!(
+                                    "rec def `{}`: `cons` branch cannot reference outer scrutinee `{}` directly",
+                                    name, scrut_name
+                                ),
+                            ));
+                        }
+                        let cons_no_t = ktm_drop_unused_var(1, &cons_raw);
+                        let cons_in_pair = ktm_subst(&cons_no_t, &|i| {
+                            if i == 0 {
+                                KTm::Snd(Box::new(KTm::Var(0)))
+                            } else if i == 1 {
+                                KTm::Fst(Box::new(KTm::Var(0)))
+                            } else {
+                                KTm::Var(i)
+                            }
+                        });
+                        let step = KTm::Case(
+                            Box::new(KTm::Var(0)),
+                            Box::new(ktm_shift(&ktm_shift(&nil_ktm))),
+                            Box::new(cons_in_pair),
+                        );
+                        let kbody_preview = KTm::Iter {
+                            f_body: f_body.clone(),
+                            target_ty: ret_ty.clone(),
+                            scrut: Box::new(KTm::Var(u_idx)),
+                            step: Box::new(step.clone()),
+                            bound: Box::new(k_bound.clone()),
+                        };
+                        let rec_t = replace_param_two(&KTm::Var(u_idx + 1), &kbody_preview);
+                        let cons_rhs_in_ctor = ktm_subst(&cons_no_t, &|i| {
+                            if i == 0 {
+                                rec_t.clone()
+                            } else if i == 1 {
+                                KTm::Var(u_idx)
+                            } else {
+                                let orig = i - 2;
+                                if orig > u_idx {
+                                    KTm::Var(orig + 1)
+                                } else {
+                                    KTm::Var(orig)
+                                }
+                            }
+                        });
+                        (
+                            step,
+                            RecDefKind::List {
+                                elem_ty,
+                                nil_rhs: nil_ktm,
+                                h_var: h_var.clone(),
+                                t_var: t_var.clone(),
+                                cons_rhs_in_ctor,
+                            },
+                        )
+                    }
+                    SRecBody::TreeMatch {
+                        leaf_body,
+                        l_var,
+                        r_var,
+                        rec_l_var,
+                        rec_r_var,
+                        node_body,
+                        ..
+                    } => {
+                        if scrut_ty != ty_pure_tree() {
+                            return Err(SurfaceError::new(
+                                *span,
+                                format!(
+                                    "rec def `{}`: `leaf`/`node` match expects `PureTree` sort, got `{}`",
+                                    name, scrut_ty
+                                ),
+                            ));
+                        }
+                        let leaf_ktm = body_scope.elab_tm_check(leaf_body, &ret_ty)?;
+                        body_scope.push_var(l_var.clone(), scrut_ty.clone());
+                        body_scope.push_var(r_var.clone(), scrut_ty.clone());
+                        body_scope.push_var(rec_l_var.clone(), ret_ty.clone());
+                        body_scope.push_var(rec_r_var.clone(), ret_ty.clone());
+                        let node_raw = body_scope.elab_tm_check(node_body, &ret_ty);
+                        body_scope.pop_var();
+                        body_scope.pop_var();
+                        body_scope.pop_var();
+                        body_scope.pop_var();
+                        let node_raw = node_raw?;
+                        if ktm_uses_var(2, &node_raw) || ktm_uses_var(3, &node_raw) {
+                            return Err(SurfaceError::new(
+                                node_body.span(),
+                                format!(
+                                    "rec def `{}`: `node` branch cannot reference subtrees `{}`/`{}` directly in pure iteration (`KTm::Iter`); use `{}`/`{}`",
+                                    name, l_var, r_var, rec_l_var, rec_r_var
+                                ),
+                            ));
+                        }
+                        if ktm_uses_var(u_idx + 4, &node_raw) {
+                            return Err(SurfaceError::new(
+                                node_body.span(),
+                                format!(
+                                    "rec def `{}`: `node` branch cannot reference outer scrutinee `{}` directly",
+                                    name, scrut_name
+                                ),
+                            ));
+                        }
+                        let node_no_lr =
+                            ktm_drop_unused_var(2, &ktm_drop_unused_var(3, &node_raw));
+                        let node_in_pair = ktm_subst(&node_no_lr, &|i| {
+                            if i == 0 {
+                                KTm::Snd(Box::new(KTm::Var(0)))
+                            } else if i == 1 {
+                                KTm::Fst(Box::new(KTm::Var(0)))
+                            } else {
+                                KTm::Var(i)
+                            }
+                        });
+                        let step = KTm::Case(
+                            Box::new(KTm::Var(0)),
+                            Box::new(ktm_shift(&ktm_shift(&leaf_ktm))),
+                            Box::new(node_in_pair),
+                        );
+                        let kbody_preview = KTm::Iter {
+                            f_body: f_body.clone(),
+                            target_ty: ret_ty.clone(),
+                            scrut: Box::new(KTm::Var(u_idx)),
+                            step: Box::new(step.clone()),
+                            bound: Box::new(k_bound.clone()),
+                        };
+                        let rec_l = replace_param_two(&KTm::Var(u_idx), &kbody_preview);
+                        let rec_r = replace_param_two(&KTm::Var(u_idx + 1), &kbody_preview);
+                        let node_rhs_in_ctor = ktm_subst(&node_no_lr, &|i| {
+                            if i == 0 {
+                                rec_r.clone()
+                            } else if i == 1 {
+                                rec_l.clone()
+                            } else {
+                                let orig = i - 2;
+                                if orig > u_idx {
+                                    KTm::Var(orig + 1)
+                                } else {
+                                    KTm::Var(orig)
+                                }
+                            }
+                        });
+                        (
+                            step,
+                            RecDefKind::Tree {
+                                leaf_rhs: leaf_ktm,
+                                l_var: l_var.clone(),
+                                r_var: r_var.clone(),
+                                node_rhs_in_ctor,
+                            },
+                        )
+                    }
+                    SRecBody::FunctorStep {
+                        z_var, step_body, ..
+                    } => {
+                        body_scope.push_var(z_var.clone(), ty_subst0(&ret_ty, &f_body));
+                        let step_ktm = body_scope.elab_tm_check(step_body, &ret_ty);
+                        body_scope.pop_var();
+                        let step_ktm = step_ktm?;
+                        if ktm_uses_var(u_idx + 1, &step_ktm) {
+                            return Err(SurfaceError::new(
+                                step_body.span(),
+                                format!(
+                                    "rec def `{}`: step body cannot reference outer scrutinee `{}` directly",
+                                    name, scrut_name
+                                ),
+                            ));
+                        }
+                        (step_ktm, RecDefKind::FunctorStep { z_var: z_var.clone() })
+                    }
+                };
+
+                let spec = RecDefSpec {
+                    name: name.clone(),
+                    is_root,
+                    module_name: smod.name.clone(),
+                    base_lemma_id: entries.len(),
+                    params: params_ty,
+                    ctx: ctx.clone(),
+                    ret_ty: ret_ty.clone(),
+                    u_idx,
+                    f_body,
+                    step: step_ktm,
+                    bound: k_bound,
+                    remark_4_6_auto,
+                    kind,
+                };
+                let compiled = compile_rec_def(&spec).map_err(|e| SurfaceError::new(*span, e))?;
+                if infer_ktype(&ctx, &compiled.body).as_ref() != Some(&ret_ty) {
+                    return Err(SurfaceError::new(
+                        *span,
+                        "kernel type check failed on `rec def` body",
+                    ));
+                }
+                let tdef = TermDef {
+                    params: ctx,
+                    ret: ret_ty,
+                    body: compiled.body,
+                };
+                link.ambiguous_terms.remove(name);
+                link.term_defs.insert(name.clone(), tdef.clone());
+                local_terms.insert(name.clone(), tdef);
+
+                for (thm_short, entry) in compiled.generated_thms {
+                    if local_thms.contains_key(&thm_short) {
+                        return Err(SurfaceError::new(
+                            *span,
+                            format!("generated theorem `{}` conflicts with existing declaration", thm_short),
+                        ));
+                    }
+                    let thm_ctx = entry.ctx.clone();
+                    let thm_goal = entry.goal.clone();
+                    let thm_name_full = entry.name.clone();
+                    let sig = if !holes_out.is_empty() {
+                        ThmSig {
+                            id: entries.len(),
+                            ctx: thm_ctx,
+                            goal: thm_goal,
+                            exported_footprint: Footprint::mu_ipv(),
+                        }
+                    } else {
+                        let actual_fp = infer_kproof_footprint(entry_fps, &entry.proof);
+                        let exported_fp = entry.max_footprint.unwrap_or(actual_fp);
+                        if !actual_fp.le(exported_fp) {
+                            return Err(SurfaceError::new(
+                                *span,
+                                format!(
+                                    "generated theorem `{}` requires footprint {}, exceeds budget {}",
+                                    thm_short, actual_fp, exported_fp
+                                ),
+                            ));
+                        }
+                        let thm_id = entries.len();
+                        entries.push(entry);
+                        entry_fps.push(exported_fp);
+                        if is_root {
+                            entry_spans.insert(thm_name_full, *span);
+                        }
+                        ThmSig {
+                            id: thm_id,
+                            ctx: thm_ctx,
+                            goal: thm_goal,
+                            exported_footprint: exported_fp,
+                        }
+                    };
+                    link.ambiguous_thms.remove(&thm_short);
+                    link.thms.insert(thm_short.clone(), sig.clone());
+                    local_thms.insert(thm_short, sig);
+                }
             }
             SDecl::Theorem {
                 span,
@@ -2096,15 +3595,17 @@ pub fn elaborate_module(
                 max_footprint,
                 proof,
             } => {
-                if thms.contains_key(name) {
+                if local_thms.contains_key(name) {
                     return Err(SurfaceError::new(
                         *span,
                         format!("duplicate theorem `{}`", name),
                     ));
                 }
                 let base_scope = TermScope {
-                    type_defs: &type_defs,
-                    term_defs: &term_defs,
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
                     ty_vars: Vec::new(),
                     ctx: Vec::new(),
                     var_names: Vec::new(),
@@ -2115,11 +3616,20 @@ pub fn elaborate_module(
                     ctx.push(base_scope.elab_closed_ty(p_sty)?);
                     var_names.push(p_name.clone());
                 }
+                let used_fp = Cell::new(Footprint::mu_ipv());
+                let thm_holes = RefCell::new(Vec::new());
                 let proof_env = ProofEnv {
-                    type_defs: &type_defs,
-                    term_defs: &term_defs,
-                    thms: &thms,
+                    module_name: &smod.name,
+                    theorem_name: name,
+                    type_defs: &link.type_defs,
+                    term_defs: &link.term_defs,
+                    thms: &link.thms,
+                    ambiguous_types: &link.ambiguous_types,
+                    ambiguous_terms: &link.ambiguous_terms,
+                    ambiguous_thms: &link.ambiguous_thms,
                     max_footprint: *max_footprint,
+                    used_fp: &used_fp,
+                    holes: &thm_holes,
                     ctx: ctx.clone(),
                     var_names,
                     hyp_names: Vec::new(),
@@ -2128,48 +3638,424 @@ pub fn elaborate_module(
                 let kgoal = proof_env.elab_fm(goal)?;
                 proof_env.check_closed_kfm(goal.span(), &kgoal)?;
                 let (_, kproof) = proof_env.elab_proof(proof, Some(&kgoal))?;
+                let recorded = thm_holes.into_inner();
+                let had_new_holes = !recorded.is_empty();
+                holes_out.extend(recorded);
 
-                let thm_id = entries.len();
-                let entry = KThmEntry {
-                    name: name.clone(),
-                    ctx: ctx.clone(),
-                    goal: kgoal.clone(),
-                    max_footprint: *max_footprint,
-                    proof: kproof,
-                };
-                // Immediately validate via Layer 1 kernel check on prefix
-                entries.push(entry);
-                let partial_checked = run_check_module_with_stack(&entries)
-                    .map_err(|e| SurfaceError::new(*span, format!("kernel rejected theorem: {}", e)))?;
-                let last_chk = partial_checked.last().unwrap();
-                thms.insert(
-                    name.clone(),
+                let sig = if had_new_holes || !holes_out.is_empty() {
+                    ThmSig {
+                        id: entries.len(),
+                        ctx,
+                        goal: kgoal,
+                        exported_footprint: max_footprint.unwrap_or_else(|| used_fp.get()),
+                    }
+                } else {
+                    let thm_id = entries.len();
+                    let entry_name = if is_root {
+                        name.clone()
+                    } else {
+                        format!("{}.{}", smod.name, name)
+                    };
+                    let entry = KThmEntry {
+                        name: entry_name.clone(),
+                        ctx: ctx.clone(),
+                        goal: kgoal.clone(),
+                        max_footprint: *max_footprint,
+                        proof: kproof,
+                    };
+                    let actual_fp = infer_kproof_footprint(entry_fps, &entry.proof);
+                    let exported_fp = entry.max_footprint.unwrap_or(actual_fp);
+                    if !actual_fp.le(exported_fp) {
+                        return Err(SurfaceError::new(
+                            *span,
+                            format!(
+                                "footprint budget exceeded: proof requires {}, budget allows {}",
+                                actual_fp, exported_fp
+                            ),
+                        ));
+                    }
+                    entries.push(entry);
+                    entry_fps.push(exported_fp);
+                    if is_root {
+                        entry_spans.insert(entry_name, *span);
+                    }
                     ThmSig {
                         id: thm_id,
                         ctx,
                         goal: kgoal,
-                    },
-                );
-                let _ = (last_chk, f_n1(), f_list(&Ty::One));
+                        exported_footprint: exported_fp,
+                    }
+                };
+                link.ambiguous_thms.remove(name);
+                link.thms.insert(name.clone(), sig.clone());
+                local_thms.insert(name.clone(), sig);
             }
         }
     }
 
+    let _ = (f_n1(), f_list(&Ty::One));
+    Ok(ExportedModule {
+        module_name: smod.name.clone(),
+        type_defs: local_types,
+        term_defs: local_terms,
+        thms: local_thms,
+    })
+}
+
+/// Default bundled standard library directory (`prover/stdlib/`).
+pub fn default_stdlib_dir() -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("stdlib");
+    if manifest_dir.is_dir() {
+        return manifest_dir;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("stdlib");
+            if sibling.is_dir() {
+                return sibling;
+            }
+        }
+    }
+    manifest_dir
+}
+
+struct CachedDep {
+    dep_id: usize,
+    exported: ExportedModule,
+}
+
+fn load_and_link_recursive(
+    key: &str,
+    src: &str,
+    is_root: bool,
+    resolve: &mut dyn FnMut(&str, &[String]) -> Result<(String, String), String>,
+    visiting: &mut Vec<String>,
+    cache: &mut HashMap<String, CachedDep>,
+    next_dep_id: &mut usize,
+    entries: &mut Vec<KThmEntry>,
+    entry_fps: &mut Vec<Footprint>,
+    entry_spans: &mut HashMap<String, Span>,
+    holes_out: &mut Vec<GoalHole>,
+    allow_holes: bool,
+) -> Result<(String, ExportedModule, usize), String> {
+    if !is_root {
+        if let Some(existing) = cache.get(key) {
+            return Ok((String::new(), existing.exported.clone(), existing.dep_id));
+        }
+    }
+    if let Some(pos) = visiting.iter().position(|k| k == key) {
+        let mut cycle: Vec<String> = visiting[pos..].to_vec();
+        cycle.push(key.to_string());
+        return Err(format!("cyclic import: {}", cycle.join(" -> ")));
+    }
+    visiting.push(key.to_string());
+
+    let smod = parse_surface_module(src).map_err(|e| format!("{}: {}", key, e))?;
+    let mut link = LinkEnv::default();
+    let mut root_start_idx = entries.len();
+
+    for imp in &smod.imports {
+        let (dep_key, dep_src) = resolve(key, &imp.path).map_err(|e| {
+            format!("{}:{}:{}: {}", key, imp.span.line, imp.span.col, e)
+        })?;
+        let (_, dep_exp, dep_id) = load_and_link_recursive(
+            &dep_key,
+            &dep_src,
+            false,
+            resolve,
+            visiting,
+            cache,
+            next_dep_id,
+            entries,
+            entry_fps,
+            entry_spans,
+            holes_out,
+            allow_holes,
+        )?;
+        link.import_module(imp, dep_id, &dep_exp);
+        root_start_idx = entries.len();
+    }
+
+    let before_holes = holes_out.len();
+    let exported = elaborate_single_parsed_module(
+        &smod,
+        link,
+        is_root,
+        entries,
+        entry_fps,
+        entry_spans,
+        holes_out,
+    )
+    .map_err(|e| format!("{}: {}", key, e))?;
+
+    if !allow_holes && holes_out.len() > before_holes {
+        visiting.pop();
+        return Err(format_holes_error(&holes_out[before_holes..]).to_string());
+    }
+
+    visiting.pop();
+    let dep_id = if !is_root {
+        let id = *next_dep_id;
+        *next_dep_id += 1;
+        cache.insert(
+            key.to_string(),
+            CachedDep {
+                dep_id: id,
+                exported: exported.clone(),
+            },
+        );
+        id
+    } else {
+        usize::MAX
+    };
+
+    Ok((smod.name, exported, if is_root { root_start_idx } else { dep_id }))
+}
+
+/// Return bundled `.mupv` source for a standard library module stem
+/// (`bool`, `tally`, `list`, `tree`, `delta0`, `prop`, `dyadic`).
+pub fn embedded_stdlib_source(stem: &str) -> Option<&'static str> {
+    match stem {
+        "bool" => Some(include_str!("../../stdlib/bool.mupv")),
+        "tally" => Some(include_str!("../../stdlib/tally.mupv")),
+        "list" => Some(include_str!("../../stdlib/list.mupv")),
+        "tree" => Some(include_str!("../../stdlib/tree.mupv")),
+        "delta0" => Some(include_str!("../../stdlib/delta0.mupv")),
+        "prop" => Some(include_str!("../../stdlib/prop.mupv")),
+        "dyadic" => Some(include_str!("../../stdlib/dyadic.mupv")),
+        _ => None,
+    }
+}
+
+fn resolve_mupv_import(
+    importer_key: &str,
+    path_segs: &[String],
+    search_dirs: &[PathBuf],
+) -> Result<(String, String), String> {
+    if path_segs.is_empty() {
+        return Err("empty import path".to_string());
+    }
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let importer_path = Path::new(importer_key);
+    if importer_path.exists() {
+        if let Some(dir) = importer_path.parent() {
+            let mut p = dir.to_path_buf();
+            for s in path_segs {
+                p.push(s);
+            }
+            p.set_extension("mupv");
+            candidates.push(p);
+        }
+    }
+    let is_std = matches!(path_segs.first().map(String::as_str), Some("std" | "stdlib"));
+    for dir in search_dirs {
+        let mut p = dir.clone();
+        for s in path_segs {
+            p.push(s);
+        }
+        p.set_extension("mupv");
+        candidates.push(p);
+        if is_std && path_segs.len() > 1 {
+            let mut p2 = dir.clone();
+            for s in &path_segs[1..] {
+                p2.push(s);
+            }
+            p2.set_extension("mupv");
+            candidates.push(p2);
+        }
+    }
+    let std_dir = default_stdlib_dir();
+    if is_std && path_segs.len() > 1 {
+        let mut p = std_dir.clone();
+        for s in &path_segs[1..] {
+            p.push(s);
+        }
+        p.set_extension("mupv");
+        candidates.push(p);
+    }
+    let mut p_fallback = std_dir;
+    for s in path_segs {
+        p_fallback.push(s);
+    }
+    p_fallback.set_extension("mupv");
+    candidates.push(p_fallback);
+
+    for cand in &candidates {
+        if cand.is_file() {
+            let canon = fs::canonicalize(cand).unwrap_or_else(|_| cand.clone());
+            let src = fs::read_to_string(&canon)
+                .map_err(|e| format!("failed to read `{}`: {}", canon.display(), e))?;
+            return Ok((canon.to_string_lossy().into_owned(), src));
+        }
+    }
+    let embedded_stem = if is_std && path_segs.len() == 2 {
+        Some(path_segs[1].as_str())
+    } else if path_segs.len() == 1 {
+        Some(path_segs[0].as_str())
+    } else {
+        None
+    };
+    if let Some(stem) = embedded_stem {
+        if let Some(src) = embedded_stdlib_source(stem) {
+            return Ok((format!("<embedded:std/{}.mupv>", stem), src.to_string()));
+        }
+    }
+    let searched: Vec<String> = candidates
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect();
+    Err(format!(
+        "cannot find module `{}` (tried: {})",
+        path_segs.join("."),
+        searched.join(", ")
+    ))
+}
+
+/// Elaborate a multi-file `.mupv` program using a custom import resolver.
+pub fn elaborate_mupv_with_resolver(
+    root_key: &str,
+    root_src: &str,
+    resolve: &mut dyn FnMut(&str, &[String]) -> Result<(String, String), String>,
+) -> Result<LoadedProgram, String> {
+    let mut entries = Vec::new();
+    let mut entry_fps = Vec::new();
+    let mut entry_spans = HashMap::new();
+    let mut holes = Vec::new();
+    let mut visiting = Vec::new();
+    let mut cache = HashMap::new();
+    let mut next_dep_id = 0usize;
+    let (root_module, _, root_start_idx) = load_and_link_recursive(
+        root_key,
+        root_src,
+        true,
+        resolve,
+        &mut visiting,
+        &mut cache,
+        &mut next_dep_id,
+        &mut entries,
+        &mut entry_fps,
+        &mut entry_spans,
+        &mut holes,
+        false,
+    )?;
+    let boot_count = finalize_bootstrap_module(&mut entries, Some(&mut entry_fps));
     let checked = run_check_module_with_stack(&entries)
-        .map_err(|e| SurfaceError::new(Span::zero(), format!("kernel module check failed: {}", e)))?;
+        .map_err(|e| format!("kernel module check failed: {}", e))?;
+    Ok(LoadedProgram {
+        root_module,
+        entries,
+        checked,
+        root_start_idx: root_start_idx + boot_count,
+    })
+}
+
+/// Load a `.mupv` module string, resolving `import`s via `search_dirs` or embedded stdlib, and check it.
+pub fn load_and_elaborate_mupv_str(
+    root_key: &str,
+    root_src: &str,
+    search_dirs: &[PathBuf],
+) -> Result<LoadedProgram, String> {
+    let mut resolver = |importer_key: &str, segs: &[String]| {
+        resolve_mupv_import(importer_key, segs, search_dirs)
+    };
+    elaborate_mupv_with_resolver(root_key, root_src, &mut resolver)
+}
+
+/// Load a `.mupv` file from disk, resolving all transitive `import`s and checking the linked program.
+pub fn load_and_elaborate_mupv_file(
+    path: &Path,
+    search_dirs: &[PathBuf],
+) -> Result<LoadedProgram, String> {
+    let canon = fs::canonicalize(path)
+        .map_err(|e| format!("read `{}`: {}", path.display(), e))?;
+    let root_src = fs::read_to_string(&canon)
+        .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
+    let root_key = canon.to_string_lossy().into_owned();
+    load_and_elaborate_mupv_str(&root_key, &root_src, search_dirs)
+}
+
+/// Elaborate a `.mupv` surface AST into Layer 1 `KThmEntry`s and verify via `kernel::check_module`.
+pub fn elaborate_module(
+    smod: &SModule,
+) -> Result<(String, Vec<KThmEntry>, Vec<CheckedThm>), SurfaceError> {
+    let mut visiting = Vec::new();
+    let mut cache = HashMap::new();
+    let mut next_dep_id = 0usize;
+    let mut entries = Vec::new();
+    let mut entry_fps = Vec::new();
+    let mut entry_spans = HashMap::new();
+    let mut holes = Vec::new();
+
+    let mut link = LinkEnv::default();
+    if !smod.imports.is_empty() {
+        let mut resolver = |importer_key: &str, segs: &[String]| {
+            resolve_mupv_import(importer_key, segs, &[])
+        };
+        for imp in &smod.imports {
+            let (dep_key, dep_src) = resolver("<memory>", &imp.path)
+                .map_err(|e| SurfaceError::new(imp.span, e))?;
+            let (_, dep_exp, dep_id) = load_and_link_recursive(
+                &dep_key,
+                &dep_src,
+                false,
+                &mut resolver,
+                &mut visiting,
+                &mut cache,
+                &mut next_dep_id,
+                &mut entries,
+                &mut entry_fps,
+                &mut entry_spans,
+                &mut holes,
+                false,
+            )
+            .map_err(|e| SurfaceError::new(imp.span, e))?;
+            link.import_module(imp, dep_id, &dep_exp);
+        }
+    }
+
+    elaborate_single_parsed_module(
+        smod,
+        link,
+        true,
+        &mut entries,
+        &mut entry_fps,
+        &mut entry_spans,
+        &mut holes,
+    )?;
+    if !holes.is_empty() {
+        return Err(format_holes_error(&holes));
+    }
+
+    finalize_bootstrap_module(&mut entries, Some(&mut entry_fps));
+    let checked = run_check_module_with_stack(&entries).map_err(|e| {
+        let sp = e
+            .theorem
+            .as_deref()
+            .and_then(|n| entry_spans.get(n))
+            .copied()
+            .unwrap_or_else(Span::zero);
+        SurfaceError::new(sp, format!("kernel module check failed: {}", e))
+    })?;
     Ok((smod.name.clone(), entries, checked))
 }
 
 fn run_check_module_with_stack(
     entries: &[KThmEntry],
 ) -> Result<Vec<CheckedThm>, crate::kernel::KernelError> {
-    std::thread::scope(|s| {
-        let handle = std::thread::Builder::new()
-            .stack_size(16 * 1024 * 1024)
-            .spawn_scoped(s, || check_module(entries))
-            .expect("spawn kernel check thread with 16MB stack");
-        handle.join().expect("kernel check thread panicked")
-    })
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::scope(|s| {
+            let handle = std::thread::Builder::new()
+                .stack_size(64 * 1024 * 1024)
+                .spawn_scoped(s, || check_module(entries))
+                .expect("spawn kernel check thread with 64MB stack");
+            handle.join().expect("kernel check thread panicked")
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        check_module(entries)
+    }
 }
 
 /// Parse and elaborate a complete `.mupv` module string.
@@ -2180,18 +4066,649 @@ pub fn parse_and_elaborate_mupv(
     elaborate_module(&smod)
 }
 
+/// Collect all `?` / `?label` goal holes from a `.mupv` module string (resolving `std.*` imports).
+pub fn collect_goal_holes(input: &str) -> Result<Vec<GoalHole>, SurfaceError> {
+    let smod = parse_surface_module(input)?;
+    let mut visiting = Vec::new();
+    let mut cache = HashMap::new();
+    let mut next_dep_id = 0usize;
+    let mut entries = Vec::new();
+    let mut entry_fps = Vec::new();
+    let mut entry_spans = HashMap::new();
+    let mut holes = Vec::new();
+
+    let mut link = LinkEnv::default();
+    if !smod.imports.is_empty() {
+        let mut resolver = |importer_key: &str, segs: &[String]| {
+            resolve_mupv_import(importer_key, segs, &[])
+        };
+        for imp in &smod.imports {
+            let (dep_key, dep_src) = resolver("<memory>", &imp.path)
+                .map_err(|e| SurfaceError::new(imp.span, e))?;
+            let (_, dep_exp, dep_id) = load_and_link_recursive(
+                &dep_key,
+                &dep_src,
+                false,
+                &mut resolver,
+                &mut visiting,
+                &mut cache,
+                &mut next_dep_id,
+                &mut entries,
+                &mut entry_fps,
+                &mut entry_spans,
+                &mut holes,
+                true,
+            )
+            .map_err(|e| SurfaceError::new(imp.span, e))?;
+            link.import_module(imp, dep_id, &dep_exp);
+        }
+    }
+
+    elaborate_single_parsed_module(
+        &smod,
+        link,
+        true,
+        &mut entries,
+        &mut entry_fps,
+        &mut entry_spans,
+        &mut holes,
+    )?;
+    if holes.is_empty() {
+        finalize_bootstrap_module(&mut entries, Some(&mut entry_fps));
+        run_check_module_with_stack(&entries).map_err(|e| {
+            let sp = e
+                .theorem
+                .as_deref()
+                .and_then(|n| entry_spans.get(n))
+                .copied()
+                .unwrap_or_else(Span::zero);
+            SurfaceError::new(sp, format!("kernel module check failed: {}", e))
+        })?;
+    }
+    Ok(holes)
+}
+
+/// Collect all `?` / `?label` goal holes from a `.mupv` file and any transitive imports.
+pub fn collect_goal_holes_file(
+    path: &Path,
+    search_dirs: &[PathBuf],
+) -> Result<Vec<GoalHole>, String> {
+    let canon = fs::canonicalize(path)
+        .map_err(|e| format!("read `{}`: {}", path.display(), e))?;
+    let root_src = fs::read_to_string(&canon)
+        .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
+    let root_key = canon.to_string_lossy().into_owned();
+    let mut resolver = |importer_key: &str, segs: &[String]| {
+        resolve_mupv_import(importer_key, segs, search_dirs)
+    };
+    let mut entries = Vec::new();
+    let mut entry_fps = Vec::new();
+    let mut entry_spans = HashMap::new();
+    let mut holes = Vec::new();
+    let mut visiting = Vec::new();
+    let mut cache = HashMap::new();
+    let mut next_dep_id = 0usize;
+    let _ = load_and_link_recursive(
+        &root_key,
+        &root_src,
+        true,
+        &mut resolver,
+        &mut visiting,
+        &mut cache,
+        &mut next_dep_id,
+        &mut entries,
+        &mut entry_fps,
+        &mut entry_spans,
+        &mut holes,
+        true,
+    )?;
+    if holes.is_empty() {
+        finalize_bootstrap_module(&mut entries, Some(&mut entry_fps));
+        run_check_module_with_stack(&entries)
+            .map_err(|e| format!("kernel module check failed: {}", e))?;
+    }
+    Ok(holes)
+}
+
 /// Parse and elaborate a single surface expression (`mupv eval --expr` / `mupv bounds --expr`).
 pub fn parse_and_elaborate_expr(ctx: &[Ty], input: &str) -> Result<(KTm, Ty), SurfaceError> {
     let stm = parse_surface_term(input)?;
     let empty_types = HashMap::new();
     let empty_defs = HashMap::new();
+    let empty_amb = HashSet::new();
     let var_names: Vec<String> = (0..ctx.len()).map(|i| format!("x_{}", i)).collect();
     let mut scope = TermScope {
         type_defs: &empty_types,
         term_defs: &empty_defs,
+        ambiguous_types: &empty_amb,
+        ambiguous_terms: &empty_amb,
         ty_vars: Vec::new(),
         ctx: ctx.to_vec(),
         var_names,
     };
     scope.elab_tm_infer(&stm)
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectedTypeDef {
+    pub name: String,
+    pub span: Span,
+    pub params: Vec<String>,
+    pub body_pretty: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectedDef {
+    pub name: String,
+    pub span: Span,
+    pub is_rec_def: bool,
+    pub params: Vec<(String, Ty)>,
+    pub ret_ty: Ty,
+    pub body: KTm,
+    pub size_poly: String,
+    pub cost_poly: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectedThm {
+    pub name: String,
+    pub span: Span,
+    pub params: Vec<(String, Ty)>,
+    pub goal: KFm,
+    pub goal_pretty: String,
+    pub declared_budget: Option<Footprint>,
+    pub actual_footprint: Option<Footprint>,
+    pub exported_footprint: Footprint,
+    pub has_holes: bool,
+    pub is_delta0_goal: bool,
+    pub extractable_pi2: bool,
+    pub extractable_kpt: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectDiagnostic {
+    pub span: Span,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct InspectReport {
+    pub module_name: Option<String>,
+    pub imports: Vec<String>,
+    pub type_defs: Vec<InspectedTypeDef>,
+    pub defs: Vec<InspectedDef>,
+    pub theorems: Vec<InspectedThm>,
+    pub holes: Vec<GoalHole>,
+    pub errors: Vec<InspectDiagnostic>,
+}
+
+fn classify_thm_extractability(goal: &KFm, fp: Footprint, has_holes: bool) -> (bool, bool) {
+    if has_holes {
+        return (false, false);
+    }
+    let mut cur = goal;
+    while let KFm::Forall(_, body) = cur {
+        cur = body;
+    }
+    let mut inner = cur;
+    let mut ex_count = 0usize;
+    while let KFm::Exists(_, body) = inner {
+        ex_count += 1;
+        inner = body;
+    }
+    let pi2 = ex_count >= 1
+        && matches!(fp.tier, IndTier::Delta0 | IndTier::Si2(0) | IndTier::Si2(1))
+        && crate::kernel::is_delta0(inner);
+    let kpt = fp.tier == IndTier::Delta0
+        && match cur {
+            KFm::Exists(_, body) => match body.as_ref() {
+                KFm::Forall(_, matrix) => crate::kernel::is_delta0(matrix),
+                _ => false,
+            },
+            _ => false,
+        };
+    (pi2, kpt)
+}
+
+fn inspect_mupv_str_inner(
+    root_key: &str,
+    root_src: &str,
+    search_dirs: &[PathBuf],
+) -> InspectReport {
+    let smod = match parse_surface_module(root_src) {
+        Ok(m) => m,
+        Err(se) => {
+            return InspectReport {
+                module_name: None,
+                imports: Vec::new(),
+                type_defs: Vec::new(),
+                defs: Vec::new(),
+                theorems: Vec::new(),
+                holes: Vec::new(),
+                errors: vec![InspectDiagnostic {
+                    span: se.span,
+                    message: se.message,
+                }],
+            };
+        }
+    };
+
+    let imports: Vec<String> = smod.imports.iter().map(|imp| imp.path.join(".")).collect();
+    let mut visiting = Vec::new();
+    let mut cache = HashMap::new();
+    let mut next_dep_id = 0usize;
+    let mut entries = Vec::new();
+    let mut entry_fps = Vec::new();
+    let mut entry_spans = HashMap::new();
+    let mut holes = Vec::new();
+    let mut link = LinkEnv::default();
+    let mut errors = Vec::new();
+    let mut dep_hole_notices = Vec::new();
+
+    let mut resolver =
+        |importer_key: &str, segs: &[String]| resolve_mupv_import(importer_key, segs, search_dirs);
+
+    for imp in &smod.imports {
+        match resolver(root_key, &imp.path) {
+            Ok((dep_key, dep_src)) => {
+                let before_dep_holes = holes.len();
+                match load_and_link_recursive(
+                    &dep_key,
+                    &dep_src,
+                    false,
+                    &mut resolver,
+                    &mut visiting,
+                    &mut cache,
+                    &mut next_dep_id,
+                    &mut entries,
+                    &mut entry_fps,
+                    &mut entry_spans,
+                    &mut holes,
+                    true,
+                ) {
+                    Ok((_, dep_exp, dep_id)) => {
+                        if holes.len() > before_dep_holes {
+                            dep_hole_notices.push(InspectDiagnostic {
+                                span: imp.span,
+                                message: format!(
+                                    "imported module `{}` contains open goal holes",
+                                    imp.path.join(".")
+                                ),
+                            });
+                        }
+                        link.import_module(imp, dep_id, &dep_exp);
+                    }
+                    Err(msg) => errors.push(InspectDiagnostic {
+                        span: imp.span,
+                        message: msg,
+                    }),
+                }
+            }
+            Err(msg) => errors.push(InspectDiagnostic {
+                span: imp.span,
+                message: msg,
+            }),
+        }
+    }
+
+    if !errors.is_empty() {
+        errors.extend(dep_hole_notices);
+        return InspectReport {
+            module_name: Some(smod.name),
+            imports,
+            type_defs: Vec::new(),
+            defs: Vec::new(),
+            theorems: Vec::new(),
+            holes: Vec::new(),
+            errors,
+        };
+    }
+
+    let root_holes_start = holes.len();
+    let root_entries_start = entries.len();
+    let exported = match elaborate_single_parsed_module(
+        &smod,
+        link,
+        true,
+        &mut entries,
+        &mut entry_fps,
+        &mut entry_spans,
+        &mut holes,
+    ) {
+        Ok(exp) => exp,
+        Err(se) => {
+            let root_holes = holes[root_holes_start..].to_vec();
+            errors.push(InspectDiagnostic {
+                span: se.span,
+                message: se.message,
+            });
+            errors.extend(dep_hole_notices);
+            return InspectReport {
+                module_name: Some(smod.name),
+                imports,
+                type_defs: Vec::new(),
+                defs: Vec::new(),
+                theorems: Vec::new(),
+                holes: root_holes,
+                errors,
+            };
+        }
+    };
+
+    let root_holes = holes[root_holes_start..].to_vec();
+    let mut checked_owned: Vec<CheckedThm> = Vec::new();
+    let mut checked_by_name: HashMap<String, usize> = HashMap::new();
+    if holes.is_empty() {
+        let boot_count = finalize_bootstrap_module(&mut entries, Some(&mut entry_fps));
+        match run_check_module_with_stack(&entries) {
+            Ok(chk) => {
+                checked_owned = chk;
+                let root_begin = (root_entries_start + boot_count).min(checked_owned.len());
+                for (i, c) in checked_owned.iter().enumerate().skip(root_begin) {
+                    checked_by_name.insert(c.name.clone(), i);
+                }
+            }
+            Err(ke) => {
+                let sp = ke
+                    .theorem
+                    .as_deref()
+                    .and_then(|n| entry_spans.get(n))
+                    .copied()
+                    .unwrap_or_else(Span::zero);
+                errors.push(InspectDiagnostic {
+                    span: sp,
+                    message: format!("kernel module check failed: {}", ke),
+                });
+            }
+        }
+    } else {
+        errors.extend(dep_hole_notices);
+    }
+
+    let mut type_defs = Vec::new();
+    let mut defs = Vec::new();
+    let mut theorems = Vec::new();
+
+    for decl in &smod.decls {
+        match decl {
+            SDecl::TypeDef {
+                span,
+                name,
+                params,
+                ..
+            } => {
+                if let Some(tdef) = exported.type_defs.get(name) {
+                    type_defs.push(InspectedTypeDef {
+                        name: name.clone(),
+                        span: *span,
+                        params: params.clone(),
+                        body_pretty: pretty_ty(&tdef.kty),
+                    });
+                }
+            }
+            SDecl::TermDef {
+                span,
+                name,
+                params,
+                ..
+            } => {
+                if let Some(tdef) = exported.term_defs.get(name) {
+                    let param_names: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
+                    let typed_params: Vec<(String, Ty)> = param_names
+                        .iter()
+                        .cloned()
+                        .zip(tdef.params.iter().cloned())
+                        .collect();
+                    let sp = format_mpoly_named(&size_poly(&tdef.body), &param_names);
+                    let cp = format_mpoly_named(&cost_poly(&tdef.body), &param_names);
+                    defs.push(InspectedDef {
+                        name: name.clone(),
+                        span: *span,
+                        is_rec_def: false,
+                        params: typed_params,
+                        ret_ty: tdef.ret.clone(),
+                        body: tdef.body.clone(),
+                        size_poly: sp,
+                        cost_poly: cp,
+                    });
+                }
+            }
+            SDecl::RecDef {
+                span,
+                name,
+                params,
+                ..
+            } => {
+                if let Some(tdef) = exported.term_defs.get(name) {
+                    let param_names: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
+                    let typed_params: Vec<(String, Ty)> = param_names
+                        .iter()
+                        .cloned()
+                        .zip(tdef.params.iter().cloned())
+                        .collect();
+                    let sp = format_mpoly_named(&size_poly(&tdef.body), &param_names);
+                    let cp = format_mpoly_named(&cost_poly(&tdef.body), &param_names);
+                    defs.push(InspectedDef {
+                        name: name.clone(),
+                        span: *span,
+                        is_rec_def: true,
+                        params: typed_params,
+                        ret_ty: tdef.ret.clone(),
+                        body: tdef.body.clone(),
+                        size_poly: sp,
+                        cost_poly: cp,
+                    });
+                }
+            }
+            SDecl::Theorem {
+                span,
+                name,
+                params,
+                max_footprint,
+                ..
+            } => {
+                if let Some(tsig) = exported.thms.get(name) {
+                    let param_names: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
+                    let typed_params: Vec<(String, Ty)> = param_names
+                        .iter()
+                        .cloned()
+                        .zip(tsig.ctx.iter().cloned())
+                        .collect();
+                    let has_holes = root_holes.iter().any(|h| h.theorem_name == *name);
+                    let chk_ref = checked_by_name.get(name).map(|&idx| &checked_owned[idx]);
+                    let actual_fp = chk_ref.map(|c| c.actual_footprint);
+                    let exported_fp = chk_ref
+                        .map(|c| c.exported_footprint)
+                        .unwrap_or(tsig.exported_footprint);
+                    let effective_fp = actual_fp.unwrap_or(exported_fp);
+                    let is_d0 = crate::kernel::is_delta0(&tsig.goal);
+                    let (ext_pi2, ext_kpt) =
+                        classify_thm_extractability(&tsig.goal, effective_fp, has_holes);
+                    theorems.push(InspectedThm {
+                        name: name.clone(),
+                        span: *span,
+                        params: typed_params,
+                        goal: tsig.goal.clone(),
+                        goal_pretty: pretty_kfm(&param_names, &tsig.goal),
+                        declared_budget: *max_footprint,
+                        actual_footprint: actual_fp,
+                        exported_footprint: exported_fp,
+                        has_holes,
+                        is_delta0_goal: is_d0,
+                        extractable_pi2: ext_pi2,
+                        extractable_kpt: ext_kpt,
+                    });
+                }
+            }
+        }
+    }
+
+    InspectReport {
+        module_name: Some(smod.name),
+        imports,
+        type_defs,
+        defs,
+        theorems,
+        holes: root_holes,
+        errors,
+    }
+}
+
+/// Inspect a `.mupv` module string for declarations, bounds, footprints, goal holes, and errors.
+pub fn inspect_mupv_str(
+    root_key: &str,
+    root_src: &str,
+    search_dirs: &[PathBuf],
+) -> InspectReport {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let key = root_key.to_string();
+        let src = root_src.to_string();
+        let dirs = search_dirs.to_vec();
+        std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .name("mupv-inspect".to_string())
+                .stack_size(64 * 1024 * 1024)
+                .spawn_scoped(s, || inspect_mupv_str_inner(&key, &src, &dirs))
+                .expect("spawn inspect thread")
+                .join()
+                .expect("inspect thread panicked")
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        inspect_mupv_str_inner(root_key, root_src, search_dirs)
+    }
+}
+
+/// Inspect a `.mupv` file on disk.
+pub fn inspect_mupv_file(path: &Path, search_dirs: &[PathBuf]) -> Result<InspectReport, String> {
+    let canon = fs::canonicalize(path)
+        .map_err(|e| format!("read `{}`: {}", path.display(), e))?;
+    let root_src = fs::read_to_string(&canon)
+        .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
+    let root_key = canon.to_string_lossy().into_owned();
+    Ok(inspect_mupv_str(&root_key, &root_src, search_dirs))
+}
+
+fn parse_and_elaborate_expr_in_str_inner(
+    root_key: &str,
+    root_src: &str,
+    search_dirs: &[PathBuf],
+    ctx: &[Ty],
+    expr_src: &str,
+) -> Result<(KTm, Ty), String> {
+    let mut smod = parse_surface_module(root_src).map_err(|e| e.to_string())?;
+    smod.decls.retain(|d| !matches!(d, SDecl::Theorem { .. }));
+    let mut visiting = Vec::new();
+    let mut cache = HashMap::new();
+    let mut next_dep_id = 0usize;
+    let mut entries = Vec::new();
+    let mut entry_fps = Vec::new();
+    let mut entry_spans = HashMap::new();
+    let mut holes = Vec::new();
+    let mut link = LinkEnv::default();
+
+    let mut resolver =
+        |importer_key: &str, segs: &[String]| resolve_mupv_import(importer_key, segs, search_dirs);
+    for imp in &smod.imports {
+        let (dep_key, dep_src) = resolver(root_key, &imp.path)
+            .map_err(|e| format!("{}:{}:{}: {}", root_key, imp.span.line, imp.span.col, e))?;
+        let (_, dep_exp, dep_id) = load_and_link_recursive(
+            &dep_key,
+            &dep_src,
+            false,
+            &mut resolver,
+            &mut visiting,
+            &mut cache,
+            &mut next_dep_id,
+            &mut entries,
+            &mut entry_fps,
+            &mut entry_spans,
+            &mut holes,
+            true,
+        )?;
+        link.import_module(imp, dep_id, &dep_exp);
+    }
+
+    let exported = elaborate_single_parsed_module(
+        &smod,
+        link.clone(),
+        true,
+        &mut entries,
+        &mut entry_fps,
+        &mut entry_spans,
+        &mut holes,
+    )
+    .map_err(|e| e.to_string())?;
+
+    for (k, v) in exported.type_defs {
+        link.ambiguous_types.remove(&k);
+        link.type_defs.insert(k, v);
+    }
+    for (k, v) in exported.term_defs {
+        link.ambiguous_terms.remove(&k);
+        link.term_defs.insert(k, v);
+    }
+
+    let stm = parse_surface_term(expr_src).map_err(|e| e.to_string())?;
+    let var_names: Vec<String> = (0..ctx.len()).map(|i| format!("x_{}", i)).collect();
+    let mut scope = TermScope {
+        type_defs: &link.type_defs,
+        term_defs: &link.term_defs,
+        ambiguous_types: &link.ambiguous_types,
+        ambiguous_terms: &link.ambiguous_terms,
+        ty_vars: Vec::new(),
+        ctx: ctx.to_vec(),
+        var_names,
+    };
+    scope.elab_tm_infer(&stm).map_err(|e| e.to_string())
+}
+
+/// Elaborate a surface expression in the scope of a `.mupv` module string.
+pub fn parse_and_elaborate_expr_in_str(
+    root_key: &str,
+    root_src: &str,
+    search_dirs: &[PathBuf],
+    ctx: &[Ty],
+    expr_src: &str,
+) -> Result<(KTm, Ty), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let key = root_key.to_string();
+        let src = root_src.to_string();
+        let dirs = search_dirs.to_vec();
+        let ctx_owned = ctx.to_vec();
+        let expr = expr_src.to_string();
+        std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .name("mupv-expr-in-mod".to_string())
+                .stack_size(64 * 1024 * 1024)
+                .spawn_scoped(s, || {
+                    parse_and_elaborate_expr_in_str_inner(&key, &src, &dirs, &ctx_owned, &expr)
+                })
+                .expect("spawn module expr thread")
+                .join()
+                .expect("module expr thread panicked")
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        parse_and_elaborate_expr_in_str_inner(root_key, root_src, search_dirs, ctx, expr_src)
+    }
+}
+
+/// Elaborate a surface expression in the scope of a `.mupv` file on disk.
+pub fn parse_and_elaborate_expr_in_file(
+    path: &Path,
+    search_dirs: &[PathBuf],
+    ctx: &[Ty],
+    expr_src: &str,
+) -> Result<(KTm, Ty), String> {
+    let canon = fs::canonicalize(path)
+        .map_err(|e| format!("read `{}`: {}", path.display(), e))?;
+    let root_src = fs::read_to_string(&canon)
+        .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
+    let root_key = canon.to_string_lossy().into_owned();
+    parse_and_elaborate_expr_in_str(&root_key, &root_src, search_dirs, ctx, expr_src)
 }

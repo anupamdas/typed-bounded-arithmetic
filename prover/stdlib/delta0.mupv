@@ -1,0 +1,320 @@
+// Standard library constructive Delta^sub_0 decidability and witnessing in intuitionistic muIPV.
+module std_delta0
+
+import std.bool
+import std.tally
+import std.list
+
+def w2_has_tt (w : W2) : Two :=
+  iter[Two](w, z => case z {
+    inl u => ff
+  | inr p => bor(fst(p), snd(p))
+  }, ff)
+
+theorem w2_has_tt_nil : w2_has_tt(nil[Two]) = ff [muIPV] := by {
+  unfold_iter {
+    simp
+    refl
+  }
+  simp_eq
+}
+
+theorem w2_has_tt_cons (b : Two) (w : W2) : w2_has_tt(cons(b, w)) = bor(b, w2_has_tt(w)) [muIPV] := by {
+  cases_sum b {
+    inl ub =>
+      rw ax_d1_one(ub)
+      unfold_iter {
+        simp
+        rw two_norm_eq_two(w2_has_tt(w))
+        refl
+      }
+      simp_eq
+  | inr ub =>
+      rw ax_d1_one(ub)
+      unfold_iter {
+        simp
+        refl
+      }
+      simp_eq
+  }
+}
+
+theorem tt_sub_two_iff (h : Two) : tt <= h <-> h = tt [muIPV] := by {
+  cases_sum h {
+    inl u =>
+      rw ax_d1_one(u)
+      split {
+        intro hsub;
+        have hdisj : tt = ff \/ tt <= () := by {
+          apply ax_s3_l(One, tt, ()) {
+            exact hsub
+          }
+        }
+        cases_or hdisj {
+          heq =>
+            exfalso
+            apply tt_neq_ff {
+              exact heq
+            }
+        | h1 =>
+            exfalso
+            apply ax_s1(tt) {
+              exact h1
+            }
+        }
+      } {
+        intro heq;
+        exfalso
+        apply ff_neq_tt {
+          exact heq
+        }
+      }
+  | inr u =>
+      rw ax_d1_one(u)
+      split {
+        intro hsub;
+        refl
+      } {
+        intro heq;
+        refl
+      }
+  }
+}
+
+theorem tt_sub_nil_bot : ~(tt <= nil[Two]) [muIPV] := by {
+  intro hsub;
+  have h1 : bot \/ tt <= inl[One, Two * W2](()) := by {
+    apply ax_s4(W2, tt, inl[One, Two * W2](())) {
+      exact hsub
+    }
+  }
+  cases_or h1 {
+    hb => exact hb
+  | hsub1 =>
+      have h2 : bot \/ tt <= () := by {
+        apply ax_s3_l(Two * W2, tt, ()) {
+          exact hsub1
+        }
+      }
+      cases_or h2 {
+        hb => exact hb
+      | hunit =>
+          apply ax_s1(tt) {
+            exact hunit
+          }
+      }
+  }
+}
+
+theorem tt_sub_cons_iff (b : Two) (w : W2) : tt <= cons(b, w) <-> (tt <= b \/ tt <= w) [muIPV] := by {
+  split {
+    intro hsub;
+    have h1 : bot \/ tt <= inr[One, Two * W2]((b, w)) := by {
+      apply ax_s4(W2, tt, inr[One, Two * W2]((b, w))) {
+        exact hsub
+      }
+    }
+    cases_or h1 {
+      hb =>
+        exfalso
+        exact hb
+    | hinr =>
+        have h2 : bot \/ tt <= (b, w) := by {
+          apply ax_s3_r(One, tt, (b, w)) {
+            exact hinr
+          }
+        }
+        cases_or h2 {
+          hb =>
+            exfalso
+            exact hb
+        | hpair =>
+            have h3 : (bot \/ tt <= b) \/ tt <= w := by {
+              apply ax_s2(tt, b, w) {
+                exact hpair
+              }
+            }
+            cases_or h3 {
+              hl =>
+                cases_or hl {
+                  hb =>
+                    exfalso
+                    exact hb
+                | htb =>
+                    left
+                    exact htb
+                }
+            | htw =>
+                right
+                exact htw
+            }
+        }
+    }
+  } {
+    intro hor;
+    apply ax_s4(W2, tt, inr[One, Two * W2]((b, w))) {
+      right
+      apply ax_s3_r(One, tt, (b, w)) {
+        right
+        apply ax_s2(tt, b, w) {
+          cases_or hor {
+            htb =>
+              left
+              right
+              exact htb
+          | htw =>
+              right
+              exact htw
+          }
+        }
+      }
+    }
+  }
+}
+
+theorem w2_has_tt_iff_sub (w : W2) : w2_has_tt(w) = tt <-> tt <= w [muIPV] := by {
+  list_ind w {
+    nil =>
+      rw w2_has_tt_nil
+      split {
+        intro h;
+        exfalso
+        apply ff_neq_tt {
+          exact h
+        }
+      } {
+        intro hsub;
+        exfalso
+        apply tt_sub_nil_bot {
+          exact hsub
+        }
+      }
+  | cons h t ih =>
+      rw w2_has_tt_cons(h, t)
+      split {
+        intro hbor;
+        have hdisj : h = tt \/ w2_has_tt(t) = tt := by {
+          apply bor_eq_tt_iff(h, w2_has_tt(t)) {
+            exact hbor
+          }
+        }
+        apply tt_sub_cons_iff(h, t) {
+          cases_or hdisj {
+            hht =>
+              left
+              apply tt_sub_two_iff(h) {
+                exact hht
+              }
+          | hw =>
+              right
+              apply ih {
+                exact hw
+              }
+          }
+        }
+      } {
+        intro hsub;
+        have hdisj : tt <= h \/ tt <= t := by {
+          apply tt_sub_cons_iff(h, t) {
+            exact hsub
+          }
+        }
+        apply bor_eq_tt_iff(h, w2_has_tt(t)) {
+          cases_or hdisj {
+            hth =>
+              left
+              apply tt_sub_two_iff(h) {
+                exact hth
+              }
+          | htt =>
+              right
+              apply ih {
+                exact htt
+              }
+          }
+        }
+      }
+  }
+}
+
+theorem w2_has_tt_iff_bexists (w : W2) : w2_has_tt(w) = tt <-> exists (b : Two <= w), b = tt [muIPV] := by {
+  split {
+    intro h;
+    have hsub : tt <= w := by {
+      apply w2_has_tt_iff_sub(w) {
+        exact h
+      }
+    }
+    bexists tt {
+      exact hsub
+    } {
+      refl
+    }
+  } {
+    intro hex;
+    bcases_exists hex { (b, hb, heq) =>
+      apply w2_has_tt_iff_sub(w) {
+        rw <- heq
+        exact hb
+      }
+    }
+  }
+}
+
+theorem delta0_has_tt_dec (w : W2) : (exists (b : Two <= w), b = tt) \/ ~(exists (b : Two <= w), b = tt) [muIPV] := by {
+  cases_or two_eq_ff_or_tt(w2_has_tt(w)) {
+    hff =>
+      right
+      intro hex;
+      have htt : w2_has_tt(w) = tt := by {
+        apply w2_has_tt_iff_bexists(w) {
+          exact hex
+        }
+      }
+      have hft : ff = tt := by {
+        trans w2_has_tt(w) {
+          sym
+          exact hff
+        } {
+          exact htt
+        }
+      }
+      apply ff_neq_tt {
+        exact hft
+      }
+  | htt =>
+      left
+      apply w2_has_tt_iff_bexists(w) {
+        exact htt
+      }
+  }
+}
+
+theorem w2_find_tt_witness (w : W2) : exists (flag : Two), (flag = tt -> exists (b : Two <= w), b = tt) /\ (flag = ff -> ~(exists (b : Two <= w), b = tt)) [muIPV] := by {
+  exists w2_has_tt(w)
+  split {
+    intro htt;
+    apply w2_has_tt_iff_bexists(w) {
+      exact htt
+    }
+  } {
+    intro hff;
+    intro hex;
+    have htt : w2_has_tt(w) = tt := by {
+      apply w2_has_tt_iff_bexists(w) {
+        exact hex
+      }
+    }
+    have hft : ff = tt := by {
+      trans w2_has_tt(w) {
+        sym
+        exact hff
+      } {
+        exact htt
+      }
+    }
+    apply ff_neq_tt {
+      exact hft
+    }
+  }
+}

@@ -13,21 +13,31 @@ Trust-minimized proof checker, standard-model evaluator, Cobham polynomial compl
   - `footprint.rs`: Theory footprint lattice tracking reasoning mode (`Intuitionistic` vs `Classical`) and induction tier (`Delta0`, `Si2(i)`).
   - `proof.rs`: All 37 kernel axioms (`KAxiom`), 20 core Natural Deduction rules + 3 lowering macros (`EqSym`, `EqTrans`, `SumCases`), and `check_module`.
 - `src/surface/`:
-  - `lexer.rs`, `ast.rs`, `parser.rs`, `elab.rs`: Human-readable `.mupv` parser (`module`, `type`, `def`, `theorem`, `lemma`) and bidirectional elaborator compiling named binders into de Bruijn indices (`0` = head) and verified `KThmEntry` certificates.
+  - `lexer.rs`, `ast.rs`, `parser.rs`, `pretty.rs`, `elab.rs`: Human-readable `.mupv` parser (`module`, `import ... as ...`, `type`, `def`, `rec def ... [bounded_by ...]`, `theorem`, `lemma`), multi-file DAG linker with diamond deduplication and ambiguity detection, readable term/formula pretty-printer, `?`/`?label` goal-hole diagnostics (rejected before certificate emission), non-fatal structured module inspection (`inspect_mupv_str`/`inspect_mupv_file`), module-scoped expression elaboration (`parse_and_elaborate_expr_in_file`), `cases ... as ...` destructuring, and bidirectional elaborator compiling named binders into de Bruijn indices (`0` = head) and verified `KThmEntry` certificates.
+- `src/lsp/` & `editors/vscode/`:
+  - `json.rs`, `server.rs`, `mod.rs`: Zero-dependency RFC 8259 JSON parser/serializer and LSP 3.17 stdio server (`mupv lsp`) publishing live error and goal-hole diagnostics, Markdown hover tooltips (Theorem 2.11 size/cost polynomials, footprints, extractability, hole states), and document symbols, paired with the companion VS Code extension under `editors/vscode/`.
+- `stdlib/`:
+  - `bool.mupv`, `tally.mupv`, `list.mupv`, `tree.mupv`, `delta0.mupv`, `prop.mupv`, `dyadic.mupv`: Core intuitionistic `[muIPV]` standard library (`std.bool`, `std.tally`, `std.list`, `std.tree`, `std.delta0`, `std.prop`, `std.dyadic`) covering `Two` booleans, `N1` semiring/substructure/monus arithmetic, `W2` list operations, `PureTree` structural induction (`mirror`/`node_count`/`leaf_count`), constructive $\Delta^{\sqsubset}_0$ witness decision (`w2_find_tt_witness`), propositional 3-CNF evaluation & Tseitin gadgets (`cnf3_unsat_clause_witness`), and carry-ripple MSB-first dyadic arithmetic & single-pass shortlex comparison (`dyadic_inc_step`, `dyadic_succ`, `dyadic_lt`, `n1_le_total`, `dyadic_zero_or_pos_witness`).
 - `src/tactics/`:
   - `sub_refl.rs`: Proof-producing substructure reflexivity (`t <= t`) across all closed sorts.
-  - `simplify.rs`: Term/formula abstraction, congruence (`prove_cong`), directed rewriting (`build_rw_step`), and balanced `D2`-`D5`/`N1`/`N2` equational normalization (`reduce_term_eq`).
-  - `induct.rs`: Derived structural induction tactics (`n1_ind`, `list_ind`, general `sub_ind`) selecting the tightest sound induction axiom (`SubInd`, `ISi2Ind`, `Si2Ind`) permitted by the theorem's `Footprint` budget.
+  - `sub_auto.rs`: Constructive `[muIPV]` substructure prover (`sub_auto`) and refutation tactics (`contradiction` / `discriminate`) for empty sorts, disjoint sum/recursive constructors, impossible substructures, and inconsistent `N1` bounds.
+  - `decide.rs`: Constructive `[muIPV]` ground $\Delta^{\sqsubset}_0$ decision procedure (`decide`) covering equalities, substructures, Boolean connectives, bounded `Iter` unfolding, and bounded quantifiers.
+  - `delta0_lem.rs`: Constructive `[muIPV]` proof-producing open $\Delta^{\sqsubset}_0$ Excluded Middle (`prove_delta0_lem`, Theorem 5.2 without `KProof::Lem`) backing `delta0_lem` and `by_cases` across products, sums, `Zero`, `One`, `Mu`, and cross-sort strict/non-strict bounded quantifiers.
+  - `simplify.rs`: Term/formula abstraction, congruence (`prove_cong`), directed rewriting (`build_rw_step`), closed `map` identity normalization (`prove_closed_func_map_id`), and balanced `D2`-`D5`/`N1`/`N2` equational normalization (`reduce_term_eq`).
+  - `induct.rs`: Derived structural induction tactics (`n1_ind`, `list_ind`, `tree_ind` / `prove_pure_tree_ind`, general `sub_ind`) selecting the tightest sound induction axiom (`SubInd`, `ISi2Ind`, `Si2Ind`) permitted by the theorem's `Footprint` budget.
+  - `cases.rs`: Algebraic `cases` tactic across `Two`, `N1`, `List`, `PureTree`, products, sums, and general `Mu` sorts.
+  - `n1_arith.rs`: Proof-producing `N1` commutative semiring solver (`n1_ring`), linear/polynomial norm inequality solver (`n1_linarith`), Remark 4.6 automatic `mu`-free norm upper-bound synthesizer, and module-level `BOOTSTRAP_N1_MUPV` arithmetic lemma deduplication (`finalize_bootstrap_module`).
+  - `rec_def.rs`: Equation compiler for `rec def` synthesizing `[muIPV]` `<name>_norm_le` and constructor unfolding lemmas (`zero`/`succ`, `nil`/`cons`, `leaf`/`node`, `unfold`).
 - `src/extract/`:
-  - `hterm.rs`: Higher-order polynomial-time functional IR (`HTy`, `HTm`, `HVal`), capture-avoiding $\alpha$-equivalence (`htm_alpha_eq`), equational simplifier (`simplify_htm`), and `Arc`-env interpreter (`eval_htm`).
+  - `hterm.rs`: Higher-order polynomial-time functional IR (`HTy`, `HTm`, `HVal`), capture-avoiding $\alpha$-equivalence (`htm_alpha_eq`), commutative-conversion & dead-counterexample IR optimizer (`simplify_htm`), and `Arc`-env interpreter (`eval_htm`).
   - `neg_trans.rs`: Compositional Gödel–Gentzen `\neg\neg`-translation from `CheckedThm` to `Lem`-free `CProof` (`translate_module_for_extraction`, `translate_single_thm`) with standalone `CProof` self-checker (`check_cproof_entry`).
-  - `dialectica.rs`: Gödel Dialectica / bounded DP witness extraction (`extract_pi2_witness`) for $\Pi_2$ goals (`muIPV`, `muPV`, `muIS^1_2`, `muS^1_2`) and constant-round KPT Student–Teacher tree unfolding (`extract_kpt_protocol`) for `exists y, forall z, M` (`muIPV`, `muPV`).
+  - `dialectica.rs`: Gödel Dialectica / bounded DP witness extraction (`extract_pi2_witness`, with `Unit`-witness short-circuit after `check_cproof_entry`) for $\Pi_2$ goals (`muIPV`, `muPV`, `muIS^1_2`, `muS^1_2`) and constant-round KPT Student–Teacher tree unfolding (`extract_kpt_protocol`) for `exists y, forall z, M` (`muIPV`, `muPV`).
   - `codegen.rs`: Self-contained emitters targeting higher-order IR, Rust (`--edition 2021 -D warnings`), and Python 3 (`emit_target`), wired via `extract_module_code` (`mod.rs`).
 - `src/semantics/`:
   - `eval.rs`: Standard-model `Val` evaluator with Cobham iteration cutoff (`default_val`), step cost (`eval_cost`), and bounded $\Delta^{\sqsubset}_0$ truth checker (`eval_delta0_fm`).
-  - `bounds.rs`: Theorem 2.11 multivariate bounding polynomials (`size_poly`, `cost_poly`) and simplified polynomial formatter.
+  - `bounds.rs`: Theorem 2.11 multivariate bounding polynomials (`size_poly`, `cost_poly`), overflow-safe monomial expansion, and parameter-named formatter (`format_mpoly_named`).
 - `src/rocq_bridge/`:
-  - `export.rs`: Macro-free Rocq certificate emitter (`export_module_to_rocq`) and live `coqc` verifier (`verify_with_coqc`).
+  - `export.rs`: Transitive theorem-closure slicing (`slice_module_closure`, `slice_module_by_names`), linear per-theorem `Local Definition exported_thm_<i>` Rocq certificate emitter (`export_module_to_rocq`), and live `coqc` verifier (`verify_with_coqc`).
 - `src/format/`:
   - `sexpr.rs`: S-expression parser/printer (`parse_module`, `print_module`) for `.sexpr` modules and JSON report emitter.
 
@@ -41,21 +51,33 @@ Zero external Rust crate dependencies (`std` only). From the repository root:
 make rocq-kernel     # Build KernelChecker.vo (0 warnings, axiom-free)
 make prover          # Build mupv CLI binary
 make test-prover     # Build KernelChecker.vo + run all Rust integration tests
+make web             # Build zero-dependency wasm32-unknown-unknown Browser Studio in web/dist/
+node web/test_wasm.mjs # End-to-end WebAssembly verification across all 16 corpus modules
 ```
 
-## CLI Usage
+See [`../web/`](../web/) and the [live GitHub Pages studio](https://anupamdas.github.io/typed-bounded-arithmetic/) for the zero-dependency client-side WebAssembly Proof Assistant featuring an interactive goal-hole tutorial, all five Section 8 / 8.5 complexity case studies, standard-model evaluator & Cobham Theorem 2.11 bound table, Layer 4 program extraction, and Rocq certificate export.
 
-`check`, `export-rocq`, `extract`, and `eval` auto-detect `.mupv` and `.sexpr` files; `eval --expr` and `bounds --expr` accept both surface terms and S-expressions.
+## CLI & LSP Usage
+
+`check`, `export-rocq`, `extract`, `eval`, and `bounds` auto-detect `.mupv` and `.sexpr` files; `inspect`, `eval <file.mupv> --expr`, and `bounds <file.mupv> --def` expose AST bounds, holes, and footprints; `lsp` launches the stdio Language Server.
 
 ```bash
-# Check a human-readable .mupv module and print a JSON report
+# Check / inspect a human-readable .mupv module (with optional -I include search paths)
 ./prover/target/debug/mupv check prover/examples/tally_arith.mupv --report-json
+./prover/target/debug/mupv inspect prover/examples/dyadic_local_search.mupv --json
+./prover/target/debug/mupv check prover/stdlib/dyadic.mupv
+./prover/target/debug/mupv check prover/stdlib/delta0.mupv
+./prover/target/debug/mupv check prover/stdlib/prop.mupv
+./prover/target/debug/mupv check my_app.mupv -I ./my_libs
 
 # Elaborate a .mupv library into a standalone Layer 1 .sexpr certificate module
 ./prover/target/debug/mupv elaborate prover/examples/tally_arith.mupv -o /tmp/tally_arith.sexpr
 
-# Export a verified Rocq certificate directly from .mupv and check live via coqc
+# Export full modules or targeted theorem slices directly to Rocq and check live via coqc
 ./prover/target/debug/mupv export-rocq prover/examples/inductive_and_ph.mupv --verify
+./prover/target/debug/mupv export-rocq prover/examples/karp_lipton_kpt.mupv --theorem karp_lipton_sat_kpt --verify
+./prover/target/debug/mupv export-rocq prover/examples/local_max_cut.mupv --theorem local_max_cut_climb --verify
+./prover/target/debug/mupv export-rocq prover/examples/dyadic_local_search.mupv --theorem dyadic_local_opt_or_dominating_cut_s22 --verify
 
 # Extract Pi_2 witnesses and KPT Student-Teacher protocols to IR, Rust, or Python 3
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target ir
@@ -63,20 +85,31 @@ make test-prover     # Build KernelChecker.vo + run all Rust integration tests
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target python -o /tmp/showcase.py
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --theorem kpt_drinker_w2 --mode kpt --target ir
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --theorem double_norm_witness --mode witness --force-neg-trans --target rust
+./prover/target/debug/mupv extract prover/stdlib/delta0.mupv --theorem w2_find_tt_witness --target rust -o /tmp/w2_find_tt.rs
+./prover/target/debug/mupv extract prover/stdlib/prop.mupv --theorem cnf3_unsat_clause_witness --target rust -o /tmp/cnf3_witness.rs
+./prover/target/debug/mupv check prover/examples/cook_levin_tseitin.mupv
+./prover/target/debug/mupv check prover/examples/p_simulation_pk_frege.mupv
+./prover/target/debug/mupv extract prover/examples/karp_lipton_kpt.mupv --theorem karp_lipton_sat_kpt --mode kpt --target rust
+./prover/target/debug/mupv extract prover/examples/local_max_cut.mupv --theorem local_max_cut_search --mode witness --target rust
+./prover/target/debug/mupv extract prover/examples/dyadic_local_search.mupv --theorem dyadic_improving_step_witness --mode witness --target rust
 
 # Check/export a raw S-expression certificate module
 ./prover/target/debug/mupv check prover/examples/kernel_demo.sexpr --report-json
 ./prover/target/debug/mupv export-rocq prover/examples/kernel_demo.sexpr --verify
 
-# Evaluate a closed surface expression or S-expression and inspect Theorem 2.11 bounds
+# Evaluate terms (including in a .mupv module scope) and inspect Theorem 2.11 bounds
 ./prover/target/debug/mupv eval --expr "(2 + 3) * 4"
-./prover/target/debug/mupv bounds --expr "(2 + 3) * 4"
+./prover/target/debug/mupv eval prover/examples/local_max_cut.mupv --expr "edge_count(cons((0, 1), cons((1, 2), nil[Edge])))"
+./prover/target/debug/mupv bounds prover/examples/p_simulation_pk_frege.mupv --def compile_pk_to_frege --json
 ./prover/target/debug/mupv bounds --ctx "(n1 n1)" --expr "(mul (var 0) (var 1))"
+
+# Launch the zero-dependency LSP 3.17 stdio server (used by editors/vscode/)
+./prover/target/debug/mupv lsp
 ```
 
-## Surface Language (`.mupv`) & Tactics
+## Surface Language (`.mupv`), Imports & Tactics
 
-Showcase libraries live in [`examples/tally_arith.mupv`](examples/tally_arith.mupv), [`examples/inductive_and_ph.mupv`](examples/inductive_and_ph.mupv), and [`examples/extraction_showcase.mupv`](examples/extraction_showcase.mupv):
+The core `[muIPV]` standard library lives under `stdlib/` (`bool.mupv`, `tally.mupv`, `list.mupv`, `tree.mupv`, `delta0.mupv`, `prop.mupv`, `dyadic.mupv`); showcase libraries and Section 8 / 8.5 case studies live in [`examples/tally_arith.mupv`](examples/tally_arith.mupv), [`examples/inductive_and_ph.mupv`](examples/inductive_and_ph.mupv), [`examples/extraction_showcase.mupv`](examples/extraction_showcase.mupv), [`examples/cook_levin_tseitin.mupv`](examples/cook_levin_tseitin.mupv), [`examples/karp_lipton_kpt.mupv`](examples/karp_lipton_kpt.mupv), [`examples/p_simulation_pk_frege.mupv`](examples/p_simulation_pk_frege.mupv), [`examples/local_max_cut.mupv`](examples/local_max_cut.mupv), and [`examples/dyadic_local_search.mupv`](examples/dyadic_local_search.mupv):
 
 ```rust
 module tally_arith
@@ -98,9 +131,12 @@ theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
 }
 ```
 
+- **Imports & Qualification**: Top-level `import std.tally`, `import foo.bar`, and `import foo.bar as fb` resolve against sibling directories, `-I <dir>` search paths, and bundled `stdlib/`; local definitions shadow imports, while conflicting unqualified imports require `alias.name` or `module_name.name`.
+- **Recursive Definitions (`rec def`)**: Supports Remark 4.6 automatic finite-sort (`mu`-free) bounds and `bounded_by` structural recursion over `N1`, `List`, `PureTree`, and general `Mu` functors, automatically proving `<name>_norm_le` and constructor unfolding equations in `[muIPV]`.
+- **Interactive Goal Holes**: `?` and `?label` report the theorem, footprint budget vs. used footprint, typed variable context, hypothesis names/formulas, and pretty-printed goal at the hole span (and always cause elaboration/checking to fail before emitting any certificate).
 - **Budgets**: `[muIPV]`, `[muPV]`, `[muIS2(i)]`, `[muS2(i)]`.
 - **Bounded quantifiers**: `forall (x : T <= u), phi`, `exists (x : T < u), phi`, `exists (x : T <=_norm u), phi`.
-- **Tactics (`by { ... }`)**: `intro`, `bintro`, `have`, `rw` / `rw <-`, `simp`, `simp_eq`, `sym`, `refl`, `cong`, `trans`, `trans_sub`, `split`, `left`, `right`, `exfalso`, `exists`, `bexists`, `apply`, `exact`, `assumption`, `trivial`, `cases_sum`, `cases_or`, `cases_exists`, `bcases_exists`, `by_lem`, `n1_ind`, `list_ind`, `sub_ind`.
+- **Tactics (`by { ... }`)**: `intro`, `bintro`, `have`, `rw` / `rw <-`, `simp`, `simp_eq`, `n1_ring`, `n1_linarith`, `unfold_iter`, `sub_auto`, `contradiction`, `discriminate`, `decide`, `delta0_lem`, `by_cases`, `sym`, `refl`, `cong`, `trans`, `trans_sub`, `split`, `left`, `right`, `exfalso`, `exists`, `bexists`, `apply`, `exact`, `assumption`, `trivial`, `cases`, `cases_sum`, `cases_and`, `cases_or`, `cases_exists`, `bcases_exists`, `by_lem`, `n1_ind`, `list_ind`, `tree_ind`, `sub_ind`, plus `?` / `?label`.
 
 ## S-Expression Module Format (`.sexpr`)
 

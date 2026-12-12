@@ -1,0 +1,379 @@
+// Standard library propositional 3-CNF evaluator and Tseitin gadgets in intuitionistic muIPV.
+module std_prop
+
+import std.bool
+import std.tally
+import std.list
+
+type Lit := N1 * Two
+type Clause3 := Lit * (Lit * Lit)
+type CNF3 := List(Clause3)
+
+def w2_drop (env : W2) (k : N1) : W2 :=
+  iter[W2](k, z => case z {
+    inl u => env
+  | inr r => w2_tail(r)
+  }, env)
+
+def w2_nth (env : W2) (idx : N1) : Two := w2_head(w2_drop(env, idx))
+
+def eval_lit (env : W2) (l : Lit) : Two := beq(w2_nth(env, fst(l)), snd(l))
+
+def eval_clause3 (env : W2) (c : Clause3) : Two :=
+  bor(eval_lit(env, fst(c)), bor(eval_lit(env, fst(snd(c))), eval_lit(env, snd(snd(c)))))
+
+rec def eval_cnf3 (env : W2) (f : CNF3) : Two :=
+  match f {
+    nil => tt
+  | cons c cs rec => band(eval_clause3(env, c), rec)
+  }
+
+rec def cnf3_append (u : CNF3) (v : CNF3) : CNF3 bounded_by (u, v) :=
+  match u {
+    nil => v
+  | cons c cs rec => cons(c, rec)
+  }
+
+rec def cnf3_len (f : CNF3) : N1 bounded_by f :=
+  match f {
+    nil => 0
+  | cons c cs rec => succ(rec)
+  }
+
+def tseitin_not_clauses (y : N1) (x : N1) : CNF3 :=
+  cons(
+    ((y, tt), ((x, tt), (x, tt))),
+    cons(
+      ((y, ff), ((x, ff), (x, ff))),
+      nil[Clause3]
+    )
+  )
+
+def tseitin_and_clauses (z : N1) (x : N1) (y : N1) : CNF3 :=
+  cons(
+    ((x, ff), ((y, ff), (z, tt))),
+    cons(
+      ((x, tt), ((z, ff), (z, ff))),
+      cons(
+        ((y, tt), ((z, ff), (z, ff))),
+        nil[Clause3]
+      )
+    )
+  )
+
+theorem clause3_sub_cons (h : Clause3) (t : CNF3) : h <= cons(h, t) [muIPV] := by {
+  apply ax_s4(CNF3, h, inr[One, Clause3 * CNF3]((h, t))) {
+    right
+    apply ax_s3_r(One, h, (h, t)) {
+      right
+      apply ax_s2(h, h, t) {
+        left
+        right
+        refl
+      }
+    }
+  }
+}
+
+theorem cnf3_tail_sub_cons (h : Clause3) (t : CNF3) : t <= cons(h, t) [muIPV] := by {
+  apply ax_s4(CNF3, t, inr[One, Clause3 * CNF3]((h, t))) {
+    right
+    apply ax_s3_r(One, t, (h, t)) {
+      right
+      apply ax_s2(t, h, t) {
+        right
+        refl
+      }
+    }
+  }
+}
+
+theorem eval_cnf3_append (env : W2) (u : CNF3) (v : CNF3) :
+  eval_cnf3(env, cnf3_append(u, v)) = band(eval_cnf3(env, u), eval_cnf3(env, v)) [muIPV] := by {
+  list_ind u {
+    nil =>
+      rw cnf3_append_nil(v)
+      rw eval_cnf3_nil(env)
+      simp_eq
+  | cons h t ih =>
+      rw cnf3_append_cons(h, t, v)
+      rw eval_cnf3_cons(env, h, cnf3_append(t, v))
+      rw ih
+      rw eval_cnf3_cons(env, h, t)
+      cases eval_clause3(env, h) {
+        ff => simp_eq
+      | tt => simp_eq
+      }
+  }
+}
+
+theorem cnf3_len_append (u : CNF3) (v : CNF3) :
+  cnf3_len(cnf3_append(u, v)) = cnf3_len(u) + cnf3_len(v) [muIPV] := by {
+  list_ind u {
+    nil =>
+      rw cnf3_append_nil(v)
+      rw cnf3_len_nil
+      simp_eq
+  | cons h t ih =>
+      rw cnf3_append_cons(h, t, v)
+      rw cnf3_len_cons(h, cnf3_append(t, v))
+      rw ih
+      rw cnf3_len_cons(h, t)
+      n1_ring
+  }
+}
+
+theorem tseitin_not_sound (env : W2) (y : N1) (x : N1) :
+  eval_cnf3(env, tseitin_not_clauses(y, x)) = tt <-> w2_nth(env, y) = bnot(w2_nth(env, x)) [muIPV] := by {
+  have hc :
+    eval_cnf3(env, tseitin_not_clauses(y, x)) =
+      band(
+        bor(beq(w2_nth(env, y), tt), bor(beq(w2_nth(env, x), tt), beq(w2_nth(env, x), tt))),
+        band(
+          bor(beq(w2_nth(env, y), ff), bor(beq(w2_nth(env, x), ff), beq(w2_nth(env, x), ff))),
+          tt
+        )
+      ) := by {
+    rw eval_cnf3_cons(
+      env,
+      ((y, tt), ((x, tt), (x, tt))),
+      cons(((y, ff), ((x, ff), (x, ff))), nil[Clause3])
+    )
+    rw eval_cnf3_cons(env, ((y, ff), ((x, ff), (x, ff))), nil[Clause3])
+    rw eval_cnf3_nil(env)
+    simp_eq
+  }
+  rw hc
+  cases w2_nth(env, y) {
+    ff =>
+      cases w2_nth(env, x) {
+        ff =>
+          split {
+            intro h; exfalso; apply ff_neq_tt { rw <- h; simp_eq }
+          } {
+            intro h; exfalso; apply ff_neq_tt { rw h; simp_eq }
+          }
+      | tt =>
+          split { intro h; simp_eq } { intro h; simp_eq }
+      }
+  | tt =>
+      cases w2_nth(env, x) {
+        ff =>
+          split { intro h; simp_eq } { intro h; simp_eq }
+      | tt =>
+          split {
+            intro h; exfalso; apply ff_neq_tt { rw <- h; simp_eq }
+          } {
+            intro h; exfalso; apply tt_neq_ff { rw h; simp_eq }
+          }
+      }
+  }
+}
+
+theorem tseitin_and_sound (env : W2) (z : N1) (x : N1) (y : N1) :
+  eval_cnf3(env, tseitin_and_clauses(z, x, y)) = tt <->
+    w2_nth(env, z) = band(w2_nth(env, x), w2_nth(env, y)) [muIPV] := by {
+  have hc :
+    eval_cnf3(env, tseitin_and_clauses(z, x, y)) =
+      band(
+        bor(beq(w2_nth(env, x), ff), bor(beq(w2_nth(env, y), ff), beq(w2_nth(env, z), tt))),
+        band(
+          bor(beq(w2_nth(env, x), tt), bor(beq(w2_nth(env, z), ff), beq(w2_nth(env, z), ff))),
+          band(
+            bor(beq(w2_nth(env, y), tt), bor(beq(w2_nth(env, z), ff), beq(w2_nth(env, z), ff))),
+            tt
+          )
+        )
+      ) := by {
+    rw eval_cnf3_cons(
+      env,
+      ((x, ff), ((y, ff), (z, tt))),
+      cons(
+        ((x, tt), ((z, ff), (z, ff))),
+        cons(((y, tt), ((z, ff), (z, ff))), nil[Clause3])
+      )
+    )
+    rw eval_cnf3_cons(
+      env,
+      ((x, tt), ((z, ff), (z, ff))),
+      cons(((y, tt), ((z, ff), (z, ff))), nil[Clause3])
+    )
+    rw eval_cnf3_cons(env, ((y, tt), ((z, ff), (z, ff))), nil[Clause3])
+    rw eval_cnf3_nil(env)
+    simp_eq
+  }
+  rw hc
+  cases w2_nth(env, z) {
+    ff =>
+      cases w2_nth(env, x) {
+        ff =>
+          cases w2_nth(env, y) {
+            ff => split { intro h; simp_eq } { intro h; simp_eq }
+          | tt => split { intro h; simp_eq } { intro h; simp_eq }
+          }
+      | tt =>
+          cases w2_nth(env, y) {
+            ff => split { intro h; simp_eq } { intro h; simp_eq }
+          | tt =>
+              split {
+                intro h; exfalso; apply ff_neq_tt { rw <- h; simp_eq }
+              } {
+                intro h; exfalso; apply ff_neq_tt { rw h; simp_eq }
+              }
+          }
+      }
+  | tt =>
+      cases w2_nth(env, x) {
+        ff =>
+          cases w2_nth(env, y) {
+            ff =>
+              split {
+                intro h; exfalso; apply ff_neq_tt { rw <- h; simp_eq }
+              } {
+                intro h; exfalso; apply tt_neq_ff { rw h; simp_eq }
+              }
+          | tt =>
+              split {
+                intro h; exfalso; apply ff_neq_tt { rw <- h; simp_eq }
+              } {
+                intro h; exfalso; apply tt_neq_ff { rw h; simp_eq }
+              }
+          }
+      | tt =>
+          cases w2_nth(env, y) {
+            ff =>
+              split {
+                intro h; exfalso; apply ff_neq_tt { rw <- h; simp_eq }
+              } {
+                intro h; exfalso; apply tt_neq_ff { rw h; simp_eq }
+              }
+          | tt => split { intro h; simp_eq } { intro h; simp_eq }
+          }
+      }
+  }
+}
+
+theorem clause3_sub_cons_lift (c : Clause3) (d : Clause3) (h : Clause3) (t : CNF3) :
+  c <= cons(d, t) -> c <= cons(d, cons(h, t)) [muIPV] := by {
+  intro hsub;
+  have h1 : bot \/ c <= inr[One, Clause3 * CNF3]((d, t)) := by {
+    apply ax_s4(CNF3, c, inr[One, Clause3 * CNF3]((d, t))) { exact hsub }
+  }
+  cases_or h1 {
+    hbot => exfalso; exact hbot
+  | h_inr =>
+      have h2 : bot \/ c <= (d, t) := by {
+        apply ax_s3_r(One, c, (d, t)) { exact h_inr }
+      }
+      cases_or h2 {
+        hbot => exfalso; exact hbot
+      | h_pair =>
+          have h3 : (bot \/ c <= d) \/ c <= t := by {
+            apply ax_s2(c, d, t) { exact h_pair }
+          }
+          cases_or h3 {
+            hl =>
+              cases_or hl {
+                hbot => exfalso; exact hbot
+              | h_cd =>
+                  trans_sub d { exact h_cd } { exact clause3_sub_cons(d, cons(h, t)) }
+              }
+          | h_ct =>
+              trans_sub cons(h, t) {
+                trans_sub t { exact h_ct } { exact cnf3_tail_sub_cons(h, t) }
+              } {
+                exact cnf3_tail_sub_cons(d, cons(h, t))
+              }
+          }
+      }
+  }
+}
+
+theorem cnf3_unsat_clause_witness_bounded (env : W2) (f : CNF3) :
+  exists (c : Clause3 <= cons(def_val[Clause3], f)),
+    eval_cnf3(env, f) = ff -> (c <= f /\ eval_clause3(env, c) = ff) [muIPV] := by {
+  list_ind f {
+    nil =>
+      exists def_val[Clause3]
+      split {
+        exact clause3_sub_cons(def_val[Clause3], nil[Clause3])
+      } {
+        intro h;
+        have htf : tt = ff := by {
+          trans eval_cnf3(env, nil[Clause3]) {
+            sym
+            exact eval_cnf3_nil(env)
+          } {
+            exact h
+          }
+        }
+        exfalso
+        apply tt_neq_ff { exact htf }
+      }
+  | cons h t ih =>
+      cases eval_clause3(env, h) as heval {
+        ff =>
+          exists h
+          split {
+            trans_sub cons(h, t) {
+              exact clause3_sub_cons(h, t)
+            } {
+              exact cnf3_tail_sub_cons(def_val[Clause3], cons(h, t))
+            }
+          } {
+            intro h_all;
+            split {
+              exact clause3_sub_cons(h, t)
+            } {
+              exact heval
+            }
+          }
+      | tt =>
+          cases_exists ih { (w, hw_pair) =>
+            cases_and hw_pair { (hw_bnd, hw) =>
+              exists w
+              split {
+                apply clause3_sub_cons_lift(w, def_val[Clause3], h, t) {
+                  exact hw_bnd
+                }
+              } {
+                intro h_all;
+                have ht_ff : eval_cnf3(env, t) = ff := by {
+                  have heq_band : band(eval_clause3(env, h), eval_cnf3(env, t)) = eval_cnf3(env, t) := by {
+                    rw heval
+                    simp_eq
+                  }
+                  rw <- heq_band
+                  rw <- eval_cnf3_cons(env, h, t)
+                  exact h_all
+                }
+                have hres : w <= t /\ eval_clause3(env, w) = ff := by {
+                  apply hw { exact ht_ff }
+                }
+                cases_and hres { (hw_sub, hw_ff) =>
+                  split {
+                    trans_sub t {
+                      exact hw_sub
+                    } {
+                      exact cnf3_tail_sub_cons(h, t)
+                    }
+                  } {
+                    exact hw_ff
+                  }
+                }
+              }
+            }
+          }
+      }
+  }
+}
+
+theorem cnf3_unsat_clause_witness (env : W2) (f : CNF3) :
+  exists c : Clause3, eval_cnf3(env, f) = ff -> (c <= f /\ eval_clause3(env, c) = ff) [muIPV] := by {
+  cases_exists cnf3_unsat_clause_witness_bounded(env, f) { (w, hw_pair) =>
+    cases_and hw_pair { (hw_bnd, hw) =>
+      exists w
+      exact hw
+    }
+  }
+}

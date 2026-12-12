@@ -98,6 +98,16 @@ impl Parser {
         }
     }
 
+    fn parse_qname(&mut self, first: String) -> Result<String, SurfaceError> {
+        let mut out = first;
+        while self.eat_kind(&TokKind::Dot) {
+            let (_, seg) = self.expect_ident("identifier after `.`")?;
+            out.push('.');
+            out.push_str(&seg);
+        }
+        Ok(out)
+    }
+
     pub fn parse_module(&mut self) -> Result<SModule, SurfaceError> {
         let name = if self.eat_kw("module") {
             let (_, n) = self.expect_ident("module name")?;
@@ -106,16 +116,45 @@ impl Parser {
         } else {
             "module".to_string()
         };
+        let mut imports = Vec::new();
+        while self.is_kw("import") {
+            let sp = self.span();
+            self.bump();
+            let (_, first_seg) = self.expect_ident("module import path")?;
+            let mut path = vec![first_seg];
+            while self.eat_kind(&TokKind::Dot) {
+                let (_, seg) = self.expect_ident("module path segment after `.`")?;
+                path.push(seg);
+            }
+            let alias = if self.eat_kw("as") {
+                let (_, a) = self.expect_ident("import alias")?;
+                Some(a)
+            } else {
+                None
+            };
+            let _ = self.eat_kind(&TokKind::Semi);
+            imports.push(SImport { span: sp, path, alias });
+        }
         let mut decls = Vec::new();
         while !self.at_eof() {
             decls.push(self.parse_decl()?);
             while self.eat_kind(&TokKind::Semi) {}
         }
-        Ok(SModule { name, decls })
+        Ok(SModule {
+            name,
+            imports,
+            decls,
+        })
     }
 
     fn parse_decl(&mut self) -> Result<SDecl, SurfaceError> {
         let sp = self.span();
+        if self.is_kw("import") {
+            return Err(SurfaceError::new(
+                sp,
+                "`import` declarations must appear at the top of the module",
+            ));
+        }
         if self.eat_kw("type") {
             let (_, name) = self.expect_ident("type name")?;
             let mut params = Vec::new();
@@ -157,6 +196,29 @@ impl Parser {
             });
         }
 
+        if self.eat_kw("rec") {
+            self.expect_kw("def")?;
+            let (_, name) = self.expect_ident("recursive definition name")?;
+            let params = self.parse_param_list()?;
+            self.expect_kind(TokKind::Colon, "expected `:` and return type in `rec def`")?;
+            let ret = self.parse_ty()?;
+            let bound = if self.eat_kw("bounded_by") {
+                Some(self.parse_tm()?)
+            } else {
+                None
+            };
+            self.expect_kind(TokKind::Assign, "expected `:=` in `rec def`")?;
+            let body = self.parse_rec_body()?;
+            return Ok(SDecl::RecDef {
+                span: sp,
+                name,
+                params,
+                ret,
+                bound,
+                body,
+            });
+        }
+
         if self.eat_kw("theorem") || self.eat_kw("lemma") {
             let (_, name) = self.expect_ident("theorem name")?;
             let params = self.parse_param_list()?;
@@ -183,8 +245,175 @@ impl Parser {
 
         Err(SurfaceError::new(
             sp,
-            "expected top-level `type`, `def`, `theorem`, or `lemma`",
+            "expected top-level `type`, `def`, `rec def`, `theorem`, or `lemma`",
         ))
+    }
+
+    fn parse_rec_binders_n(&mut self, whats: &[&str]) -> Result<Vec<String>, SurfaceError> {
+        let mut out = Vec::with_capacity(whats.len());
+        if self.eat_kind(&TokKind::LParen) {
+            for (i, w) in whats.iter().enumerate() {
+                if i > 0 {
+                    self.expect_kind(TokKind::Comma, "expected `,` in pattern")?;
+                }
+                out.push(self.expect_ident(w)?.1);
+            }
+            self.expect_kind(TokKind::RParen, "expected `)` in pattern")?;
+        } else {
+            for w in whats {
+                out.push(self.expect_ident(w)?.1);
+            }
+        }
+        Ok(out)
+    }
+
+    fn parse_rec_body(&mut self) -> Result<SRecBody, SurfaceError> {
+        let sp = self.span();
+        if self.eat_kw("on") {
+            let (_, scrut) = self.expect_ident("scrutinee parameter name after `on`")?;
+            self.expect_kw("step")?;
+            let paren = self.eat_kind(&TokKind::LParen);
+            let (_, z_var) = self.expect_ident("step binder variable")?;
+            self.expect_kind(TokKind::DArrow, "expected `=>` after step binder")?;
+            let step_body = self.parse_tm()?;
+            if paren {
+                self.expect_kind(TokKind::RParen, "expected `)` after step body")?;
+            }
+            return Ok(SRecBody::FunctorStep {
+                scrut,
+                z_var,
+                step_body,
+            });
+        }
+        self.expect_kw("match")?;
+        let (_, scrut) = self.expect_ident("scrutinee parameter name in `match`")?;
+        self.expect_kind(TokKind::LBrace, "expected `{` in `match`")?;
+        let _ = self.eat_kind(&TokKind::Pipe);
+
+        #[derive(Clone)]
+        enum Arm {
+            Zero(STm),
+            Succ(String, String, STm),
+            Nil(STm),
+            Cons(String, String, String, STm),
+            Leaf(STm),
+            Node(String, String, String, String, STm),
+        }
+
+        let mut arms = Vec::new();
+        while !matches!(self.peek().kind, TokKind::RBrace) {
+            let arm_sp = self.span();
+            let arm = if let TokKind::NatLit(0) = self.peek().kind {
+                self.bump();
+                self.expect_kind(TokKind::DArrow, "expected `=>` after `0`")?;
+                Arm::Zero(self.parse_tm()?)
+            } else {
+                let (_, kw) = self.expect_ident("constructor pattern in `rec def`")?;
+                match kw.as_str() {
+                    "zero" => {
+                        self.expect_kind(TokKind::DArrow, "expected `=>` after `zero`")?;
+                        Arm::Zero(self.parse_tm()?)
+                    }
+                    "succ" => {
+                        let vs = self.parse_rec_binders_n(&["predecessor var", "recursive var"])?;
+                        self.expect_kind(TokKind::DArrow, "expected `=>` after `succ`")?;
+                        Arm::Succ(vs[0].clone(), vs[1].clone(), self.parse_tm()?)
+                    }
+                    "nil" => {
+                        self.expect_kind(TokKind::DArrow, "expected `=>` after `nil`")?;
+                        Arm::Nil(self.parse_tm()?)
+                    }
+                    "cons" => {
+                        let vs = self.parse_rec_binders_n(&[
+                            "head var",
+                            "tail var",
+                            "recursive result var",
+                        ])?;
+                        self.expect_kind(TokKind::DArrow, "expected `=>` after `cons`")?;
+                        Arm::Cons(
+                            vs[0].clone(),
+                            vs[1].clone(),
+                            vs[2].clone(),
+                            self.parse_tm()?,
+                        )
+                    }
+                    "leaf" => {
+                        self.expect_kind(TokKind::DArrow, "expected `=>` after `leaf`")?;
+                        Arm::Leaf(self.parse_tm()?)
+                    }
+                    "node" => {
+                        let vs = self.parse_rec_binders_n(&[
+                            "left var",
+                            "right var",
+                            "left recursive var",
+                            "right recursive var",
+                        ])?;
+                        self.expect_kind(TokKind::DArrow, "expected `=>` after `node`")?;
+                        Arm::Node(
+                            vs[0].clone(),
+                            vs[1].clone(),
+                            vs[2].clone(),
+                            vs[3].clone(),
+                            self.parse_tm()?,
+                        )
+                    }
+                    other => {
+                        return Err(SurfaceError::new(
+                            arm_sp,
+                            format!("unknown `rec def` match constructor `{}`", other),
+                        ))
+                    }
+                }
+            };
+            arms.push(arm);
+            if !self.eat_kind(&TokKind::Pipe) {
+                break;
+            }
+        }
+        self.expect_kind(TokKind::RBrace, "expected `}` after `match`")?;
+        if arms.len() != 2 {
+            return Err(SurfaceError::new(
+                sp,
+                "`rec def` match expects exactly two exhaustive constructor branches",
+            ));
+        }
+        let a0 = arms.remove(0);
+        let a1 = arms.remove(0);
+        match (a0, a1) {
+            (Arm::Zero(z), Arm::Succ(k, r, s)) | (Arm::Succ(k, r, s), Arm::Zero(z)) => {
+                Ok(SRecBody::N1Match {
+                    scrut,
+                    zero_body: z,
+                    k_var: k,
+                    rec_var: r,
+                    succ_body: s,
+                })
+            }
+            (Arm::Nil(n), Arm::Cons(h, t, r, c)) | (Arm::Cons(h, t, r, c), Arm::Nil(n)) => {
+                Ok(SRecBody::ListMatch {
+                    scrut,
+                    nil_body: n,
+                    h_var: h,
+                    t_var: t,
+                    rec_var: r,
+                    cons_body: c,
+                })
+            }
+            (Arm::Leaf(lf), Arm::Node(l, r, rl, rr, nd))
+            | (Arm::Node(l, r, rl, rr, nd), Arm::Leaf(lf)) => Ok(SRecBody::TreeMatch {
+                scrut,
+                leaf_body: lf,
+                l_var: l,
+                r_var: r,
+                rec_l_var: rl,
+                rec_r_var: rr,
+                node_body: nd,
+            }),
+            _ => Err(SurfaceError::new(
+                sp,
+                "mismatched constructor pair in `rec def` match",
+            )),
+        }
     }
 
     fn parse_param_list(&mut self) -> Result<Vec<(String, STy)>, SurfaceError> {
@@ -307,6 +536,7 @@ impl Parser {
                         Ok(STy::Mu(sp, binder, Box::new(body)))
                     }
                     _ => {
+                        let name = self.parse_qname(name)?;
                         let mut args = Vec::new();
                         if self.eat_kind(&TokKind::LParen) {
                             if !self.eat_kind(&TokKind::RParen) {
@@ -590,6 +820,7 @@ impl Parser {
                 })
             }
             _ => {
+                let name = self.parse_qname(name)?;
                 if self.eat_kind(&TokKind::LParen) {
                     let mut args = Vec::new();
                     if !self.eat_kind(&TokKind::RParen) {
@@ -737,6 +968,9 @@ impl Parser {
     }
 
     fn parse_fm_neg(&mut self) -> Result<SFm, SurfaceError> {
+        if matches!(&self.peek().kind, TokKind::Ident(s) if s == "forall" || s == "exists") {
+            return self.parse_fm_quant();
+        }
         let sp = self.span();
         if self.eat_kind(&TokKind::Tilde) || self.eat_kw("not") {
             let sub = self.parse_fm_neg()?;
@@ -794,14 +1028,22 @@ impl Parser {
 
     pub fn parse_proof(&mut self) -> Result<SProof, SurfaceError> {
         let sp = self.span();
+        if let TokKind::Hole(lbl) = &self.peek().kind {
+            let lbl = lbl.clone();
+            self.bump();
+            return Ok(SProof::Hole(sp, lbl));
+        }
         if self.eat_kw("by") {
             let body = self.parse_brace_tactic_block()?;
             return Ok(SProof::By(sp, body));
         }
-        let (_, name) = self.expect_ident("proof term or `by { ... }`")?;
-        if name.starts_with("ax_") || name == "ax" {
+        let (_, name) = self.expect_ident("proof term, `?`, or `by { ... }`")?;
+        if (name.starts_with("ax_") || name == "ax")
+            && !matches!(self.peek().kind, TokKind::Dot)
+        {
             return self.parse_ax_call(sp, name);
         }
+        let name = self.parse_qname(name)?;
         if self.eat_kind(&TokKind::LParen) {
             let mut args = Vec::new();
             if !self.eat_kind(&TokKind::RParen) {
@@ -964,7 +1206,13 @@ impl Parser {
     }
 
     fn parse_tactic(&mut self) -> Result<STactic, SurfaceError> {
-        let (sp, kw) = self.expect_ident("tactic keyword")?;
+        let sp = self.span();
+        if let TokKind::Hole(lbl) = &self.peek().kind {
+            let lbl = lbl.clone();
+            self.bump();
+            return Ok(STactic::Hole(sp, lbl));
+        }
+        let (_, kw) = self.expect_ident("tactic keyword or `?`")?;
         match kw.as_str() {
             "intro" | "intros" => {
                 let mut vars = Vec::new();
@@ -996,6 +1244,20 @@ impl Parser {
                 Ok(STactic::Rw(sp, forward, prf))
             }
             "simp" => Ok(STactic::Simp(sp)),
+            "unfold_iter" => {
+                let bnd_tacs = if matches!(self.peek().kind, TokKind::LBrace) {
+                    self.parse_brace_tactic_block()?
+                } else {
+                    Vec::new()
+                };
+                Ok(STactic::UnfoldIter(sp, bnd_tacs))
+            }
+            "n1_ring" => Ok(STactic::N1Ring(sp)),
+            "n1_linarith" | "linarith" => Ok(STactic::N1Linarith(sp)),
+            "sub_auto" => Ok(STactic::SubAuto(sp)),
+            "contradiction" | "discriminate" => Ok(STactic::Contradiction(sp)),
+            "decide" => Ok(STactic::Decide(sp)),
+            "delta0_lem" => Ok(STactic::Delta0Lem(sp)),
             "sym" => Ok(STactic::Sym(sp)),
             "left" => Ok(STactic::Left(sp)),
             "right" => Ok(STactic::Right(sp)),
@@ -1185,6 +1447,26 @@ impl Parser {
                     neg_tacs,
                 })
             }
+            "by_cases" => {
+                let phi = self.parse_fm()?;
+                self.expect_kind(TokKind::LBrace, "expected `{` in `by_cases`")?;
+                let (_, pos_hyp) = self.expect_ident("positive hypothesis")?;
+                self.expect_kind(TokKind::DArrow, "expected `=>`")?;
+                let pos_tacs = self.parse_branch_body()?;
+                self.expect_kind(TokKind::Pipe, "expected `|` in `by_cases`")?;
+                let (_, neg_hyp) = self.expect_ident("negative hypothesis")?;
+                self.expect_kind(TokKind::DArrow, "expected `=>`")?;
+                let neg_tacs = self.parse_branch_body()?;
+                self.expect_kind(TokKind::RBrace, "expected `}`")?;
+                Ok(STactic::ByCases {
+                    span: sp,
+                    phi,
+                    pos_hyp,
+                    pos_tacs,
+                    neg_hyp,
+                    neg_tacs,
+                })
+            }
             "n1_ind" => {
                 let target = self.parse_tm()?;
                 self.expect_kind(TokKind::LBrace, "expected `{` in `n1_ind`")?;
@@ -1231,6 +1513,32 @@ impl Parser {
                     cons_tacs,
                 })
             }
+            "tree_ind" => {
+                let target = self.parse_tm()?;
+                self.expect_kind(TokKind::LBrace, "expected `{` in `tree_ind`")?;
+                self.expect_kw("leaf")?;
+                self.expect_kind(TokKind::DArrow, "expected `=>` after `leaf`")?;
+                let leaf_tacs = self.parse_branch_body()?;
+                self.expect_kind(TokKind::Pipe, "expected `|` before `node`")?;
+                self.expect_kw("node")?;
+                let (_, l_var) = self.expect_ident("left child variable in `tree_ind`")?;
+                let (_, r_var) = self.expect_ident("right child variable in `tree_ind`")?;
+                let (_, ihl_hyp) = self.expect_ident("left IH hypothesis in `tree_ind`")?;
+                let (_, ihr_hyp) = self.expect_ident("right IH hypothesis in `tree_ind`")?;
+                self.expect_kind(TokKind::DArrow, "expected `=>` after `node` binders")?;
+                let node_tacs = self.parse_branch_body()?;
+                self.expect_kind(TokKind::RBrace, "expected `}` after `tree_ind`")?;
+                Ok(STactic::TreeInd {
+                    span: sp,
+                    target,
+                    leaf_tacs,
+                    l_var,
+                    r_var,
+                    ihl_hyp,
+                    ihr_hyp,
+                    node_tacs,
+                })
+            }
             "sub_ind" => {
                 let hint = if self.eat_kind(&TokKind::LBracket) {
                     let fp = self.parse_footprint()?;
@@ -1261,7 +1569,118 @@ impl Parser {
                     body,
                 })
             }
+            "cases" => {
+                let scrut = self.parse_tm()?;
+                let eq_hyp = if self.eat_kw("as") {
+                    Some(
+                        self.expect_ident("equality hypothesis name after `as`")?
+                            .1,
+                    )
+                } else {
+                    None
+                };
+                self.expect_kind(TokKind::LBrace, "expected `{` in `cases`")?;
+                let _ = self.eat_kind(&TokKind::Pipe);
+                let mut arms = Vec::new();
+                while !matches!(self.peek().kind, TokKind::RBrace) {
+                    let arm_sp = self.span();
+                    let pat = self.parse_cases_pat()?;
+                    self.expect_kind(TokKind::DArrow, "expected `=>` after pattern in `cases`")?;
+                    let body = self.parse_branch_body()?;
+                    arms.push(SCasesArm {
+                        span: arm_sp,
+                        pat,
+                        body,
+                    });
+                    if !self.eat_kind(&TokKind::Pipe) {
+                        break;
+                    }
+                }
+                self.expect_kind(TokKind::RBrace, "expected `}` after `cases`")?;
+                if arms.is_empty() {
+                    return Err(SurfaceError::new(
+                        sp,
+                        "`cases` requires at least one branch arm",
+                    ));
+                }
+                Ok(STactic::Cases {
+                    span: sp,
+                    scrut,
+                    eq_hyp,
+                    arms,
+                })
+            }
             other => Err(SurfaceError::new(sp, format!("unknown tactic `{}`", other))),
+        }
+    }
+
+    fn parse_pat_binder1(&mut self, what: &str) -> Result<String, SurfaceError> {
+        if self.eat_kind(&TokKind::LParen) {
+            let (_, v) = self.expect_ident(what)?;
+            self.expect_kind(TokKind::RParen, "expected `)` in pattern")?;
+            Ok(v)
+        } else {
+            Ok(self.expect_ident(what)?.1)
+        }
+    }
+
+    fn parse_pat_binder2(&mut self, w1: &str, w2: &str) -> Result<(String, String), SurfaceError> {
+        if self.eat_kind(&TokKind::LParen) {
+            let (_, v1) = self.expect_ident(w1)?;
+            self.expect_kind(TokKind::Comma, "expected `,` in pattern")?;
+            let (_, v2) = self.expect_ident(w2)?;
+            self.expect_kind(TokKind::RParen, "expected `)` in pattern")?;
+            Ok((v1, v2))
+        } else {
+            let (_, v1) = self.expect_ident(w1)?;
+            let (_, v2) = self.expect_ident(w2)?;
+            Ok((v1, v2))
+        }
+    }
+
+    fn parse_cases_pat(&mut self) -> Result<SCasesPat, SurfaceError> {
+        let sp = self.span();
+        if let TokKind::NatLit(0) = self.peek().kind {
+            self.bump();
+            return Ok(SCasesPat::Zero);
+        }
+        if self.eat_kind(&TokKind::LParen) {
+            let (_, v1) = self.expect_ident("first pair pattern variable")?;
+            self.expect_kind(TokKind::Comma, "expected `,` in pair pattern")?;
+            let (_, v2) = self.expect_ident("second pair pattern variable")?;
+            self.expect_kind(TokKind::RParen, "expected `)` in pair pattern")?;
+            return Ok(SCasesPat::Pair(v1, v2));
+        }
+        let (_, kw) = self.expect_ident("constructor pattern")?;
+        match kw.as_str() {
+            "ff" => Ok(SCasesPat::Ff),
+            "tt" => Ok(SCasesPat::Tt),
+            "zero" => Ok(SCasesPat::Zero),
+            "succ" => Ok(SCasesPat::Succ(
+                self.parse_pat_binder1("`succ` predecessor variable")?,
+            )),
+            "nil" => Ok(SCasesPat::Nil),
+            "cons" => {
+                let (h, t) =
+                    self.parse_pat_binder2("`cons` head variable", "`cons` tail variable")?;
+                Ok(SCasesPat::Cons(h, t))
+            }
+            "leaf" => Ok(SCasesPat::Leaf),
+            "node" => {
+                let (l, r) = self.parse_pat_binder2("`node` left variable", "`node` right variable")?;
+                Ok(SCasesPat::Node(l, r))
+            }
+            "inl" => Ok(SCasesPat::Inl(self.parse_pat_binder1("`inl` variable")?)),
+            "inr" => Ok(SCasesPat::Inr(self.parse_pat_binder1("`inr` variable")?)),
+            "pair" => {
+                let (a, b) = self.parse_pat_binder2("first pair variable", "second pair variable")?;
+                Ok(SCasesPat::Pair(a, b))
+            }
+            "in" => Ok(SCasesPat::In(self.parse_pat_binder1("`in` payload variable")?)),
+            other => Err(SurfaceError::new(
+                sp,
+                format!("unknown pattern constructor `{}` in `cases`", other),
+            )),
         }
     }
 }

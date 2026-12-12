@@ -1,0 +1,249 @@
+// Section 8 Case Study IV: Weighted Graph Local Max-Cut in [muIS2(1)].
+// Formalizes Edge := N1 * N1, Graph := List(Edge), edge_count & cut_weight via `rec def`,
+// norm-preserving 1-flip moves `flip0`/`flip1`, [muIPV] upper bound `cut_weight(c, g) <= edge_count(g)`,
+// an existential [muIPV] improvement step lemma `best_neighbor_exists`, and constructive
+// [muIS2(1)] Sigma^prec,+_1 hill-climbing (`n1_ind`) to a 1-flip local optimum.
+module local_max_cut
+
+import std.bool
+import std.tally
+
+def w2_head (w : W2) : Two :=
+  case out(w) {
+    inl u => ff
+  | inr p => fst(p)
+  }
+
+def w2_tail (w : W2) : W2 :=
+  case out(w) {
+    inl u => nil[Two]
+  | inr p => snd(p)
+  }
+
+def w2_drop (env : W2) (k : N1) : W2 :=
+  iter[W2](k, z => case z {
+    inl u => env
+  | inr r => w2_tail(r)
+  }, env)
+
+def w2_nth (env : W2) (idx : N1) : Two := w2_head(w2_drop(env, idx))
+
+type Edge := N1 * N1
+type Graph := List(Edge)
+
+def edge_in_cut (c : W2) (e : Edge) : Two :=
+  bnot(beq(w2_nth(c, fst(e)), w2_nth(c, snd(e))))
+
+rec def edge_count (g : Graph) : N1 bounded_by g :=
+  match g {
+    nil => 0
+  | cons e es rec => succ(rec)
+  }
+
+rec def cut_weight (c : W2) (g : Graph) : N1 bounded_by g :=
+  match g {
+    nil => 0
+  | cons e es rec =>
+      case edge_in_cut(c, e) {
+        inl u => rec
+      | inr u => succ(rec)
+      }
+  }
+
+// Norm-preserving single-vertex cut flips at vertices 0 and 1.
+def flip0 (c : W2) : W2 :=
+  case out(c) {
+    inl u => nil[Two]
+  | inr p => cons(bnot(fst(p)), snd(p))
+  }
+
+def flip1 (c : W2) : W2 :=
+  case out(c) {
+    inl u => nil[Two]
+  | inr p => cons(fst(p), flip0(snd(p)))
+  }
+
+def is_local_opt (g : Graph) (c : W2) : Two :=
+  band(
+    bnot(n1_leb(succ(cut_weight(c, g)), cut_weight(flip0(c), g))),
+    bnot(n1_leb(succ(cut_weight(c, g)), cut_weight(flip1(c), g)))
+  )
+
+theorem flip0_norm (c : W2) : |flip0(c)| = |c| [muIPV] := by {
+  cases c {
+    nil => simp_eq
+  | cons h t =>
+      cases h {
+        ff => simp_eq
+      | tt => simp_eq
+      }
+  }
+}
+
+theorem flip1_norm (c : W2) : |flip1(c)| = |c| [muIPV] := by {
+  cases c {
+    nil => simp_eq
+  | cons h t =>
+      simp
+      rw flip0_norm(t)
+      refl
+  }
+}
+
+// Constructive [muIPV] existential neighborhood step (avoids macro duplication in induction).
+theorem best_neighbor_exists (g : Graph) (c : W2) :
+  exists (c_next : W2 <=_norm c),
+    is_local_opt(g, c) = tt \/ succ(cut_weight(c, g)) <= cut_weight(c_next, g) [muIPV] := by {
+  cases n1_leb(succ(cut_weight(c, g)), cut_weight(flip0(c), g)) as h0 {
+    ff =>
+      cases n1_leb(succ(cut_weight(c, g)), cut_weight(flip1(c), g)) as h1 {
+        ff =>
+          bexists c {
+            refl
+          } {
+            left
+            simp_eq
+          }
+      | tt =>
+          bexists flip1(c) {
+            rw flip1_norm(c)
+            refl
+          } {
+            right
+            cases_and n1_leb_eq_tt_iff(succ(cut_weight(c, g)), cut_weight(flip1(c), g)) { (hfwd, hbwd) =>
+              apply hfwd {
+                exact h1
+              }
+            }
+          }
+      }
+  | tt =>
+      bexists flip0(c) {
+        rw flip0_norm(c)
+        refl
+      } {
+        right
+        cases_and n1_leb_eq_tt_iff(succ(cut_weight(c, g)), cut_weight(flip0(c), g)) { (hfwd, hbwd) =>
+          apply hfwd {
+            exact h0
+          }
+        }
+      }
+  }
+}
+
+theorem cut_weight_le_edges (c : W2) (g : Graph) : cut_weight(c, g) <= edge_count(g) [muIPV] := by {
+  list_ind g {
+    nil =>
+      rw cut_weight_nil(c)
+      rw edge_count_nil
+      refl
+  | cons h t ih =>
+      rw cut_weight_cons(c, h, t)
+      rw edge_count_cons(h, t)
+      cases edge_in_cut(c, h) {
+        ff =>
+          simp
+          trans_sub edge_count(t) {
+            exact ih
+          } {
+            exact n1_le_succ(edge_count(t))
+          }
+      | tt =>
+          simp
+          apply n1_sub_succ_mono(edge_count(t), cut_weight(c, t)) {
+            exact ih
+          }
+      }
+  }
+}
+
+// Concrete ground cut-weight evaluation check via `decide`.
+theorem local_max_cut_ground_check :
+  cut_weight(cons(ff, nil[Two]), nil[Edge]) = 0 /\
+  edge_in_cut(cons(ff, cons(tt, nil[Two])), (0, 1)) = tt [muIPV] := by {
+  decide
+}
+
+// Constructive [muIS2(1)] Sigma^prec,+_1 invariant:
+// Within `k` improvement rounds, reach either a 1-flip local optimum or cut weight >= `k`.
+theorem local_max_cut_climb (g : Graph) (c0 : W2) (k : N1) :
+  exists (c : W2 <=_norm c0),
+    is_local_opt(g, c) = tt \/ k <= cut_weight(c, g) [muIS2(1)] := by {
+  n1_ind k {
+    zero =>
+      bexists c0 {
+        refl
+      } {
+        right
+        exact n1_le_zero(cut_weight(c0, g))
+      }
+  | succ m ih =>
+      bcases_exists ih { (cm, hbm, hinv) =>
+        cases_or hinv {
+          hopt =>
+            bexists cm {
+              exact hbm
+            } {
+              left
+              exact hopt
+            }
+        | hm =>
+            bcases_exists best_neighbor_exists(g, cm) { (c_next, hb_next, hspec) =>
+              cases_or hspec {
+                hopt_cm =>
+                  bexists cm {
+                    exact hbm
+                  } {
+                    left
+                    exact hopt_cm
+                  }
+              | hstep =>
+                  bexists c_next {
+                    trans_sub |cm| {
+                      exact hb_next
+                    } {
+                      exact hbm
+                    }
+                  } {
+                    right
+                    trans_sub succ(cut_weight(cm, g)) {
+                      apply n1_sub_succ_mono(cut_weight(cm, g), m) {
+                        exact hm
+                      }
+                    } {
+                      exact hstep
+                    }
+                  }
+              }
+            }
+        }
+      }
+  }
+}
+
+// Main [muIS2(1)] Pi_2 Local Max-Cut search theorem (extractable via Dialectica).
+theorem local_max_cut_search (g : Graph) (c0 : W2) :
+  exists (c : W2 <=_norm c0), is_local_opt(g, c) = tt [muIS2(1)] := by {
+  bcases_exists local_max_cut_climb(g, c0, succ(edge_count(g))) { (c, hbc, hdisj) =>
+    bexists c {
+      exact hbc
+    } {
+      cases_or hdisj {
+        hopt => exact hopt
+      | hge =>
+          exfalso
+          have hbad : succ(edge_count(g)) <= edge_count(g) := by {
+            trans_sub cut_weight(c, g) {
+              exact hge
+            } {
+              exact cut_weight_le_edges(c, g)
+            }
+          }
+          apply n1_not_succ_le_self(edge_count(g)) {
+            exact hbad
+          }
+      }
+    }
+  }
+}

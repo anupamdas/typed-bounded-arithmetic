@@ -3,9 +3,9 @@
 
 use crate::kernel::types::up_ren;
 use crate::kernel::{
-    f_list, f_n1, infer_ktype, is_closed, is_delta0, is_sigma_prec, is_sigma_prec_pos, kfm_ren,
-    kfm_shift, ktm_nil, ktm_ren, ktm_shift, ktm_succ, ktm_zero_n1, ty_list, ty_n1, unfold_mu,
-    Footprint, IndTier, KAxiom, KFm, KProof, KTm, Mode, Ty,
+    f_list, f_n1, f_pure_tree, infer_ktype, is_closed, is_delta0, is_sigma_prec, is_sigma_prec_pos,
+    kfm_ren, kfm_shift, ktm_nil, ktm_ren, ktm_shift, ktm_succ, ktm_zero_n1, ty_list, ty_n1,
+    ty_pure_tree, unfold_mu, Footprint, IndTier, KAxiom, KFm, KProof, KTm, Mode, Ty,
 };
 use crate::tactics::simplify::prove_cong;
 use crate::tactics::sub_refl::prove_sub_refl;
@@ -106,7 +106,7 @@ fn kaxiom_ren(ax: &KAxiom, vf: &dyn Fn(usize) -> usize) -> KAxiom {
     }
 }
 
-fn kproof_ren(p: &KProof, vf: &dyn Fn(usize) -> usize, hf: &dyn Fn(usize) -> usize) -> KProof {
+pub(crate) fn kproof_ren(p: &KProof, vf: &dyn Fn(usize) -> usize, hf: &dyn Fn(usize) -> usize) -> KProof {
     let rt = |t: &KTm| ktm_ren(t, vf);
     let rf = |f: &KFm| kfm_ren(f, vf);
     let rfu = |f: &KFm| kfm_ren(f, &|i| up_ren(vf, i));
@@ -166,8 +166,8 @@ fn kproof_ren(p: &KProof, vf: &dyn Fn(usize) -> usize, hf: &dyn Fn(usize) -> usi
         } => KProof::SumCases {
             scrut: rt(scrut),
             motive: rfu(motive),
-            left_branch: Box::new(kproof_ren(left_branch, &up_vf, &up_hf)),
-            right_branch: Box::new(kproof_ren(right_branch, &up_vf, &up_hf)),
+            left_branch: Box::new(kproof_ren(left_branch, &up_vf, hf)),
+            right_branch: Box::new(kproof_ren(right_branch, &up_vf, hf)),
         },
     }
 }
@@ -521,7 +521,7 @@ pub fn prove_list_ind(
         Box::new(KProof::ForallE(Box::new(KProof::Hyp(1)), t_g2.clone())),
         Box::new(t_sub_out),
     );
-    let phi_t = kfm_ren(phi, &|i| if i == 0 { 0 } else { i + 1 });
+    let phi_t = kfm_ren(phi, &|i| if i == 0 { 0 } else { i + 3 });
     // Under `(t:List, h:elem) ++ g2_r`: original `0 -> 0` (t), `1 -> 1` (h), `j >= 2 -> j + 2` (ctx):
     let p_cons_g2r = kproof_ren(
         &p_cons_body,
@@ -585,6 +585,265 @@ pub fn prove_list_ind(
     let bnd_fm = KFm::Sub(list_ty.clone(), list_ty.clone(), KTm::Var(0), ktm_shift(u));
     let step_prf = KProof::ForallI(
         list_ty,
+        Box::new(KProof::ImpI(
+            bnd_fm,
+            Box::new(KProof::ImpI(ih_fm, Box::new(phi_in_g1))),
+        )),
+    );
+    let all_sub_phi = KProof::ImpE(Box::new(KProof::Ax(ind_ax)), Box::new(step_prf));
+    let sub_refl_u = prove_sub_refl(ctx, u)?;
+    Ok(KProof::ImpE(
+        Box::new(KProof::ForallE(Box::new(all_sub_phi), u.clone())),
+        Box::new(sub_refl_u),
+    ))
+}
+
+/// Pure `[muIPV]` structural induction on `PureTree = mu X. 1 + X * X`:
+/// - `p_leaf` proves `phi[leaf]` in `(ctx, Delta)`.
+/// - `p_node_body` proves `phi[node(Var(1), Var(0))]` in `([PureTree, PureTree] ++ ctx, [phi[r], phi[l]] ++ shift^2(Delta))`.
+pub fn prove_pure_tree_ind(
+    ctx: &[Ty],
+    u: &KTm,
+    phi: &KFm,
+    p_leaf: KProof,
+    p_node_body: KProof,
+    max_fp: Option<Footprint>,
+) -> Result<KProof, String> {
+    let pt = ty_pure_tree();
+    if infer_ktype(ctx, u).as_ref() != Some(&pt) {
+        return Err("pure_tree_ind: target term does not have `PureTree` sort".to_string());
+    }
+    let f_pt = f_pure_tree();
+    let unf_pt = unfold_mu(&f_pt);
+    let prod_pt = Ty::prod(pt.clone(), pt.clone());
+    let leaf_tm = KTm::In(
+        f_pt.clone(),
+        Box::new(KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Unit))),
+    );
+
+    let ind_ax = select_constructive_ind_axiom(&pt, u, phi, max_fp)?;
+
+    let mut g1 = Vec::with_capacity(ctx.len() + 1);
+    g1.push(pt.clone());
+    g1.extend_from_slice(ctx);
+
+    let out_x = KTm::Out(Box::new(KTm::Var(0)));
+    let eq_motive_sum = KFm::Imp(
+        Box::new(KFm::Eq(unf_pt.clone(), ktm_shift(&out_x), KTm::Var(0))),
+        Box::new(kfm_shift(phi)),
+    );
+    let phi_motive_g2 = lift_fm_n(phi, 2);
+
+    // ---- Leaf branch in `g2_l = [u0:1, x:PureTree] ++ ctx` ----
+    let mut g2_l = Vec::with_capacity(g1.len() + 1);
+    g2_l.push(Ty::One);
+    g2_l.extend_from_slice(&g1);
+
+    let eq_guard_l = KFm::Eq(
+        unf_pt.clone(),
+        KTm::Out(Box::new(KTm::Var(1))),
+        KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Var(0))),
+    );
+    let p_leaf_g2 = kproof_ren(&p_leaf, &|i| i + 2, &|h| h + 3);
+    let leaf_eq_inl = KProof::EqSym(Box::new(prove_cong(
+        &g2_l,
+        &KTm::In(
+            f_pt.clone(),
+            Box::new(KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Var(0)))),
+        ),
+        &KTm::Var(0),
+        &KTm::Unit,
+        KProof::Ax(KAxiom::D1One(KTm::Var(0))),
+    )?));
+    let inl_eq_out = prove_cong(
+        &g2_l,
+        &KTm::In(f_pt.clone(), Box::new(KTm::Var(0))),
+        &KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Var(0))),
+        &KTm::Out(Box::new(KTm::Var(1))),
+        KProof::EqSym(Box::new(KProof::Hyp(0))),
+    )?;
+    let inl_eq_x = chain_eq(
+        &KTm::In(
+            f_pt.clone(),
+            Box::new(KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Var(0)))),
+        ),
+        &KTm::In(f_pt.clone(), Box::new(KTm::Out(Box::new(KTm::Var(1))))),
+        inl_eq_out,
+        KProof::Ax(KAxiom::D4Eta(KTm::Var(1))),
+    );
+    let leaf_eq_x = chain_eq(
+        &leaf_tm,
+        &KTm::In(
+            f_pt.clone(),
+            Box::new(KTm::Inl(Ty::One, prod_pt.clone(), Box::new(KTm::Var(0)))),
+        ),
+        leaf_eq_inl,
+        inl_eq_x,
+    );
+    let left_body = KProof::EqE(phi_motive_g2.clone(), Box::new(leaf_eq_x), Box::new(p_leaf_g2));
+    let left_branch = KProof::ImpI(eq_guard_l, Box::new(left_body));
+
+    // ---- Node branch in `g2_r = [p:(PT * PT), x:PureTree] ++ ctx` ----
+    let mut g2_r = Vec::with_capacity(g1.len() + 1);
+    g2_r.push(prod_pt.clone());
+    g2_r.extend_from_slice(&g1);
+
+    let p_g2 = KTm::Var(0);
+    let l_g2 = KTm::Fst(Box::new(p_g2.clone()));
+    let r_g2 = KTm::Snd(Box::new(p_g2.clone()));
+    let pair_lr = KTm::Pair(Box::new(l_g2.clone()), Box::new(r_g2.clone()));
+    let inr_p = KTm::Inr(Ty::One, prod_pt.clone(), Box::new(p_g2.clone()));
+
+    let eq_guard_r = KFm::Eq(
+        unf_pt.clone(),
+        KTm::Out(Box::new(KTm::Var(1))),
+        inr_p.clone(),
+    );
+
+    let eta_p_sym = KProof::EqSym(Box::new(KProof::Ax(KAxiom::D2Eta(p_g2.clone()))));
+    let s3r_ax = KProof::Ax(KAxiom::S3R(Ty::One, p_g2.clone(), p_g2.clone()));
+    let p_refl = prove_sub_refl(&g2_r, &p_g2)?;
+    let p_sub_inr = KProof::ImpE(
+        Box::new(KProof::AndE2(Box::new(s3r_ax))),
+        Box::new(KProof::OrI2(KFm::Bot, Box::new(p_refl))),
+    );
+    let p_sub_out = KProof::EqE(
+        KFm::Sub(prod_pt.clone(), unf_pt, ktm_shift(&p_g2), KTm::Var(0)),
+        Box::new(KProof::EqSym(Box::new(KProof::Hyp(0)))),
+        Box::new(p_sub_inr),
+    );
+
+    // 1a. `l_g2 <= Out(Var(1))`
+    let s2_l = KProof::Ax(KAxiom::S2(l_g2.clone(), l_g2.clone(), r_g2.clone()));
+    let l_refl = prove_sub_refl(&g2_r, &l_g2)?;
+    let l_sub_pair = KProof::ImpE(
+        Box::new(KProof::AndE2(Box::new(s2_l))),
+        Box::new(KProof::OrI1(
+            Box::new(KProof::OrI2(KFm::Bot, Box::new(l_refl))),
+            KFm::Sub(pt.clone(), pt.clone(), l_g2.clone(), r_g2.clone()),
+        )),
+    );
+    let l_sub_p = KProof::EqE(
+        KFm::Sub(pt.clone(), prod_pt.clone(), ktm_shift(&l_g2), KTm::Var(0)),
+        Box::new(eta_p_sym.clone()),
+        Box::new(l_sub_pair),
+    );
+    let l_sub_out = KProof::ImpE(
+        Box::new(KProof::Ax(KAxiom::S5Trans(
+            l_g2.clone(),
+            p_g2.clone(),
+            KTm::Out(Box::new(KTm::Var(1))),
+        ))),
+        Box::new(KProof::AndI(Box::new(l_sub_p), Box::new(p_sub_out.clone()))),
+    );
+
+    // 1b. `r_g2 <= Out(Var(1))`
+    let s2_r = KProof::Ax(KAxiom::S2(r_g2.clone(), l_g2.clone(), r_g2.clone()));
+    let r_refl = prove_sub_refl(&g2_r, &r_g2)?;
+    let r_sub_pair = KProof::ImpE(
+        Box::new(KProof::AndE2(Box::new(s2_r))),
+        Box::new(KProof::OrI2(
+            KFm::Or(
+                Box::new(KFm::Bot),
+                Box::new(KFm::Sub(pt.clone(), pt.clone(), r_g2.clone(), l_g2.clone())),
+            ),
+            Box::new(r_refl),
+        )),
+    );
+    let r_sub_p = KProof::EqE(
+        KFm::Sub(pt.clone(), prod_pt.clone(), ktm_shift(&r_g2), KTm::Var(0)),
+        Box::new(eta_p_sym.clone()),
+        Box::new(r_sub_pair),
+    );
+    let r_sub_out = KProof::ImpE(
+        Box::new(KProof::Ax(KAxiom::S5Trans(
+            r_g2.clone(),
+            p_g2.clone(),
+            KTm::Out(Box::new(KTm::Var(1))),
+        ))),
+        Box::new(KProof::AndI(Box::new(r_sub_p), Box::new(p_sub_out))),
+    );
+
+    // 2. Instantiate IH at `l` and `r`, apply `p_node_body`:
+    let ih_inst_l = KProof::ImpE(
+        Box::new(KProof::ForallE(Box::new(KProof::Hyp(1)), l_g2.clone())),
+        Box::new(l_sub_out),
+    );
+    let ih_inst_r = KProof::ImpE(
+        Box::new(KProof::ForallE(Box::new(KProof::Hyp(1)), r_g2.clone())),
+        Box::new(r_sub_out),
+    );
+    let phi_l = kfm_ren(phi, &|i| if i == 0 { 1 } else { i + 3 });
+    let phi_r = kfm_ren(phi, &|i| if i == 0 { 0 } else { i + 3 });
+    let p_node_g2r = kproof_ren(
+        &p_node_body,
+        &|i| if i < 2 { i } else { i + 2 },
+        &|h| if h < 2 { h } else { h + 3 },
+    );
+    let step_closed_g2r = KProof::ForallI(
+        pt.clone(),
+        Box::new(KProof::ForallI(
+            pt.clone(),
+            Box::new(KProof::ImpI(
+                phi_l,
+                Box::new(KProof::ImpI(phi_r, Box::new(p_node_g2r))),
+            )),
+        )),
+    );
+    let step_l = KProof::ForallE(Box::new(step_closed_g2r), l_g2.clone());
+    let step_lr = KProof::ForallE(Box::new(step_l), r_g2.clone());
+    let step_ih_l = KProof::ImpE(Box::new(step_lr), Box::new(ih_inst_l));
+    let phi_node_lr = KProof::ImpE(Box::new(step_ih_l), Box::new(ih_inst_r));
+
+    // 3. Prove `node(l, r) = Var(1)` in `g2_r`:
+    let node_lr_g2 = KTm::In(
+        f_pt.clone(),
+        Box::new(KTm::Inr(Ty::One, prod_pt.clone(), Box::new(pair_lr.clone()))),
+    );
+    let node_eq_inr_p = prove_cong(
+        &g2_r,
+        &KTm::In(
+            f_pt.clone(),
+            Box::new(KTm::Inr(Ty::One, prod_pt, Box::new(KTm::Var(0)))),
+        ),
+        &pair_lr,
+        &p_g2,
+        eta_p_sym,
+    )?;
+    let inr_p_eq_out = prove_cong(
+        &g2_r,
+        &KTm::In(f_pt.clone(), Box::new(KTm::Var(0))),
+        &inr_p,
+        &KTm::Out(Box::new(KTm::Var(1))),
+        KProof::EqSym(Box::new(KProof::Hyp(0))),
+    )?;
+    let inr_p_eq_x = chain_eq(
+        &KTm::In(f_pt.clone(), Box::new(inr_p.clone())),
+        &KTm::In(f_pt.clone(), Box::new(KTm::Out(Box::new(KTm::Var(1))))),
+        inr_p_eq_out,
+        KProof::Ax(KAxiom::D4Eta(KTm::Var(1))),
+    );
+    let node_eq_x = chain_eq(
+        &node_lr_g2,
+        &KTm::In(f_pt, Box::new(inr_p)),
+        node_eq_inr_p,
+        inr_p_eq_x,
+    );
+    let right_body = KProof::EqE(phi_motive_g2, Box::new(node_eq_x), Box::new(phi_node_lr));
+    let right_branch = KProof::ImpI(eq_guard_r, Box::new(right_body));
+
+    let cases_prf = KProof::SumCases {
+        scrut: out_x.clone(),
+        motive: eq_motive_sum,
+        left_branch: Box::new(left_branch),
+        right_branch: Box::new(right_branch),
+    };
+    let phi_in_g1 = KProof::ImpE(Box::new(cases_prf), Box::new(KProof::EqI(out_x)));
+
+    let ih_fm = crate::kernel::ind_hyp_ante(Mode::Intuitionistic, &pt, phi);
+    let bnd_fm = KFm::Sub(pt.clone(), pt.clone(), KTm::Var(0), ktm_shift(u));
+    let step_prf = KProof::ForallI(
+        pt,
         Box::new(KProof::ImpI(
             bnd_fm,
             Box::new(KProof::ImpI(ih_fm, Box::new(phi_in_g1))),

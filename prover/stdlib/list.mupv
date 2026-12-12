@@ -1,0 +1,604 @@
+// Standard library binary words / lists (sort W2 = List(Two)) in intuitionistic muIPV.
+module std_list
+
+import std.bool
+import std.tally
+
+def w2_is_nil (w : W2) : Two :=
+  case out(w) {
+    inl u => tt
+  | inr p => ff
+  }
+
+def w2_head (w : W2) : Two :=
+  case out(w) {
+    inl u => ff
+  | inr p => fst(p)
+  }
+
+def w2_tail (w : W2) : W2 :=
+  case out(w) {
+    inl u => nil[Two]
+  | inr p => snd(p)
+  }
+
+def w2_len_at (w : W2) (b : W2) : N1 :=
+  iter[N1](w, z => case z {
+    inl u => 0
+  | inr p => succ(snd(p))
+  }, b)
+
+def w2_len (w : W2) : N1 := w2_len_at(w, w)
+
+def w2_append_at (u : W2) (v : W2) (b : W2) : W2 :=
+  iter[W2](u, z => case z {
+    inl unit => v
+  | inr p => cons(fst(p), snd(p))
+  }, (b, v))
+
+def w2_append (u : W2) (v : W2) : W2 := w2_append_at(u, v, u)
+
+def w2_flip (w : W2) : W2 :=
+  map[A : Two => List(A)](w, b => bnot(b))
+
+theorem w2_tail_sub_cons (h : Two) (t : W2) : t <= cons(h, t) [muIPV] := by {
+  apply ax_s4(W2, t, inr[One, Two * W2]((h, t))) {
+    right
+    apply ax_s3_r(One, t, (h, t)) {
+      right
+      apply ax_s2(t, h, t) {
+        right
+        refl
+      }
+    }
+  }
+}
+
+theorem w2_tail_norm_le (h : Two) (t : W2) : |t| <= |cons(h, t)| [muIPV] := by {
+  apply ax_s5_norm_mono(t, cons(h, t)) {
+    exact w2_tail_sub_cons(h, t)
+  }
+}
+
+theorem w2_nil_norm_le (b : W2) : |nil[Two]| <= |b| [muIPV] := by {
+  list_ind b {
+    nil => refl
+  | cons h t ih =>
+      trans_sub |t| {
+        exact ih
+      } {
+        exact w2_tail_norm_le(h, t)
+      }
+  }
+}
+
+theorem w2_len_step_norm_le (b : Two) (t : W2) (n : N1) : |n| <= |t| -> succ(succ(|n|)) <= succ(succ(succ(|b| + |t|))) [muIPV] := by {
+  intro h;
+  rw two_norm_eq_two(b)
+  simp
+  trans_sub succ(succ(|t|)) {
+    apply n1_sub_succ_mono(succ(|t|), succ(|n|)) {
+      apply n1_sub_succ_mono(|t|, |n|) {
+        exact h
+      }
+    }
+  } {
+    trans_sub succ(succ(succ(|t|))) {
+      exact n1_le_succ(succ(succ(|t|)))
+    } {
+      trans_sub succ(succ(succ(succ(|t|)))) {
+        exact n1_le_succ(succ(succ(succ(|t|))))
+      } {
+        exact n1_le_succ(succ(succ(succ(succ(|t|)))))
+      }
+    }
+  }
+}
+
+theorem w2_len_at_nil (b : W2) : w2_len_at(nil[Two], b) = 0 [muIPV] := by {
+  unfold_iter {
+    simp
+    have hn : |nil[Two]| = 3 := by { simp_eq }
+    rw <- hn
+    exact w2_nil_norm_le(b)
+  }
+  simp_eq
+}
+
+theorem w2_len_at_norm_le (u : W2) (b : W2) : |u| <= |b| -> |w2_len_at(u, b)| <= |u| [muIPV] := by {
+  list_ind u {
+    nil =>
+      intro hb;
+      rw w2_len_at_nil(b)
+      simp
+      refl
+  | cons h t ih =>
+      intro hb;
+      have htb : |t| <= |b| := by {
+        trans_sub |cons(h, t)| {
+          exact w2_tail_norm_le(h, t)
+        } {
+          exact hb
+        }
+      }
+      have iht : |w2_len_at(t, b)| <= |t| := by {
+        apply ih {
+          exact htb
+        }
+      }
+      have hcons : w2_len_at(cons(h, t), b) = succ(w2_len_at(t, b)) := by {
+        unfold_iter {
+          trans_sub |cons(h, t)| {
+            simp
+            apply w2_len_step_norm_le(h, t, w2_len_at(t, b)) {
+              exact iht
+            }
+          } {
+            exact hb
+          }
+        }
+        simp_eq
+      }
+      rw hcons
+      simp
+      apply w2_len_step_norm_le(h, t, w2_len_at(t, b)) {
+        exact iht
+      }
+  }
+}
+
+theorem w2_len_at_cons (h : Two) (t : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_len_at(cons(h, t), b) = succ(w2_len_at(t, b)) [muIPV] := by {
+  intro hb;
+  have htb : |t| <= |b| := by {
+    trans_sub |cons(h, t)| {
+      exact w2_tail_norm_le(h, t)
+    } {
+      exact hb
+    }
+  }
+  unfold_iter {
+    trans_sub |cons(h, t)| {
+      simp
+      apply w2_len_step_norm_le(h, t, w2_len_at(t, b)) {
+        apply w2_len_at_norm_le(t, b) {
+          exact htb
+        }
+      }
+    } {
+      exact hb
+    }
+  }
+  simp_eq
+}
+
+theorem w2_len_at_irrelevance (u : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| <= |b2| -> w2_len_at(u, b1) = w2_len_at(u, b2) [muIPV] := by {
+  list_ind u {
+    nil =>
+      intro h1;
+      intro h2;
+      rw w2_len_at_nil(b1)
+      rw w2_len_at_nil(b2)
+      refl
+  | cons h t ih =>
+      intro h1;
+      intro h2;
+      have hc1 : w2_len_at(cons(h, t), b1) = succ(w2_len_at(t, b1)) := by {
+        apply w2_len_at_cons(h, t, b1) {
+          exact h1
+        }
+      }
+      have hc2 : w2_len_at(cons(h, t), b2) = succ(w2_len_at(t, b2)) := by {
+        apply w2_len_at_cons(h, t, b2) {
+          exact h2
+        }
+      }
+      rw hc1
+      rw hc2
+      have ht1 : |t| <= |b1| := by {
+        trans_sub |cons(h, t)| {
+          exact w2_tail_norm_le(h, t)
+        } {
+          exact h1
+        }
+      }
+      have ht2 : |t| <= |b2| := by {
+        trans_sub |cons(h, t)| {
+          exact w2_tail_norm_le(h, t)
+        } {
+          exact h2
+        }
+      }
+      have hit : w2_len_at(t, b1) = w2_len_at(t, b2) := by {
+        apply ih {
+          exact ht1
+        } {
+          exact ht2
+        }
+      }
+      rw hit
+      refl
+  }
+}
+
+theorem w2_len_norm_le (w : W2) : |w2_len(w)| <= |w| [muIPV] := by {
+  apply w2_len_at_norm_le(w, w) {
+    refl
+  }
+}
+
+theorem w2_len_nil : w2_len(nil[Two]) = 0 [muIPV] := by {
+  exact w2_len_at_nil(nil[Two])
+}
+
+theorem w2_len_cons (b : Two) (w : W2) : w2_len(cons(b, w)) = succ(w2_len(w)) [muIPV] := by {
+  have hc : w2_len_at(cons(b, w), cons(b, w)) = succ(w2_len_at(w, cons(b, w))) := by {
+    apply w2_len_at_cons(b, w, cons(b, w)) {
+      refl
+    }
+  }
+  have hirr : w2_len_at(w, cons(b, w)) = w2_len_at(w, w) := by {
+    apply w2_len_at_irrelevance(w, cons(b, w), w) {
+      exact w2_tail_norm_le(b, w)
+    } {
+      refl
+    }
+  }
+  rw hc
+  rw hirr
+  refl
+}
+
+theorem w2_cons_norm_indep (a : Two) (b : Two) (t : W2) : |cons(a, t)| = |cons(b, t)| [muIPV] := by {
+  simp
+  rw two_norm_eq_two(a)
+  rw two_norm_eq_two(b)
+  refl
+}
+
+theorem n1_sub_succ5_mono (b : N1) (a : N1) : a <= b -> succ(succ(succ(succ(succ(a))))) <= succ(succ(succ(succ(succ(b))))) [muIPV] := by {
+  intro h;
+  apply n1_sub_succ_mono(succ(succ(succ(succ(b)))), succ(succ(succ(succ(a))))) {
+    apply n1_sub_succ_mono(succ(succ(succ(b))), succ(succ(succ(a)))) {
+      apply n1_sub_succ_mono(succ(succ(b)), succ(succ(a))) {
+        apply n1_sub_succ_mono(succ(b), succ(a)) {
+          apply n1_sub_succ_mono(b, a) {
+            exact h
+          }
+        }
+      }
+    }
+  }
+}
+
+theorem w2_append_step_norm_le (b : Two) (t : W2) (v : W2) (r : W2) : |r| <= |t| + |v| -> succ(succ(succ(|b| + |r|))) <= succ(succ(succ((|b| + |t|) + |v|))) [muIPV] := by {
+  intro h;
+  rw add_assoc(|b|, |t|, |v|)
+  apply n1_sub_succ_mono(succ(succ(|b| + (|t| + |v|))), succ(succ(|b| + |r|))) {
+    apply n1_sub_succ_mono(succ(|b| + (|t| + |v|)), succ(|b| + |r|)) {
+      apply n1_sub_succ_mono(|b| + (|t| + |v|), |b| + |r|) {
+        apply add_le_mono_l(|b|, |r|, |t| + |v|) {
+          exact h
+        }
+      }
+    }
+  }
+}
+
+theorem w2_append_at_nil (v : W2) (b : W2) : w2_append_at(nil[Two], v, b) = v [muIPV] := by {
+  unfold_iter {
+    simp
+    trans_sub |b| + |v| {
+      exact le_add_l(|b|, |v|)
+    } {
+      exact n1_le_succ(|b| + |v|)
+    }
+  }
+  simp_eq
+}
+
+theorem w2_append_at_norm_le (u : W2) (v : W2) (b : W2) : |u| <= |b| -> |w2_append_at(u, v, b)| <= |u| + |v| [muIPV] := by {
+  list_ind u {
+    nil =>
+      intro hb;
+      rw w2_append_at_nil(v, b)
+      exact le_add_l(|nil[Two]|, |v|)
+  | cons h t ih =>
+      intro hb;
+      have htb : |t| <= |b| := by {
+        trans_sub |cons(h, t)| {
+          exact w2_tail_norm_le(h, t)
+        } {
+          exact hb
+        }
+      }
+      have iht : |w2_append_at(t, v, b)| <= |t| + |v| := by {
+        apply ih {
+          exact htb
+        }
+      }
+      have hbff : |cons(ff, t)| <= |b| := by {
+        rw w2_cons_norm_indep(ff, h, t)
+        exact hb
+      }
+      have hbtt : |cons(tt, t)| <= |b| := by {
+        rw w2_cons_norm_indep(tt, h, t)
+        exact hb
+      }
+      have hcons : w2_append_at(cons(h, t), v, b) = cons(h, w2_append_at(t, v, b)) := by {
+        cases_sum h {
+          inl uh =>
+            rw ax_d1_one(uh)
+            unfold_iter {
+              trans_sub |(cons(ff, t), v)| {
+                trans_sub |cons(ff, t)| + |v| {
+                  simp
+                  apply n1_sub_succ5_mono(|t| + |v|, |w2_append_at(t, v, b)|) {
+                    exact iht
+                  }
+                } {
+                  simp
+                  exact n1_le_succ(succ(succ(succ(succ(succ(|t| + |v|))))))
+                }
+              } {
+                have hs1 : |(cons(ff, t), v)| = succ(|cons(ff, t)| + |v|) := by { simp_eq }
+                have hs2 : |(b, v)| = succ(|b| + |v|) := by { simp_eq }
+                rw hs1
+                rw hs2
+                apply n1_sub_succ_mono(|b| + |v|, |cons(ff, t)| + |v|) {
+                  apply add_le_mono(|cons(ff, t)|, |b|, |v|, |v|) {
+                    exact hbff
+                  } {
+                    refl
+                  }
+                }
+              }
+            }
+            simp_eq
+        | inr uh =>
+            rw ax_d1_one(uh)
+            unfold_iter {
+              trans_sub |(cons(tt, t), v)| {
+                trans_sub |cons(tt, t)| + |v| {
+                  simp
+                  apply n1_sub_succ5_mono(|t| + |v|, |w2_append_at(t, v, b)|) {
+                    exact iht
+                  }
+                } {
+                  simp
+                  exact n1_le_succ(succ(succ(succ(succ(succ(|t| + |v|))))))
+                }
+              } {
+                have hs1 : |(cons(tt, t), v)| = succ(|cons(tt, t)| + |v|) := by { simp_eq }
+                have hs2 : |(b, v)| = succ(|b| + |v|) := by { simp_eq }
+                rw hs1
+                rw hs2
+                apply n1_sub_succ_mono(|b| + |v|, |cons(tt, t)| + |v|) {
+                  apply add_le_mono(|cons(tt, t)|, |b|, |v|, |v|) {
+                    exact hbtt
+                  } {
+                    refl
+                  }
+                }
+              }
+            }
+            simp_eq
+        }
+      }
+      rw hcons
+      simp
+      apply w2_append_step_norm_le(h, t, v, w2_append_at(t, v, b)) {
+        exact iht
+      }
+  }
+}
+
+theorem w2_append_at_cons (h : Two) (t : W2) (v : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_append_at(cons(h, t), v, b) = cons(h, w2_append_at(t, v, b)) [muIPV] := by {
+  intro hb;
+  have htb : |t| <= |b| := by {
+    trans_sub |cons(h, t)| {
+      exact w2_tail_norm_le(h, t)
+    } {
+      exact hb
+    }
+  }
+  have iht : |w2_append_at(t, v, b)| <= |t| + |v| := by {
+    apply w2_append_at_norm_le(t, v, b) {
+      exact htb
+    }
+  }
+  have hbff : |cons(ff, t)| <= |b| := by {
+    rw w2_cons_norm_indep(ff, h, t)
+    exact hb
+  }
+  have hbtt : |cons(tt, t)| <= |b| := by {
+    rw w2_cons_norm_indep(tt, h, t)
+    exact hb
+  }
+  cases_sum h {
+    inl uh =>
+      rw ax_d1_one(uh)
+      unfold_iter {
+        trans_sub |(cons(ff, t), v)| {
+          trans_sub |cons(ff, t)| + |v| {
+            simp
+            apply n1_sub_succ5_mono(|t| + |v|, |w2_append_at(t, v, b)|) {
+              exact iht
+            }
+          } {
+            simp
+            exact n1_le_succ(succ(succ(succ(succ(succ(|t| + |v|))))))
+          }
+        } {
+          have hs1 : |(cons(ff, t), v)| = succ(|cons(ff, t)| + |v|) := by { simp_eq }
+          have hs2 : |(b, v)| = succ(|b| + |v|) := by { simp_eq }
+          rw hs1
+          rw hs2
+          apply n1_sub_succ_mono(|b| + |v|, |cons(ff, t)| + |v|) {
+            apply add_le_mono(|cons(ff, t)|, |b|, |v|, |v|) {
+              exact hbff
+            } {
+              refl
+            }
+          }
+        }
+      }
+      simp_eq
+  | inr uh =>
+      rw ax_d1_one(uh)
+      unfold_iter {
+        trans_sub |(cons(tt, t), v)| {
+          trans_sub |cons(tt, t)| + |v| {
+            simp
+            apply n1_sub_succ5_mono(|t| + |v|, |w2_append_at(t, v, b)|) {
+              exact iht
+            }
+          } {
+            simp
+            exact n1_le_succ(succ(succ(succ(succ(succ(|t| + |v|))))))
+          }
+        } {
+          have hs1 : |(cons(tt, t), v)| = succ(|cons(tt, t)| + |v|) := by { simp_eq }
+          have hs2 : |(b, v)| = succ(|b| + |v|) := by { simp_eq }
+          rw hs1
+          rw hs2
+          apply n1_sub_succ_mono(|b| + |v|, |cons(tt, t)| + |v|) {
+            apply add_le_mono(|cons(tt, t)|, |b|, |v|, |v|) {
+              exact hbtt
+            } {
+              refl
+            }
+          }
+        }
+      }
+      simp_eq
+  }
+}
+
+theorem w2_append_at_irrelevance (u : W2) (v : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| <= |b2| -> w2_append_at(u, v, b1) = w2_append_at(u, v, b2) [muIPV] := by {
+  list_ind u {
+    nil =>
+      intro h1;
+      intro h2;
+      rw w2_append_at_nil(v, b1)
+      rw w2_append_at_nil(v, b2)
+      refl
+  | cons h t ih =>
+      intro h1;
+      intro h2;
+      have hc1 : w2_append_at(cons(h, t), v, b1) = cons(h, w2_append_at(t, v, b1)) := by {
+        apply w2_append_at_cons(h, t, v, b1) {
+          exact h1
+        }
+      }
+      have hc2 : w2_append_at(cons(h, t), v, b2) = cons(h, w2_append_at(t, v, b2)) := by {
+        apply w2_append_at_cons(h, t, v, b2) {
+          exact h2
+        }
+      }
+      rw hc1
+      rw hc2
+      have ht1 : |t| <= |b1| := by {
+        trans_sub |cons(h, t)| {
+          exact w2_tail_norm_le(h, t)
+        } {
+          exact h1
+        }
+      }
+      have ht2 : |t| <= |b2| := by {
+        trans_sub |cons(h, t)| {
+          exact w2_tail_norm_le(h, t)
+        } {
+          exact h2
+        }
+      }
+      have hit : w2_append_at(t, v, b1) = w2_append_at(t, v, b2) := by {
+        apply ih {
+          exact ht1
+        } {
+          exact ht2
+        }
+      }
+      rw hit
+      refl
+  }
+}
+
+theorem w2_append_norm_le (u : W2) (v : W2) : |w2_append(u, v)| <= |u| + |v| [muIPV] := by {
+  apply w2_append_at_norm_le(u, v, u) {
+    refl
+  }
+}
+
+theorem w2_append_nil_l (v : W2) : w2_append(nil[Two], v) = v [muIPV] := by {
+  exact w2_append_at_nil(v, nil[Two])
+}
+
+theorem w2_append_cons_l (b : Two) (u : W2) (v : W2) : w2_append(cons(b, u), v) = cons(b, w2_append(u, v)) [muIPV] := by {
+  have hc : w2_append_at(cons(b, u), v, cons(b, u)) = cons(b, w2_append_at(u, v, cons(b, u))) := by {
+    apply w2_append_at_cons(b, u, v, cons(b, u)) {
+      refl
+    }
+  }
+  have hirr : w2_append_at(u, v, cons(b, u)) = w2_append_at(u, v, u) := by {
+    apply w2_append_at_irrelevance(u, v, cons(b, u), u) {
+      exact w2_tail_norm_le(b, u)
+    } {
+      refl
+    }
+  }
+  rw hc
+  rw hirr
+  refl
+}
+
+theorem w2_append_nil_r (u : W2) : w2_append(u, nil[Two]) = u [muIPV] := by {
+  list_ind u {
+    nil => exact w2_append_nil_l(nil[Two])
+  | cons h t ih =>
+      rw w2_append_cons_l(h, t, nil[Two])
+      rw ih
+      refl
+  }
+}
+
+theorem w2_append_assoc (u : W2) (v : W2) (w : W2) : w2_append(w2_append(u, v), w) = w2_append(u, w2_append(v, w)) [muIPV] := by {
+  list_ind u {
+    nil =>
+      rw w2_append_nil_l(v)
+      rw w2_append_nil_l(w2_append(v, w))
+      refl
+  | cons h t ih =>
+      rw w2_append_cons_l(h, t, v)
+      rw w2_append_cons_l(h, w2_append(t, v), w)
+      rw w2_append_cons_l(h, t, w2_append(v, w))
+      rw ih
+      refl
+  }
+}
+
+theorem w2_len_append (u : W2) (v : W2) : w2_len(w2_append(u, v)) = w2_len(u) + w2_len(v) [muIPV] := by {
+  list_ind u {
+    nil =>
+      rw w2_append_nil_l(v)
+      rw w2_len_nil
+      simp_eq
+  | cons h t ih =>
+      rw w2_append_cons_l(h, t, v)
+      rw w2_len_cons(h, w2_append(t, v))
+      rw w2_len_cons(h, t)
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem w2_flip_involutive (w : W2) : w2_flip(w2_flip(w)) = w [muIPV] := by {
+  list_ind w {
+    nil => simp_eq
+  | cons h t ih =>
+      simp
+      rw bnot_involutive(h)
+      rw ih
+      refl
+  }
+}
