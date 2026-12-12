@@ -1,5 +1,5 @@
 //! Layer 4: Compositional `\neg\neg`-translation, Gödel Dialectica / realizability,
-//! KPT student-teacher unfolding, and Rust / Python / IR code generation.
+//! KPT student-teacher unfolding, and Rust / Python / OCaml / Lisp / Haskell / IR code generation.
 
 pub mod codegen;
 pub mod dialectica;
@@ -10,7 +10,10 @@ use crate::kernel::footprint::IndTier;
 use crate::kernel::formulas::{is_delta0, KFm};
 use crate::kernel::proof::CheckedThm;
 
-pub use codegen::{emit_target, ExtractedArtifact, TargetLang};
+pub use codegen::{
+    emit_haskell, emit_ir, emit_lisp, emit_ocaml, emit_python, emit_rust, emit_target,
+    ExtractedArtifact, TargetLang,
+};
 pub use dialectica::{
     dialectica_types, eval_kpt_tree, extract_kpt_protocol, extract_pi2_witness, kpt_max_rounds,
     KptExtractionResult, KptTree, Pi2ExtractionResult,

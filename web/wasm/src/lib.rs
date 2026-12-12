@@ -554,8 +554,11 @@ fn dispatch(req_str: &str) -> String {
                 .map(str::to_string);
             let target = match req.get("target").and_then(|v| v.as_str()).unwrap_or("ir") {
                 "ir" => TargetLang::Ir,
-                "rust" => TargetLang::Rust,
-                "python" | "python3" => TargetLang::Python,
+                "rust" | "rs" => TargetLang::Rust,
+                "python" | "python3" | "py" => TargetLang::Python,
+                "ocaml" | "ml" => TargetLang::OCaml,
+                "lisp" | "common-lisp" | "cl" => TargetLang::Lisp,
+                "haskell" | "hs" => TargetLang::Haskell,
                 other => return err_json(&format!("unknown extraction target `{}`", other)),
             };
             let mode = match req.get("mode").and_then(|v| v.as_str()).unwrap_or("auto") {

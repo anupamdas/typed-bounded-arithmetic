@@ -32,7 +32,7 @@ Trust-minimized proof checker, standard-model evaluator, Cobham polynomial compl
   - `hterm.rs`: Higher-order polynomial-time functional IR (`HTy`, `HTm`, `HVal`), capture-avoiding $\alpha$-equivalence (`htm_alpha_eq`), commutative-conversion & dead-counterexample IR optimizer (`simplify_htm`), and `Arc`-env interpreter (`eval_htm`).
   - `neg_trans.rs`: Compositional Gödel–Gentzen `\neg\neg`-translation from `CheckedThm` to `Lem`-free `CProof` (`translate_module_for_extraction`, `translate_single_thm`) with standalone `CProof` self-checker (`check_cproof_entry`).
   - `dialectica.rs`: Gödel Dialectica / bounded DP witness extraction (`extract_pi2_witness`, with `Unit`-witness short-circuit after `check_cproof_entry`) for $\Pi_2$ goals (`muIPV`, `muPV`, `muIS^1_2`, `muS^1_2`) and constant-round KPT Student–Teacher tree unfolding (`extract_kpt_protocol`) for `exists y, forall z, M` (`muIPV`, `muPV`).
-  - `codegen.rs`: Self-contained emitters targeting higher-order IR, Rust (`--edition 2021 -D warnings`), and Python 3 (`emit_target`), wired via `extract_module_code` (`mod.rs`).
+  - `codegen.rs`: Self-contained emitters targeting higher-order IR, OCaml (`ocamlc`, `Stdlib`-only), Common Lisp (`sbcl --script`), Haskell (`ghc -Werror`, `Prelude`-only), Rust (`--edition 2021 -D warnings`), and Python 3 (`emit_target`), wired via `extract_module_code` / `extract_program_code` (`mod.rs`).
 - `src/semantics/`:
   - `eval.rs`: Standard-model `Val` evaluator with Cobham iteration cutoff (`default_val`), step cost (`eval_cost`), and bounded $\Delta^{\sqsubset}_0$ truth checker (`eval_delta0_fm`).
   - `bounds.rs`: Theorem 2.11 multivariate bounding polynomials (`size_poly`, `cost_poly`), overflow-safe monomial expansion, and parameter-named formatter (`format_mpoly_named`).
@@ -50,7 +50,7 @@ Zero external Rust crate dependencies (`std` only). From the repository root:
 ```bash
 make rocq-kernel     # Build KernelChecker.vo (0 warnings, axiom-free)
 make prover          # Build mupv CLI binary
-make test-prover     # Build KernelChecker.vo + run all Rust integration tests
+make test-prover     # Build KernelChecker.vo + run all Rust/live-compiler tests (coqc/rustc/python3/ocamlc/sbcl/ghc)
 make web             # Build zero-dependency wasm32-unknown-unknown Browser Studio in web/dist/
 node web/test_wasm.mjs # End-to-end WebAssembly verification across all 16 corpus modules
 ```
@@ -79,8 +79,11 @@ See [`../web/`](../web/) and the [live GitHub Pages studio](https://anupamdas.gi
 ./prover/target/debug/mupv export-rocq prover/examples/local_max_cut.mupv --theorem local_max_cut_climb --verify
 ./prover/target/debug/mupv export-rocq prover/examples/dyadic_local_search.mupv --theorem dyadic_local_opt_or_dominating_cut_s22 --verify
 
-# Extract Pi_2 witnesses and KPT Student-Teacher protocols to IR, Rust, or Python 3
+# Extract Pi_2 witnesses and KPT Student-Teacher protocols to IR, OCaml, Lisp, Haskell, Rust, or Python 3
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target ir
+./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target ocaml -o /tmp/showcase.ml
+./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target lisp -o /tmp/showcase.lisp
+./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target haskell -o /tmp/MupvExtract.hs
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target rust -o /tmp/showcase.rs
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --target python -o /tmp/showcase.py
 ./prover/target/debug/mupv extract prover/examples/extraction_showcase.mupv --theorem kpt_drinker_w2 --mode kpt --target ir

@@ -93,7 +93,7 @@ function main() {
   ];
 
   for (const tc of extractionCases) {
-    for (const target of ["ir", "rust", "python"]) {
+    for (const target of ["ir", "rust", "python", "ocaml", "lisp", "haskell"]) {
       const res = call({
         op: "extract",
         source: byId[tc.id].source,
@@ -105,7 +105,7 @@ function main() {
       assert.equal(res.ok, true, `extract failed (${tc.id}.${tc.theorem} -> ${target}): ${res.error}`);
       assert.ok(res.code.includes(tc.theorem) || res.code.length > 40, "empty extracted code");
     }
-    console.log(`EXTRACT OK: ${tc.id}.${tc.theorem} -> IR / Rust / Python`);
+    console.log(`EXTRACT OK: ${tc.id}.${tc.theorem} -> IR / Rust / Python / OCaml / Lisp / Haskell`);
   }
 
   // Test Rocq and S-expr certificate slicing on Tier-2 theorem
