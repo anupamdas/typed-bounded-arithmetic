@@ -1,16 +1,51 @@
 # Typed Bounded Arithmetic
 
-A development and **100% axiom-free Rocq mechanisation** of Cook's $\mathsf{PV}$ (and logical extensions) in multi-sorted first-order logic over algebraic and positive inductive datatypes.
+A research monograph, **100% axiom-free Rocq mechanisation**, **standalone zero-dependency Rust proof assistant & program extractor (`mupv`)**, and **client-side WebAssembly browser workbench** for Cook's $\mathsf{PV}$ and its bounded-arithmetic hierarchy in multi-sorted first-order logic over positive inductive datatypes ($\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, $\mu\mathsf{S}^i_2$, $\mu\mathsf{IT}^i_2$, $\mu\mathsf{T}^i_2$).
+
+## Live Browser Workbench & Case Studies Studio
+
+Try the proof assistant directly in your browser—no installation required:
+
+> **[Launch the μPV Browser Proof Assistant & Case Studies Studio →](https://anupamdas.github.io/typed-bounded-arithmetic/)**
+
+Powered by a standalone `wasm32-unknown-unknown` build of the zero-dependency Rust kernel running inside a client-side Web Worker, the workbench lets you:
+
+- **Write & Kernel-Verify `.mupv` Proofs Live:** Full Layer 2 syntax highlighting, jump-to-line diagnostics, cursor **LSP hover tooltips**, and interactive `?` / `?label` goal-hole sequents ($\Gamma; \Delta \vdash \varphi$).
+- **Evaluate Terms & Complexity Bounds:** Execute closed multi-sorted terms in the standard initial-algebra model $\mathfrak{M}$ with exact step counts and saturating **Theorem 2.11** multivariate output-size and evaluation-cost bounding polynomials.
+- **Extract Certified Polynomial-Time Programs (Layer 4):** Run compositional Gödel–Gentzen $\neg\neg$-translation (post-checked via `check_cproof_entry`), Gödel Dialectica $\Pi_2$ witnessing, and constant-round **KPT Student–Teacher** protocol extraction (with commutative-conversion IR optimization `simplify_htm`) targeting **Higher-Order IR**, **Rust**, and **Python 3**.
+- **Export Sliced Rocq Certificates (Layer 1):** Slice any individual theorem's transitive `KProof::Lemma` closure (`slice_module_by_names`) to a standalone `.v` certificate verified against axiom-free [`rocq/theories/KernelChecker.v`](rocq/theories/KernelChecker.v) (`Closed under the global context`) or export Layer 1 S-expressions (`.sexpr`).
+
+Quick-launch presets directly in the hosted workbench:
+- [Interactive Goal-Hole Tutorial](https://anupamdas.github.io/typed-bounded-arithmetic/?example=tutorial_holes) (`?base` / `?step` holes $\to$ verified $\Pi_2$ extraction)
+- [§8.1 Cook–Levin & Tseitin Compilation](https://anupamdas.github.io/typed-bounded-arithmetic/?example=cook_levin_tseitin) (`[muIPV]`)
+- [§8.2 Karp–Lipton & KPT SAT Self-Reducibility](https://anupamdas.github.io/typed-bounded-arithmetic/?example=karp_lipton_kpt) (`[muIPV]`, `[muPV]` 2-round KPT)
+- [§8.3 Propositional PK-to-Frege p-Simulation](https://anupamdas.github.io/typed-bounded-arithmetic/?example=p_simulation_pk_frege) (`[muIPV]`)
+- [§8.4 Weighted Graph Local Max-Cut](https://anupamdas.github.io/typed-bounded-arithmetic/?example=local_max_cut) (`[muIPV]`, `[muIS2(1)]` PLS search)
+- [§8.5 Dyadic Binary-Weighted Local Search](https://anupamdas.github.io/typed-bounded-arithmetic/?example=dyadic_local_search) (`[muIPV]`, `[muIS2(2)]`, `[muS2(2)]`, Theorem 5.2 `delta0_lem`)
+- [Multi-Tier Program Extraction Showcase](https://anupamdas.github.io/typed-bounded-arithmetic/?example=extraction_showcase) (`[muIPV]`, `[muIS2(1)]`, `[muPV]`, `[muS2(1)]`)
+
+## Project Scope & Contributions
+
+1. **Theoretical Development (`paper/main.tex`):**
+   - Multi-sorted bounded arithmetic theories $\mu\mathsf{IPV}$ (intuitionistic) and $\mu\mathsf{PV}$ (classical) over arbitrary closed positive inductive types ($0, 1, +, \times, \mu$) with non-dependent conditional Cobham $\beta$-unfolding and $\Delta^{\sqsubset}_0$ substructure induction.
+   - Multi-sorted Bounded Polynomial Hierarchy classes ($\Sigma^{\prec}_i, \Pi^{\prec}_i$), intuitionistic variants $\mu\mathsf{IS}^i_2, \mu\mathsf{IT}^i_2$, classical $\mu\mathsf{S}^i_2, \mu\mathsf{T}^i_2$, $\mathsf{FP}$/$\mathsf{PH}$ characterizations, and conservativity/interpretability results against single-sorted $\mathsf{PV}, \mathsf{PV}_1, S^i_2(\mathsf{PV}), T^i_2(\mathsf{PV})$.
+   - Equivalent context-indexed Hilbert and Natural Deduction calculi, $\Pi^{\sqsubset}_2$-conservativity & witnessing, coding-free complexity-theoretic case studies (Section 8), and the 4-layer proof-assistant blueprint.
+2. **100% Axiom-Free Rocq Metatheory & Certified Checking Kernel (`rocq/theories/`):**
+   - Complete constructive mechanisation of Sections 2–7 and Appendix A (`Print Assumptions` confirmed `Closed under the global context` across all theorems in [`rocq/theories/Summary.v`](rocq/theories/Summary.v)).
+   - Verified executable Natural Deduction proof-certificate checker [`rocq/theories/KernelChecker.v`](rocq/theories/KernelChecker.v) (`check_module`, `check_module_sound`) across $\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, and $\mu\mathsf{S}^i_2$.
+3. **Zero-Dependency 4-Layer Rust Proof Assistant (`prover/`):**
+   - **Layer 1 — Trusted Kernel, Semantics & Rocq Bridge:** Standalone zero-crate TCB (`prover/Cargo.toml` keeps `[dependencies]` empty) matching `KernelChecker.v`, paired with standard-model `Val` evaluation, saturating Theorem 2.11 complexity bounds, `.sexpr` interchange, transitive-closure slicing, and live `coqc` verification.
+   - **Layer 2 — `.mupv` Surface Language, Elaborator & Interactive IDE Support:** Span-tracked lexer/parser, DAG multi-file `import` linker (`std.*`, `-I`, `as`), `rec def` structural recursion (Remark 4.6 finite-sort auto-bounds & `bounded_by` equation compiler), `cases` destructuring, interactive `?`/`?label` goal-hole diagnostics, bidirectional de Bruijn elaborator, CLI (`mupv check`, `inspect`, `elaborate`, `export-rocq --theorem`, `eval`, `bounds`, `extract`), zero-dependency LSP 3.17 stdio server (`mupv lsp`), and VS Code extension ([`prover/editors/vscode/`](prover/editors/vscode/)).
+   - **Layer 3 — Proof-Producing Tactics, Standard Library & Case Studies:** Constructive substructure reflexivity & `sub_auto`, `contradiction`/`discriminate`, ground `decide`, Theorem 5.2 open $\Delta^{\sqsubset}_0$ Excluded Middle (`delta0_lem`/`by_cases` without `KProof::Lem`), `simp`/`simp_eq`, `rw`, `cong`, `unfold_iter`, `n1_ring`, `n1_linarith`, derived structural induction (`n1_ind`, `list_ind`, `tree_ind`, `sub_ind`), a 7-module pure `[muIPV]` standard library ([`prover/stdlib/`](prover/stdlib/)), and concrete formalizations of all five Section 8 / 8.5 complexity case studies ([`prover/examples/`](prover/examples/)).
+   - **Layer 4 — Certified Program Extraction (`mupv extract`):** Self-checked Gödel–Gentzen $\neg\neg$-translation to `Lem`-free `CProof`, Gödel Dialectica / bounded DP $\Pi_2$ polynomial-time witness extraction (`tier <= 1`), constant-round KPT Student–Teacher unfolding (`Delta0` tier), commutative-conversion & dead-counterexample IR optimizer (`simplify_htm`), and standalone emitters for Higher-Order IR, Rust (`rustc --edition 2021 -D warnings`), and Python 3.
+4. **Client-Side WebAssembly Browser Studio (`web/`):**
+   - Zero-import `wasm32-unknown-unknown` C-ABI JSON bridge ([`web/wasm/`](web/wasm/)) with embedded `std.*` fallback (`embedded_stdlib_source`) and Vanilla ES-module Web Worker studio ([`web/static/`](web/static/)) bundling all 16 verified modules, verified automatically via Node 22 ([`web/test_wasm.mjs`](web/test_wasm.mjs)) and hosted live on GitHub Pages.
 
 ## Repository Layout
 
-- `paper/main.tex` — Standalone LaTeX manuscript (*Polynomially Bounded Arithmetic over Positive Inductive Types: Substructure Induction, Conservativity, and Feasible Constructivity*) developing:
-  - Multi-sorted theories $\mu\mathsf{PV}$ and intuitionistic $\mu\mathsf{IPV}$ over closed positive inductive sorts ($0, 1, +, \times, \mu$) with non-dependent conditional Cobham $\beta$-unfolding and $\Delta^{\sqsubset}_0$ substructure induction;
-  - The multi-sorted Polynomial Hierarchy ($\Sigma^{\prec}_i, \Pi^{\prec}_i$) and counterparts $\mu\mathsf{S}^i_2$ and $\mu\mathsf{T}^i_2$ of Buss's bounded arithmetic theories $\mathsf{S}^i_2$ and $\mathsf{T}^i_2$;
-  - Coding-free metamathematical case studies and an architectural blueprint for a proof assistant;
-  - Equivalent context-indexed multi-sorted Hilbert and Natural Deduction calculi.
-- `paper/references.bib` — Companion BibTeX database of cited references (`paper/main.tex` also includes a self-contained `thebibliography` block so it compiles directly with `pdflatex`).
-- `rocq/` — Constructive, axiom-free Rocq/Coq deep embedding and metatheory of $\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{S}^i_2$, $\mu\mathsf{T}^i_2$ and their single-sorted counterparts $\mathsf{PV}$, $\mathsf{PV}_1$, $S^i_2(\mathsf{PV})$, $T^i_2(\mathsf{PV})$, covering Sections 2–7 and Appendix A of the manuscript (`-Q theories MuPV`):
+- `paper/main.tex` — Standalone LaTeX manuscript (*Polynomially Bounded Arithmetic over Positive Inductive Types: Substructure Induction, Conservativity, and Feasible Constructivity*).
+- `paper/references.bib` — Companion BibTeX database (`paper/main.tex` also embeds a self-contained `thebibliography` block for direct `pdflatex` compilation).
+- `rocq/` — Constructive, axiom-free Rocq/Coq deep embedding and metatheory of Sections 2–7, Appendix A, and the executable certificate checker (`-Q theories MuPV`):
   - `rocq/theories/Types.v` — Positive inductive type syntax (`ty`), parallel renaming/substitution (`ty_ren`, `ty_subst`, `unfold_mu`, `ty_inst`), canonical sorts (Example 2.3), and polynomial-time sort inhabitation decision procedure (`inhab_ty`, `is_inhabited`, Lemma 2.4(a)).
   - `rocq/theories/Terms.v` — First-order Cobham-bounded term syntax (`tm`), mutual typing (`has_type`, `has_type_branches`, Definition 2.6), renaming/substitution typing preservation, constructive default witnesses and emptiness destructors (`def_tm_typed`, `emp_tm_typed`, Lemma 2.4(b)–(c)), and unrestricted-`iter` exponential/tetration/tree blowup (Proposition 2.7(a)–(b)).
   - `rocq/theories/Semantics.v` — Standard initial-algebra model $\mathfrak{M}$ (`val`, `val_size`, `wf_val`, tally isomorphism, semantic inhabitation Lemma 2.4(d)), semantic substructure relation (`sem_sub`) with polynomial substructure enumeration (`enum_subs_length_le_size`), Cobham-cutoff evaluation (`eval_tm`, `eval_tm_wf`), and explicit multivariate polynomial output-size and evaluation-cost bounds (`poly_size_soundness`, `poly_time_soundness`, Theorem 2.11(a)–(b)).
@@ -26,38 +61,34 @@ A development and **100% axiom-free Rocq mechanisation** of Cook's $\mathsf{PV}$
   - `rocq/theories/BH*.v`, `rocq/theories/BoundedHierarchy.v` — Section 7 (see the module index in `BoundedHierarchy.v`): Example 7.2, Theorem 7.3, Proposition 7.5, Theorem 7.6, Definition 7.7, Theorem 7.8, Theorem 7.10, Corollary 7.11 (transfer form), Remark 7.12 (partial).
   - `rocq/theories/Summary.v` — Manuscript-numbered theorem index and `Print Assumptions` audit confirming `Closed under the global context` across all results.
   - `rocq/theories/KernelChecker.v` — Executable, 100% axiom-free Natural Deduction proof-certificate checker (`check_module`, `check_module_sound`) across $\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, and $\mu\mathsf{S}^i_2$, backing the standalone Rust prover's Rocq verification bridge.
-- `prover/` — Standalone zero-dependency Rust proof assistant (`mupv-prover` / `mupv` CLI) comprising Layer 1 (trusted kernel checker, standard-model evaluator, saturating Cobham polynomial complexity analyzer, S-expression interchange, and transitive closure slicing / live `coqc` certificate bridge), Layer 2 (`.mupv` human-readable surface language with multi-file `import`s/`-I`/aliases, `rec def` structural recursion/equation compilation, `cases` destructuring, interactive `?`/`?label` goal-hole diagnostics, AST inspection, and bidirectional de Bruijn elaborator exposed via `mupv inspect`, `elaborate`, `check`, `export-rocq --theorem`, `eval`, `bounds`, and zero-dependency stdio `lsp` paired with `prover/editors/vscode/`), Layer 3 (proof-producing tactics `n1_ind`, `list_ind`, `tree_ind`, `sub_ind`, `cases`, `n1_ring`, `n1_linarith`, `simp`/`simp_eq`, `unfold_iter`, `rw`, `cong`, `sub_refl`, `sub_auto`, `contradiction`/`discriminate`, `decide`, `delta0_lem`/`by_cases`, and module-level arithmetic bootstrap deduplication with `[muIPV]` bundled standard library `prover/stdlib/` including `prop.mupv` and `dyadic.mupv`, plus Section 8 complexity case studies `prover/examples/{cook_levin_tseitin,karp_lipton_kpt,p_simulation_pk_frege,local_max_cut,dyadic_local_search}.mupv`), and Layer 4 (compositional $\neg\neg$-translation + Gödel Dialectica / KPT Student–Teacher extraction with commutative-conversion IR optimization `simplify_htm` exposed via `mupv extract` targeting Rust, Python 3, and higher-order IR, demonstrated in `prover/examples/extraction_showcase.mupv`, `prover/stdlib/delta0.mupv`, `prover/stdlib/prop.mupv`, and the Section 8 examples; see `prover/README.md` and `AGENTS.md`).
-- `prover/` — Standalone zero-dependency Rust proof assistant (`mupv-prover` / `mupv` CLI) comprising Layer 1 (trusted kernel checker, standard-model evaluator, saturating Cobham polynomial complexity analyzer, S-expression interchange, and transitive closure slicing / live `coqc` certificate bridge), Layer 2 (`.mupv` human-readable surface language with multi-file `import`s/`-I`/aliases, `rec def` structural recursion/equation compilation, `cases` destructuring, interactive `?`/`?label` goal-hole diagnostics, AST inspection, and bidirectional de Bruijn elaborator exposed via `mupv inspect`, `elaborate`, `check`, `export-rocq --theorem`, `eval`, `bounds`, and zero-dependency stdio `lsp` paired with `prover/editors/vscode/`), Layer 3 (proof-producing tactics `n1_ind`, `list_ind`, `tree_ind`, `sub_ind`, `cases`, `n1_ring`, `n1_linarith`, `simp`/`simp_eq`, `unfold_iter`, `rw`, `cong`, `sub_refl`, `sub_auto`, `contradiction`/`discriminate`, `decide`, `delta0_lem`/`by_cases`, and module-level arithmetic bootstrap deduplication with `[muIPV]` bundled standard library `prover/stdlib/` including `prop.mupv` and `dyadic.mupv`, plus Section 8 complexity case studies `prover/examples/{cook_levin_tseitin,karp_lipton_kpt,p_simulation_pk_frege,local_max_cut,dyadic_local_search}.mupv`), and Layer 4 (compositional $\neg\neg$-translation + Gödel Dialectica / KPT Student–Teacher extraction with commutative-conversion IR optimization `simplify_htm` exposed via `mupv extract` targeting Rust, Python 3, and higher-order IR, demonstrated in `prover/examples/extraction_showcase.mupv`, `prover/stdlib/delta0.mupv`, `prover/stdlib/prop.mupv`, and the Section 8 examples; see `prover/README.md` and `AGENTS.md`).
-- `web/` — Zero-dependency WebAssembly Browser Proof Assistant & Case Studies Studio (`make web`, compiled cleanly from `prover/` via `wasm32-unknown-unknown`), hosted live at [https://anupamdas.github.io/typed-bounded-arithmetic/](https://anupamdas.github.io/typed-bounded-arithmetic/) with interactive `?hole` tutorial, all five Section 8 complexity case studies, LSP cursor hover, standard-model evaluator & Theorem 2.11 bounds, Rust/Python/IR program extraction, and Rocq `.v` certificate slicing.
-- `Makefile` — Root build targets for compiling and cleaning the manuscript, the Rocq development (`rocq`, `rocq-kernel`), the Rust prover (`prover`, `test-prover`), and the WebAssembly browser studio (`web`).
+- `prover/` — Standalone zero-dependency Rust proof assistant (`mupv-prover` / `mupv` CLI), surface syntax, tactics, standard library, Section 8 case studies, LSP server, VS Code extension, and Layer 4 program extraction (`prover/README.md`, `AGENTS.md`).
+- `web/` — Zero-dependency `wasm32-unknown-unknown` bridge (`web/wasm/`), corpus generator (`web/gen_corpus.py`), Node WASM verification harness (`web/test_wasm.mjs`), and static Browser Proof Assistant & Case Studies Studio (`web/static/`), deployed live at [https://anupamdas.github.io/typed-bounded-arithmetic/](https://anupamdas.github.io/typed-bounded-arithmetic/).
+- `Makefile` — Root build targets for the manuscript (`paper`), Rocq development (`rocq`, `rocq-kernel`), Rust prover (`prover`, `test-prover`), WebAssembly Browser Studio (`web`), and cleanup (`clean`, `distclean`).
 
-## Building
+## Building & Verification
 
-### Building Everything (Manuscript + Rocq)
+Compatible with both **Rocq 9.x** / **Coq $\ge$ 8.18** (`Bool`, `Arith`, `Lia`, `List` only) and standard **Rust (2021 edition)** with zero external crates in `prover/` and `web/wasm/`.
 
 ```bash
+# Build everything (manuscript, Rocq mechanisation, and mupv CLI)
 make
-```
 
-### Building Only the Rocq Mechanisation
-
-Compatible with both **Rocq 9.x** (`rocq makefile`) and **Coq $\ge$ 8.18** (`coq_makefile`), using only portable standard-library modules (`Bool`, `Arith`, `Lia`, `List`):
-
-```bash
+# Build only the 100% axiom-free Rocq mechanisation (or just KernelChecker.vo)
 make rocq
-# or directly:
-make -C rocq
-```
+make rocq-kernel
 
-Every theorem in `rocq/theories/` is 100% constructive and axiom-free (**zero** `Axiom`/`Parameter`, **zero** `Admitted`, **zero** `Abort`), audited via `Print Assumptions` at the end of `rocq/theories/Summary.v`.
+# Build and run the full Rust prover test suite (rebuilds KernelChecker.vo, runs live coqc/rustc/python3 checks)
+make prover
+RUSTFLAGS="-D warnings" make test-prover
 
-### Building Only the Manuscript
+# Build and verify the zero-dependency WebAssembly Browser Studio locally (requires rustup target wasm32-unknown-unknown)
+make web
+node web/test_wasm.mjs
 
-```bash
+# Build only the LaTeX manuscript (paper/main.pdf)
 make paper
 ```
 
-This produces `paper/main.pdf` using `latexmk` (or three passes of `pdflatex`). Use `make clean` to remove LaTeX auxiliary files, or `make distclean` to clean all generated LaTeX and Rocq build artifacts.
 
 ## Manuscript-to-Rocq Correspondence
 
@@ -105,9 +136,28 @@ This produces `paper/main.pdf` using `latexmk` (or three passes of `pdflatex`). 
 | Theorem 7.10(b) | $(-)^\circ$ / $(-)^*$ preserve $\Sigma^b_i, \Pi^b_i$ / $\Sigma^{\prec}_i, \Pi^{\prec}_i$ | `BHHierarchyTranslation.thm_7_10_b_hierarchy_translation` |
 | Corollary 7.11 (transfer form) | Hierarchy chain; transfer of single-sorted conservativity / collapse statements to the multi-sorted theories | `BHCorollaries.cor_7_11_c_hierarchy_chain`, `BHCorollaries.cor_7_11_a_conservativity_transfer`, `BHCorollaries.cor_7_11_b_conservativity_transfer`, `BHCorollaries.cor_7_11_c_collapse_transfer` |
 | Remark 7.12 (partial) | Intuitionistic $\mu\mathsf{IS}^i_2$, $\mu\mathsf{IT}^i_2$ and inclusions | `BHCorollaries.rem_7_12_muISi2_in_muSi2`, `BHCorollaries.rem_7_12_muITi2_in_muTi2`, `BHCorollaries.rem_7_12_muIPV_in_muISi2_muITi2` |
+| Proof Assistant Blueprint (Layer 1) | Executable axiom-free Natural Deduction certificate checker & soundness across $\mu\mathsf{IPV}, \mu\mathsf{PV}, \mu\mathsf{IS}^i_2, \mu\mathsf{S}^i_2$ | `KernelChecker.check_module`, `KernelChecker.check_module_sound` |
 
-## Scope and Unmechanised Parts
+## Proof Assistant Case Studies, Showcases & Standard Library
 
-- **Section 8** (case studies and proof-assistant blueprint) is intentionally not mechanised at the meta-level inside `rocq/theories/`, while concrete object-level instances of the Section 8 case studies and Section 8.5 binary-weighted local search are formalized in `prover/examples/` (`cook_levin_tseitin.mupv`, `karp_lipton_kpt.mupv`, `p_simulation_pk_frege.mupv`, `local_max_cut.mupv`, `dyadic_local_search.mupv`) and verified down to `KernelChecker.v`.
-- **Corollary 7.11** depends on external single-sorted results (Buss's witnessing theorems, the Buss–Krajíček $\mathsf{PLS}$ characterisation, Krajíček–Pudlák–Takeuti). They are not mechanised. What is mechanised is the *transfer* step: each external statement appears as an explicit hypothesis (never an axiom), and the multi-sorted counterpart follows via Theorems 6.1(a) and 7.10(a).
-- **Remark 7.12** is mechanised as the definitions of the positive prenex classes and of $\mu\mathsf{IS}^i_2$, $\mu\mathsf{IT}^i_2$, plus their inclusions into $\mu\mathsf{S}^i_2$, $\mu\mathsf{T}^i_2$ and the inclusion of $\mu\mathsf{IPV}$. The interpretability claims relying on Cook–Urquhart and Harnik are not mechanised.
+Every module below passes full Layer 1 kernel verification inside the standalone `mupv` CLI, live `coqc` against [`rocq/theories/KernelChecker.v`](rocq/theories/KernelChecker.v), and the client-side WebAssembly workbench:
+
+| Category / Section | Module | Theories | Description & Source | Interactive Workbench |
+| :--- | :--- | :--- | :--- | :--- |
+| Tutorial | `tutorial_holes` | `muIPV` | Interactive `?base` and `?step` goal holes for `N1` predecessor decomposition and $\Pi_2$ extraction | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=tutorial_holes) |
+| **§8.1** Case Study I | `cook_levin_tseitin` | `muIPV` | `PureTree` NAND circuits (`rec def`), `tree_ind`, `sub_auto`, `decide`, Tseitin 3-CNF soundness, $\Pi_2$ clause witness ([source](prover/examples/cook_levin_tseitin.mupv)) | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=cook_levin_tseitin) |
+| **§8.2** Case Study II | `karp_lipton_kpt` | `muIPV`, `muPV` | Cook–Krajíček local SAT self-reducibility discrepancy + 2-round KPT Student–Teacher SAT-advice protocol ([source](prover/examples/karp_lipton_kpt.mupv)) | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=karp_lipton_kpt) |
+| **§8.3** Case Study III | `p_simulation_pk_frege` | `muIPV` | Verified tree-like `PK` & DAG `PKDag` $\to$ `FregeDag` compiler (`rec def ... bounded_by`, `list_ind`, $\Pi_2$ witness) ([source](prover/examples/p_simulation_pk_frege.mupv)) | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=p_simulation_pk_frege) |
+| **§8.4** Case Study IV | `local_max_cut` | `muIPV`, `muIS2(1)` | Weighted graph Local Max-Cut hill-climbing via positive $\Sigma^{\prec,+}_1$ induction (`n1_ind`) to a 1-flip optimum ([source](prover/examples/local_max_cut.mupv)) | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=local_max_cut) |
+| **§8.5** Case Study V | `dyadic_local_search` | `muIPV`, `muIS2(2)`, `muS2(2)` | Dyadic binary-weighted graph local search using `std.dyadic`, Theorem 5.2 `delta0_lem`/`by_cases`, and Tier-2 optimality ([source](prover/examples/dyadic_local_search.mupv)) | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=dyadic_local_search) |
+| Extraction Showcase | `extraction_showcase` | `muIPV`, `muIS2(1)`, `muPV`, `muS2(1)` | Multi-tier $\neg\neg$ + Dialectica $\Pi_2$ witnesses (`bnot_inverse`, `pred_decomp`, `double_norm_witness`, `n / 2`) & 2-round Drinker KPT ([source](prover/examples/extraction_showcase.mupv)) | [Open in Workbench →](https://anupamdas.github.io/typed-bounded-arithmetic/?example=extraction_showcase) |
+| Core Sorts & $\mathsf{N}_1$ | `inductive_and_ph`, `tally_arith` | `muIPV`, `muIS2(1)`, `muPV` | Empty inductive sort refutation, functorial `map`, tally semiring laws, and PH induction ([inductive](prover/examples/inductive_and_ph.mupv), [tally](prover/examples/tally_arith.mupv)) | [Inductive](https://anupamdas.github.io/typed-bounded-arithmetic/?example=inductive_and_ph) · [Tally](https://anupamdas.github.io/typed-bounded-arithmetic/?example=tally_arith) |
+| `[muIPV]` Standard Library | `std.{bool,tally,list,tree,delta0,prop,dyadic}` | `muIPV` | Pure intuitionistic libraries for `Two`, `N1` arithmetic/monus, `W2` lists, `PureTree`, $\Delta^{\sqsubset}_0$ witness search, 3-CNF/Tseitin, & dyadic numerals ([stdlib](prover/stdlib/)) | [std.prop](https://anupamdas.github.io/typed-bounded-arithmetic/?example=std_prop) · [std.dyadic](https://anupamdas.github.io/typed-bounded-arithmetic/?example=std_dyadic) · [std.tree](https://anupamdas.github.io/typed-bounded-arithmetic/?example=std_tree) |
+
+## Mechanisation Boundaries and External Hypotheses
+
+- **Meta-theory in `rocq/theories/`:** Sections 2–7, Appendix A, and `KernelChecker.v` are **100% axiom-free** in Rocq (`Closed under the global context` verified by `Print Assumptions` in [`rocq/theories/Summary.v`](rocq/theories/Summary.v) and [`rocq/theories/KernelChecker.v`](rocq/theories/KernelChecker.v)).
+- **Section 8 (Proof-Assistant Architecture & Case Studies):** The 4-layer proof assistant blueprint, executable $\neg\neg$ + Dialectica / KPT extraction pipelines, `[muIPV]` standard library, client-side WebAssembly workbench, and concrete object-level instances of the Section 8.1–8.5 case studies are fully implemented and verified inside `prover/` and `web/` (checked down to `KernelChecker.v`); general prose meta-theorems in Section 8 over arbitrary external circuit/proof families are realized through these object-level case studies rather than meta-theorems inside `rocq/theories/`.
+- **Corollary 7.11:** External single-sorted results (Buss's witnessing theorems, the Buss–Krajíček $\mathsf{PLS}$ characterisation, Krajíček–Pudlák–Takeuti) appear as explicit hypotheses for the mechanised multi-sorted transfer theorems in `rocq/theories/BHCorollaries.v` (never axioms); executable object-level $\Pi_2$ Dialectica and KPT extraction is implemented and oracle-tested in [`prover/src/extract/`](prover/src/extract/mod.rs).
+- **Remark 7.12:** Positive prenex classes, $\mu\mathsf{IS}^i_2$, $\mu\mathsf{IT}^i_2$, and their inclusions are mechanised in `rocq/theories/BHCorollaries.v`; the interpretability claims relying on Cook–Urquhart and Harnik are not mechanised.
+
