@@ -45,6 +45,10 @@
         New Scratch
       </button>
 
+      <button id="btn-reset-layout" class="btn btn-ghost" type="button" title="Restore default pane sizes (sidebar, editor, hover, workbench)">
+        Reset Layout
+      </button>
+
       <a
         id="repo-link"
         class="btn btn-ghost"
@@ -90,6 +94,16 @@
         </div>
       </footer>
     </aside>
+
+    <div
+      id="split-sidebar"
+      class="splitter splitter-v"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar (drag, arrow keys; double-click to reset)"
+      title="Drag to resize sidebar · double-click to reset"
+      tabindex="0"
+    ></div>
 
     <!-- Center Editor Pane -->
     <section class="editor-pane" aria-label="mupv Source Editor">
@@ -149,6 +163,16 @@
         </div>
       </div>
 
+      <div
+        id="split-hover"
+        class="splitter splitter-h"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize LSP hover panel (drag, arrow keys; double-click to reset)"
+        title="Drag to resize hover panel · double-click to reset"
+        tabindex="0"
+      ></div>
+
       <div id="hover-bar" class="hover-bar" aria-live="polite">
         <span class="hover-label">LSP Hover</span>
         <div id="hover-content" class="hover-content">
@@ -156,6 +180,16 @@
         </div>
       </div>
     </section>
+
+    <div
+      id="split-workbench"
+      class="splitter splitter-v"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize Proofs &amp; Goals workbench (drag, arrow keys; double-click to reset)"
+      title="Drag to resize workbench · double-click to reset"
+      tabindex="0"
+    ></div>
 
     <!-- Right Workbench: Proofs, Eval/Bounds, Extraction, Rocq Certificate -->
     <section class="workbench-pane" aria-label="Inspection, Evaluation, Extraction, and Certificates">
@@ -362,6 +396,7 @@
     </section>
   </main>
 
+  <script src="./layout.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

@@ -325,12 +325,89 @@ body {
   display: none;
 }
 
-/* ---- Main 3-Column Workspace ---- */
+/* ---- Main 3-Column Workspace (user-resizable via splitters) ----
+ * Column widths are driven by CSS custom properties written by layout.js:
+ *   --sidebar-w   : left Modules & Case Studies sidebar
+ *   --workbench-w : right Proofs & Goals / Eval / Extraction / Rocq workbench
+ * The editor column always takes the remaining space. When a property is
+ * unset, the original proportional defaults apply. */
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 270px minmax(360px, 1.15fr) minmax(350px, 0.95fr);
+  grid-template-columns:
+    var(--sidebar-w, 270px)
+    var(--splitter-size, 6px)
+    minmax(280px, 1.15fr)
+    var(--splitter-size, 6px)
+    var(--workbench-w, minmax(350px, 0.95fr));
+}
+
+/* ---- Drag Splitters (pane resizing) ---- */
+.splitter {
+  position: relative;
+  background: var(--bg-muted);
+  touch-action: none;
+  user-select: none;
+  z-index: 5;
+  transition: background-color 0.12s ease;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: var(--border);
+  opacity: 0.9;
+}
+.splitter-v {
+  cursor: col-resize;
+  min-height: 0;
+}
+.splitter-v::after {
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 32px;
+  transform: translate(-50%, -50%);
+}
+.splitter-h {
+  cursor: row-resize;
+  height: 6px;
+  flex: 0 0 6px;
+  border-top: 1px solid var(--border);
+}
+.splitter-h::after {
+  top: 50%;
+  left: 50%;
+  width: 32px;
+  height: 2px;
+  transform: translate(-50%, -50%);
+}
+.splitter:hover,
+.splitter:focus-visible,
+.splitter.dragging {
+  background: var(--accent, #4f7cff);
+  outline: none;
+}
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.splitter.dragging::after {
+  background: #fff;
+}
+body.is-resizing {
+  user-select: none;
+}
+body.is-resizing.resizing-col,
+body.is-resizing.resizing-col * {
+  cursor: col-resize !important;
+}
+body.is-resizing.resizing-row,
+body.is-resizing.resizing-row * {
+  cursor: row-resize !important;
+}
+body.is-resizing iframe,
+body.is-resizing textarea {
+  pointer-events: none;
 }
 
 /* ---- Left Sidebar ---- */
@@ -755,12 +832,17 @@ body {
   align-items: flex-start;
   gap: 0.6rem;
   padding: 0.48rem 0.9rem;
-  border-top: 1px solid var(--border);
   background: var(--bg-elevated);
   min-height: 44px;
   max-height: 112px;
   overflow-y: auto;
   flex-shrink: 0;
+}
+/* User-resized LSP hover panel height (set by layout.js). */
+.editor-pane.hover-sized .hover-bar {
+  height: var(--hover-h);
+  min-height: 28px;
+  max-height: none;
 }
 
 .hover-label {
@@ -1240,7 +1322,12 @@ body {
 /* Responsive adjustments */
 @media (max-width: 1180px) {
   .workspace {
-    grid-template-columns: 230px minmax(300px, 1fr) minmax(310px, 0.95fr);
+    grid-template-columns:
+      var(--sidebar-w, 230px)
+      var(--splitter-size, 6px)
+      minmax(260px, 1fr)
+      var(--splitter-size, 6px)
+      var(--workbench-w, minmax(310px, 0.95fr));
   }
 }
 
@@ -1267,5 +1354,9 @@ body {
   }
   .workbench-pane {
     min-height: 420px;
+  }
+  /* Stacked mobile layout: column splitters are not meaningful. */
+  .splitter-v {
+    display: none;
   }
 }
