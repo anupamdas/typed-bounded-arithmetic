@@ -34,7 +34,7 @@ USAGE:
   mupv inspect <file.mupv> [-I <dir>]... [--json]
   mupv elaborate <file.mupv> [-I <dir>]... [-o <out.sexpr>]
   mupv export-rocq <file.(mupv|sexpr)> [-I <dir>]... [--theorem <name>]... [-o <out.v>] [--verify] [--rocq-theories <dir>]
-  mupv extract <file.(mupv|sexpr)> [-I <dir>]... [--theorem <name>] [--mode (auto|witness|kpt)] [--target (rust|python|ir)] [--force-neg-trans] [-o <out_file>]
+  mupv extract <file.(mupv|sexpr)> [-I <dir>]... [--theorem <name>] [--mode (auto|witness|kpt)] [--target (rust|python|ocaml|lisp|haskell|ir)] [--force-neg-trans] [-o <out_file>]
   mupv eval (<file.(mupv|sexpr)> [--expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"]
   mupv bounds (<file.(mupv|sexpr)> [--def <name> | --expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"] [--json]
   mupv lsp [-I <dir>]...
@@ -979,8 +979,14 @@ fn cmd_extract(args: &[String]) {
                 target = match val.as_str() {
                     "rust" | "rs" => TargetLang::Rust,
                     "python" | "py" => TargetLang::Python,
+                    "ocaml" | "ml" => TargetLang::OCaml,
+                    "lisp" | "common-lisp" | "cl" => TargetLang::Lisp,
+                    "haskell" | "hs" => TargetLang::Haskell,
                     "ir" => TargetLang::Ir,
-                    other => die(&format!("unknown `--target {}` (expected rust|python|ir)", other)),
+                    other => die(&format!(
+                        "unknown `--target {}` (expected rust|python|ocaml|lisp|haskell|ir)",
+                        other
+                    )),
                 };
             }
             "--force-neg-trans" => {

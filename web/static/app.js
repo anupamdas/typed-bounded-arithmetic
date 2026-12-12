@@ -812,7 +812,8 @@ async function runExtraction() {
       return;
     }
     STATE.lastExtractCode = result.code;
-    STATE.lastExtractExt = target === "rust" ? "rs" : target === "python" ? "py" : "ir";
+    const extMap = { rust: "rs", python: "py", ocaml: "ml", lisp: "lisp", haskell: "hs", ir: "ir" };
+    STATE.lastExtractExt = extMap[target] || "txt";
     els.extractStatus.className = "status-note";
     els.extractStatus.textContent = `Extracted ${target.toUpperCase()} (${result.code.split("\n").length} lines) in ${elapsedMs}ms — post-checked CProof & simplified via simplify_htm.`;
     els.extractOutput.textContent = result.code;

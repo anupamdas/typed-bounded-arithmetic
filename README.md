@@ -12,7 +12,7 @@ Powered by a standalone `wasm32-unknown-unknown` build of the zero-dependency Ru
 
 - **Write & Kernel-Verify `.mupv` Proofs Live:** Full Layer 2 syntax highlighting, jump-to-line diagnostics, cursor **LSP hover tooltips**, and interactive `?` / `?label` goal-hole sequents ($\Gamma; \Delta \vdash \varphi$).
 - **Evaluate Terms & Complexity Bounds:** Execute closed multi-sorted terms in the standard initial-algebra model $\mathfrak{M}$ with exact step counts and saturating **Theorem 2.11** multivariate output-size and evaluation-cost bounding polynomials.
-- **Extract Certified Polynomial-Time Programs (Layer 4):** Run compositional Gödel–Gentzen $\neg\neg$-translation (post-checked via `check_cproof_entry`), Gödel Dialectica $\Pi_2$ witnessing, and constant-round **KPT Student–Teacher** protocol extraction (with commutative-conversion IR optimization `simplify_htm`) targeting **Higher-Order IR**, **Rust**, and **Python 3**.
+- **Extract Certified Polynomial-Time Programs (Layer 4):** Run compositional Gödel–Gentzen $\neg\neg$-translation (post-checked via `check_cproof_entry`), Gödel Dialectica $\Pi_2$ witnessing, and constant-round **KPT Student–Teacher** protocol extraction (with commutative-conversion IR optimization `simplify_htm`) targeting **Higher-Order IR**, **OCaml**, **Haskell**, **Common Lisp (LISP)**, **Rust**, and **Python 3**.
 - **Export Sliced Rocq Certificates (Layer 1):** Slice any individual theorem's transitive `KProof::Lemma` closure (`slice_module_by_names`) to a standalone `.v` certificate verified against axiom-free [`rocq/theories/KernelChecker.v`](rocq/theories/KernelChecker.v) (`Closed under the global context`) or export Layer 1 S-expressions (`.sexpr`).
 
 Quick-launch presets directly in the hosted workbench:
@@ -37,7 +37,7 @@ Quick-launch presets directly in the hosted workbench:
    - **Layer 1 — Trusted Kernel, Semantics & Rocq Bridge:** Standalone zero-crate TCB (`prover/Cargo.toml` keeps `[dependencies]` empty) matching `KernelChecker.v`, paired with standard-model `Val` evaluation, saturating Theorem 2.11 complexity bounds, `.sexpr` interchange, transitive-closure slicing, and live `coqc` verification.
    - **Layer 2 — `.mupv` Surface Language, Elaborator & Interactive IDE Support:** Span-tracked lexer/parser, DAG multi-file `import` linker (`std.*`, `-I`, `as`), `rec def` structural recursion (Remark 4.6 finite-sort auto-bounds & `bounded_by` equation compiler), `cases` destructuring, interactive `?`/`?label` goal-hole diagnostics, bidirectional de Bruijn elaborator, CLI (`mupv check`, `inspect`, `elaborate`, `export-rocq --theorem`, `eval`, `bounds`, `extract`), zero-dependency LSP 3.17 stdio server (`mupv lsp`), and VS Code extension ([`prover/editors/vscode/`](prover/editors/vscode/)).
    - **Layer 3 — Proof-Producing Tactics, Standard Library & Case Studies:** Constructive substructure reflexivity & `sub_auto`, `contradiction`/`discriminate`, ground `decide`, Theorem 5.2 open $\Delta^{\sqsubset}_0$ Excluded Middle (`delta0_lem`/`by_cases` without `KProof::Lem`), `simp`/`simp_eq`, `rw`, `cong`, `unfold_iter`, `n1_ring`, `n1_linarith`, derived structural induction (`n1_ind`, `list_ind`, `tree_ind`, `sub_ind`), a 7-module pure `[muIPV]` standard library ([`prover/stdlib/`](prover/stdlib/)), and concrete formalizations of all five Section 8 / 8.5 complexity case studies ([`prover/examples/`](prover/examples/)).
-   - **Layer 4 — Certified Program Extraction (`mupv extract`):** Self-checked Gödel–Gentzen $\neg\neg$-translation to `Lem`-free `CProof`, Gödel Dialectica / bounded DP $\Pi_2$ polynomial-time witness extraction (`tier <= 1`), constant-round KPT Student–Teacher unfolding (`Delta0` tier), commutative-conversion & dead-counterexample IR optimizer (`simplify_htm`), and standalone emitters for Higher-Order IR, Rust (`rustc --edition 2021 -D warnings`), and Python 3.
+   - **Layer 4 — Certified Program Extraction (`mupv extract`):** Self-checked Gödel–Gentzen $\neg\neg$-translation to `Lem`-free `CProof`, Gödel Dialectica / bounded DP $\Pi_2$ polynomial-time witness extraction (`tier <= 1`), constant-round KPT Student–Teacher unfolding (`Delta0` tier), commutative-conversion & dead-counterexample IR optimizer (`simplify_htm`), and standalone emitters for **OCaml** (`ocamlc`), **Common Lisp / LISP** (`sbcl`), **Haskell** (`ghc -Werror`), **Rust** (`rustc --edition 2021 -D warnings`), **Python 3**, and **Higher-Order IR**.
 4. **Client-Side WebAssembly Browser Studio (`web/`):**
    - Zero-import `wasm32-unknown-unknown` C-ABI JSON bridge ([`web/wasm/`](web/wasm/)) with embedded `std.*` fallback (`embedded_stdlib_source`) and Vanilla ES-module Web Worker studio ([`web/static/`](web/static/)) bundling all 16 verified modules, verified automatically via Node 22 ([`web/test_wasm.mjs`](web/test_wasm.mjs)) and hosted live on GitHub Pages.
 
@@ -77,7 +77,7 @@ make
 make rocq
 make rocq-kernel
 
-# Build and run the full Rust prover test suite (rebuilds KernelChecker.vo, runs live coqc/rustc/python3 checks)
+# Build and run the full Rust prover test suite (rebuilds KernelChecker.vo, runs live coqc/rustc/python3/ocamlc/sbcl/ghc checks)
 make prover
 RUSTFLAGS="-D warnings" make test-prover
 
