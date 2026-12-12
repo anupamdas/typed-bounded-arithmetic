@@ -1,0 +1,393 @@
+// Section 8.5 Case Study: Binary-Weighted Graph Local Search in [muIPV], [muIS2(2)], and [muS2(2)].
+// Combines `std.dyadic` with constructive open Delta^sub_0 Excluded Middle (`delta0_lem`, Theorem 5.2),
+// `by_cases`, `decide`, norm-preserving `flip_schedule` trajectories, constructive Tier-2 [muIS2(2)]
+// Sigma^prec,+_2 trajectory optimality over cut bitwidths, and classical Tier-2 [muS2(2)] dichotomy.
+module dyadic_local_search
+
+import std.bool
+import std.tally
+import std.list
+import std.dyadic
+
+def w2_drop (env : W2) (k : N1) : W2 :=
+  iter[W2](k, z => case z {
+    inl u => env
+  | inr r => w2_tail(r)
+  }, env)
+
+def w2_nth (env : W2) (idx : N1) : Two := w2_head(w2_drop(env, idx))
+
+type WEdge := (N1 * N1) * W2
+type WGraph := List(WEdge)
+
+def wedge_in_cut (c : W2) (e : WEdge) : Two :=
+  bnot(beq(w2_nth(c, fst(fst(e))), w2_nth(c, snd(fst(e)))))
+
+def w2_clamp (w : W2) (bound : W2) : W2 :=
+  case n1_leb(|w|, |bound|) {
+    inl u => dyadic_zero
+  | inr u => w
+  }
+
+// Leaf-clamped max avoids duplicating `dyadic_lt(a, b)` inside `w2_clamp`.
+def dyadic_max_clamped (a : W2) (b : W2) (wt_bound : W2) : W2 :=
+  case dyadic_lt(a, b) {
+    inl u => w2_clamp(a, wt_bound)
+  | inr u => w2_clamp(b, wt_bound)
+  }
+
+def max_active_step (c : W2) (wt_bound : W2) (e : WEdge) (acc : W2) : W2 :=
+  case wedge_in_cut(c, e) {
+    inl u => w2_clamp(acc, wt_bound)
+  | inr u => dyadic_max_clamped(snd(e), acc, wt_bound)
+  }
+
+// Bounded maximum dyadic weight among cut edges (clamped at `wt_bound`).
+def max_active_edge_wt (c : W2) (wt_bound : W2) (g : WGraph) : W2 :=
+  iter[W2](g, z => case z {
+    inl u => dyadic_zero
+  | inr p => max_active_step(c, wt_bound, fst(p), snd(p))
+  }, wt_bound)
+
+// Norm-preserving 1-flip moves at vertices 0 and 1.
+def flip0 (c : W2) : W2 :=
+  case out(c) {
+    inl u => nil[Two]
+  | inr p => cons(bnot(fst(p)), snd(p))
+  }
+
+def flip1 (c : W2) : W2 :=
+  case out(c) {
+    inl u => nil[Two]
+  | inr p => cons(fst(p), flip0(snd(p)))
+  }
+
+def is_dyadic_local_opt (g : WGraph) (wt_bound : W2) (c : W2) : Two :=
+  band(
+    bnot(dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip0(c), wt_bound, g))),
+    bnot(dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip1(c), wt_bound, g)))
+  )
+
+// Compact norm-preserving dynamic 1-flip schedule trajectory (avoids macro duplication inside Iter).
+def apply_bit_flip (b : Two) (c : W2) : W2 :=
+  case b {
+    inl u => flip0(c)
+  | inr u => flip1(c)
+  }
+
+def flip_sched_step (moves : W2) (c0 : W2) (prev : W2) : W2 :=
+  apply_bit_flip(beq(w2_head(moves), w2_head(prev)), w2_clamp(prev, c0))
+
+def flip_schedule (moves : W2) (c0 : W2) (k : N1) : W2 :=
+  iter[W2](k, z => case z {
+    inl u => c0
+  | inr prev => flip_sched_step(moves, c0, prev)
+  }, c0)
+
+theorem w2_norm_ge_three (b : W2) : succ(succ(succ(0))) <= |b| [muIPV] := by {
+  trans_sub |nil[Two]| {
+    simp
+    refl
+  } {
+    exact w2_nil_norm_le(b)
+  }
+}
+
+theorem w2_clamp_norm_le (w : W2) (bound : W2) : |w2_clamp(w, bound)| <= |bound| [muIPV] := by {
+  cases n1_leb(|w|, |bound|) as hcmp {
+    ff =>
+      simp
+      exact w2_norm_ge_three(bound)
+  | tt =>
+      simp
+      cases_and n1_leb_eq_tt_iff(|w|, |bound|) { (hfwd, hbwd) =>
+        apply hfwd {
+          exact hcmp
+        }
+      }
+  }
+}
+
+theorem flip0_norm (c : W2) : |flip0(c)| = |c| [muIPV] := by {
+  cases c {
+    nil => simp_eq
+  | cons h t =>
+      cases h {
+        ff => simp_eq
+      | tt => simp_eq
+      }
+  }
+}
+
+theorem flip1_norm (c : W2) : |flip1(c)| = |c| [muIPV] := by {
+  cases c {
+    nil => simp_eq
+  | cons h t =>
+      simp
+      rw flip0_norm(t)
+      refl
+  }
+}
+
+theorem apply_bit_flip_norm (b : Two) (c : W2) :
+  |apply_bit_flip(b, c)| = |c| [muIPV] := by {
+  cases b {
+    ff =>
+      simp
+      exact flip0_norm(c)
+  | tt =>
+      simp
+      exact flip1_norm(c)
+  }
+}
+
+theorem flip_sched_step_norm_le (moves : W2) (c0 : W2) (prev : W2) :
+  |flip_sched_step(moves, c0, prev)| <= |c0| [muIPV] := by {
+  rw apply_bit_flip_norm(beq(w2_head(moves), w2_head(prev)), w2_clamp(prev, c0))
+  exact w2_clamp_norm_le(prev, c0)
+}
+
+theorem flip_schedule_zero (moves : W2) (c0 : W2) :
+  flip_schedule(moves, c0, 0) = c0 [muIPV] := by {
+  unfold_iter {
+    simp
+    refl
+  }
+  simp_eq
+}
+
+theorem flip_schedule_norm_le (moves : W2) (c0 : W2) (k : N1) :
+  |flip_schedule(moves, c0, k)| <= |c0| [muIPV] := by {
+  n1_ind k {
+    zero =>
+      rw flip_schedule_zero(moves, c0)
+      refl
+  | succ m ih =>
+      have hstep :
+        flip_schedule(moves, c0, succ(m)) =
+        flip_sched_step(moves, c0, flip_schedule(moves, c0, m)) := by {
+        unfold_iter {
+          trans_sub |flip_sched_step(moves, c0, flip_schedule(moves, c0, m))| {
+            simp
+            refl
+          } {
+            exact flip_sched_step_norm_le(moves, c0, flip_schedule(moves, c0, m))
+          }
+        }
+        simp_eq
+      }
+      rw hstep
+      exact flip_sched_step_norm_le(moves, c0, flip_schedule(moves, c0, m))
+  }
+}
+
+// 1. Constructive [muIPV] open Delta^sub_0 Excluded Middle (Theorem 5.2) via `delta0_lem`.
+theorem wgraph_has_active_edge_dec (c : W2) (g : WGraph) :
+  (exists (e : WEdge <= g), wedge_in_cut(c, e) = tt) \/
+  ~(exists (e : WEdge <= g), wedge_in_cut(c, e) = tt) [muIPV] := by {
+  delta0_lem
+}
+
+// 2. Constructive [muIPV] Pi_2 dyadic improving-step witness via `by_cases`.
+theorem dyadic_improving_step_witness (g : WGraph) (wt_bound : W2) (c : W2) :
+  exists (c_next : W2 <=_norm c),
+    (is_dyadic_local_opt(g, wt_bound, c) = tt /\ c_next = c) \/
+    dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(c_next, wt_bound, g)) = tt [muIPV] := by {
+  by_cases (dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip0(c), wt_bound, g)) = tt) {
+    h0_lt =>
+      bexists flip0(c) {
+        rw flip0_norm(c)
+        refl
+      } {
+        right
+        exact h0_lt
+      }
+  | h0_nlt =>
+      by_cases (dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip1(c), wt_bound, g)) = tt) {
+        h1_lt =>
+          bexists flip1(c) {
+            rw flip1_norm(c)
+            refl
+          } {
+            right
+            exact h1_lt
+          }
+      | h1_nlt =>
+          have h0_ff : dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip0(c), wt_bound, g)) = ff := by {
+            cases_or two_eq_ff_or_tt(dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip0(c), wt_bound, g))) {
+              heq => exact heq
+            | htt =>
+                exfalso
+                apply h0_nlt {
+                  exact htt
+                }
+            }
+          }
+          have h1_ff : dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip1(c), wt_bound, g)) = ff := by {
+            cases_or two_eq_ff_or_tt(dyadic_lt(max_active_edge_wt(c, wt_bound, g), max_active_edge_wt(flip1(c), wt_bound, g))) {
+              heq => exact heq
+            | htt =>
+                exfalso
+                apply h1_nlt {
+                  exact htt
+                }
+            }
+          }
+          bexists c {
+            refl
+          } {
+            left
+            split {
+              rw h0_ff
+              rw h1_ff
+              simp_eq
+            } {
+              refl
+            }
+          }
+      }
+  }
+}
+
+// 3. Ground weighted graph & dyadic arithmetic verification via `decide`.
+theorem dyadic_wgraph_ground_check :
+  wedge_in_cut(cons(ff, cons(tt, nil[Two])), ((0, 1), cons(tt, nil[Two]))) = tt /\
+  dyadic_lt(cons(ff, nil[Two]), cons(tt, nil[Two])) = tt [muIPV] := by {
+  decide
+}
+
+// 4. Constructive Tier-2 [muIS2(2)] Sigma^{prec,+}_2 trajectory bitwidth optimality theorem.
+theorem dyadic_cut_bitwidth_max_is22 (g : WGraph) (wt_bound : W2) (moves : W2) (c0 : W2) (k : N1) :
+  exists (v : W2 <=_norm c0),
+    forall (u : W2 <=_norm c0),
+      (exists (i : N1 <= k), u = flip_schedule(moves, c0, i)) ->
+        dyadic_len(max_active_edge_wt(u, wt_bound, g)) <=
+        dyadic_len(max_active_edge_wt(v, wt_bound, g)) [muIS2(2)] := by {
+  n1_ind k {
+    zero =>
+      bexists c0 {
+        refl
+      } {
+        intro u;
+        intro hu;
+        intro hex;
+        bcases_exists hex { (i, hi, hu_eq) =>
+          have hi0 : i = 0 := by {
+            apply n1_zero_sub_elim(i) {
+              exact hi
+            }
+          }
+          have huc0 : u = c0 := by {
+            trans flip_schedule(moves, c0, i) {
+              exact hu_eq
+            } {
+              rw hi0
+              exact flip_schedule_zero(moves, c0)
+            }
+          }
+          rw huc0
+          refl
+        }
+      }
+  | succ m ih =>
+      bcases_exists ih { (vm, hvm_norm, hvm_max) =>
+        cases_or n1_le_total(
+          dyadic_len(max_active_edge_wt(vm, wt_bound, g)),
+          dyadic_len(max_active_edge_wt(flip_schedule(moves, c0, succ(m)), wt_bound, g))
+        ) {
+          hvm_le =>
+            bexists flip_schedule(moves, c0, succ(m)) {
+              exact flip_schedule_norm_le(moves, c0, succ(m))
+            } {
+              intro u;
+              intro hu;
+              intro hex;
+              bcases_exists hex { (i, hi, hu_eq) =>
+                have hisplit : i = succ(m) \/ i <= m := by {
+                  apply n1_sub_succ_elim(i, m) {
+                    exact hi
+                  }
+                }
+                cases_or hisplit {
+                  hisucc =>
+                    have huc : u = flip_schedule(moves, c0, succ(m)) := by {
+                      rw hu_eq
+                      rw hisucc
+                      refl
+                    }
+                    rw huc
+                    refl
+                | him =>
+                    trans_sub dyadic_len(max_active_edge_wt(vm, wt_bound, g)) {
+                      apply hvm_max(u) {
+                        exact hu
+                      } {
+                        bexists i {
+                          exact him
+                        } {
+                          exact hu_eq
+                        }
+                      }
+                    } {
+                      exact hvm_le
+                    }
+                }
+              }
+            }
+        | hc_le =>
+            bexists vm {
+              exact hvm_norm
+            } {
+              intro u;
+              intro hu;
+              intro hex;
+              bcases_exists hex { (i, hi, hu_eq) =>
+                have hisplit : i = succ(m) \/ i <= m := by {
+                  apply n1_sub_succ_elim(i, m) {
+                    exact hi
+                  }
+                }
+                cases_or hisplit {
+                  hisucc =>
+                    have huc : u = flip_schedule(moves, c0, succ(m)) := by {
+                      rw hu_eq
+                      rw hisucc
+                      refl
+                    }
+                    rw huc
+                    exact hc_le
+                | him =>
+                    apply hvm_max(u) {
+                      exact hu
+                    } {
+                      bexists i {
+                        exact him
+                      } {
+                        exact hu_eq
+                      }
+                    }
+                }
+              }
+            }
+        }
+      }
+  }
+}
+
+// 5. Classical Tier-2 [muS2(2)] dichotomy theorem.
+theorem dyadic_local_opt_or_dominating_cut_s22 (g : WGraph) (wt_bound : W2) (moves : W2) (c0 : W2) (k : N1) :
+  (exists (c : W2 <=_norm c0), is_dyadic_local_opt(g, wt_bound, c) = tt) \/
+  (exists (v : W2 <=_norm c0),
+    forall (u : W2 <=_norm c0),
+      (exists (i : N1 <= k), u = flip_schedule(moves, c0, i)) ->
+        dyadic_len(max_active_edge_wt(u, wt_bound, g)) <=
+        dyadic_len(max_active_edge_wt(v, wt_bound, g))) [muS2(2)] := by {
+  by_lem (exists (c : W2 <=_norm c0), is_dyadic_local_opt(g, wt_bound, c) = tt) {
+    hpos =>
+      left
+      exact hpos
+  | hneg =>
+      right
+      exact dyadic_cut_bitwidth_max_is22(g, wt_bound, moves, c0, k)
+  }
+}

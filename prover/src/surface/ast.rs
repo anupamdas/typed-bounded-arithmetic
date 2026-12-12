@@ -4,9 +4,50 @@ use crate::kernel::Footprint;
 use crate::surface::lexer::Span;
 
 #[derive(Debug, Clone)]
+pub struct SImport {
+    pub span: Span,
+    pub path: Vec<String>,
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct SModule {
     pub name: String,
+    pub imports: Vec<SImport>,
     pub decls: Vec<SDecl>,
+}
+
+#[derive(Debug, Clone)]
+pub enum SRecBody {
+    N1Match {
+        scrut: String,
+        zero_body: STm,
+        k_var: String,
+        rec_var: String,
+        succ_body: STm,
+    },
+    ListMatch {
+        scrut: String,
+        nil_body: STm,
+        h_var: String,
+        t_var: String,
+        rec_var: String,
+        cons_body: STm,
+    },
+    TreeMatch {
+        scrut: String,
+        leaf_body: STm,
+        l_var: String,
+        r_var: String,
+        rec_l_var: String,
+        rec_r_var: String,
+        node_body: STm,
+    },
+    FunctorStep {
+        scrut: String,
+        z_var: String,
+        step_body: STm,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -23,6 +64,14 @@ pub enum SDecl {
         params: Vec<(String, STy)>,
         ret: STy,
         body: STm,
+    },
+    RecDef {
+        span: Span,
+        name: String,
+        params: Vec<(String, STy)>,
+        ret: STy,
+        bound: Option<STm>,
+        body: SRecBody,
     },
     Theorem {
         span: Span,
@@ -215,12 +264,15 @@ pub enum SProof {
     By(Span, Vec<STactic>),
     Ref(Span, String, Vec<STm>),
     AxCall(Span, String, Vec<SAxArg>),
+    Hole(Span, Option<String>),
 }
 
 impl SProof {
     pub fn span(&self) -> Span {
         match self {
-            SProof::By(s, _) | SProof::Ref(s, _, _) | SProof::AxCall(s, _, _) => *s,
+            SProof::By(s, _) | SProof::Ref(s, _, _) | SProof::AxCall(s, _, _) | SProof::Hole(s, _) => {
+                *s
+            }
         }
     }
 }
@@ -236,12 +288,49 @@ pub enum SAxArg {
 }
 
 #[derive(Debug, Clone)]
+pub enum SCasesPat {
+    Ff,
+    Tt,
+    Zero,
+    Succ(String),
+    Nil,
+    Cons(String, String),
+    Leaf,
+    Node(String, String),
+    Inl(String),
+    Inr(String),
+    Pair(String, String),
+    In(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct SCasesArm {
+    pub span: Span,
+    pub pat: SCasesPat,
+    pub body: Vec<STactic>,
+}
+
+#[derive(Debug, Clone)]
 pub enum STactic {
     Intro(Span, Vec<String>),
     BIntro(Span, String, String),
     Have(Span, String, SFm, SProof),
     Rw(Span, bool, SProof),
     Simp(Span),
+    N1Ring(Span),
+    N1Linarith(Span),
+    SubAuto(Span),
+    Contradiction(Span),
+    Decide(Span),
+    Delta0Lem(Span),
+    UnfoldIter(Span, Vec<STactic>),
+    Cases {
+        span: Span,
+        scrut: STm,
+        eq_hyp: Option<String>,
+        arms: Vec<SCasesArm>,
+    },
+    Hole(Span, Option<String>),
     Sym(Span),
     Left(Span),
     Right(Span),
@@ -310,6 +399,14 @@ pub enum STactic {
         neg_hyp: String,
         neg_tacs: Vec<STactic>,
     },
+    ByCases {
+        span: Span,
+        phi: SFm,
+        pos_hyp: String,
+        pos_tacs: Vec<STactic>,
+        neg_hyp: String,
+        neg_tacs: Vec<STactic>,
+    },
     N1Ind {
         span: Span,
         target: STm,
@@ -326,6 +423,16 @@ pub enum STactic {
         t_var: String,
         ih_hyp: String,
         cons_tacs: Vec<STactic>,
+    },
+    TreeInd {
+        span: Span,
+        target: STm,
+        leaf_tacs: Vec<STactic>,
+        l_var: String,
+        r_var: String,
+        ihl_hyp: String,
+        ihr_hyp: String,
+        node_tacs: Vec<STactic>,
     },
     SubInd {
         span: Span,
@@ -346,6 +453,15 @@ impl STactic {
             | STactic::Have(s, _, _, _)
             | STactic::Rw(s, _, _)
             | STactic::Simp(s)
+            | STactic::N1Ring(s)
+            | STactic::N1Linarith(s)
+            | STactic::SubAuto(s)
+            | STactic::Contradiction(s)
+            | STactic::Decide(s)
+            | STactic::Delta0Lem(s)
+            | STactic::UnfoldIter(s, _)
+            | STactic::Cases { span: s, .. }
+            | STactic::Hole(s, _)
             | STactic::Sym(s)
             | STactic::Left(s)
             | STactic::Right(s)
@@ -368,8 +484,10 @@ impl STactic {
             | STactic::BCasesExists { span: s, .. }
             | STactic::CasesSum { span: s, .. }
             | STactic::ByLem { span: s, .. }
+            | STactic::ByCases { span: s, .. }
             | STactic::N1Ind { span: s, .. }
             | STactic::ListInd { span: s, .. }
+            | STactic::TreeInd { span: s, .. }
             | STactic::SubInd { span: s, .. } => *s,
         }
     }

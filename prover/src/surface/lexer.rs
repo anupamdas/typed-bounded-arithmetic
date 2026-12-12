@@ -69,6 +69,7 @@ pub enum TokKind {
     Iff,
     LArrow,
     Assign,
+    Hole(Option<String>),
     Eof,
 }
 
@@ -218,6 +219,26 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, SurfaceError> {
             }
             out.push(Token {
                 kind: TokKind::Ident(input[start..i].to_string()),
+                span,
+            });
+            continue;
+        }
+
+        if b == b'?' {
+            advance_one(&mut i, &mut line, &mut col);
+            let label = if i < len && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'_') {
+                let start = i;
+                while i < len
+                    && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'\'')
+                {
+                    advance_one(&mut i, &mut line, &mut col);
+                }
+                Some(input[start..i].to_string())
+            } else {
+                None
+            };
+            out.push(Token {
+                kind: TokKind::Hole(label),
                 span,
             });
             continue;

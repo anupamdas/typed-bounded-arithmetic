@@ -4,7 +4,7 @@ PROVER_DIR := prover
 MAIN_TEX := $(PAPER_DIR)/main.tex
 MAIN_PDF := $(PAPER_DIR)/main.pdf
 
-.PHONY: all paper rocq rocq-kernel prover test-prover clean distclean
+.PHONY: all paper rocq rocq-kernel prover test-prover web clean distclean
 
 all: paper rocq prover
 
@@ -18,6 +18,9 @@ rocq-kernel:
 
 prover:
 	cargo build --manifest-path $(PROVER_DIR)/Cargo.toml
+
+web:
+	./web/build.sh
 
 test-prover:
 	$(MAKE) rocq-kernel
@@ -49,3 +52,5 @@ distclean:
 	fi
 	$(MAKE) -C $(ROCQ_DIR) clean
 	cargo clean --manifest-path $(PROVER_DIR)/Cargo.toml
+	cargo clean --manifest-path web/wasm/Cargo.toml
+	rm -rf web/dist

@@ -1,0 +1,274 @@
+// Standard library booleans (sort Two = One + One) in intuitionistic muIPV.
+module std_bool
+
+def bnot (b : Two) : Two :=
+  case b {
+    inl u => tt
+  | inr u => ff
+  }
+
+def band (a : Two) (b : Two) : Two :=
+  case a {
+    inl u => ff
+  | inr u => b
+  }
+
+def bor (a : Two) (b : Two) : Two :=
+  case a {
+    inl u => b
+  | inr u => tt
+  }
+
+def beq (a : Two) (b : Two) : Two :=
+  case a {
+    inl u => bnot(b)
+  | inr u => b
+  }
+
+theorem ff_neq_tt : ff != tt [muIPV] := by {
+  exact ax_d3_disj((), ())
+}
+
+theorem tt_neq_ff : tt != ff [muIPV] := by {
+  intro h;
+  have hsym : ff = tt := by {
+    sym
+    exact h
+  }
+  apply ax_d3_disj((), ()) {
+    exact hsym
+  }
+}
+
+theorem two_eq_ff_or_tt (b : Two) : b = ff \/ b = tt [muIPV] := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      left
+      refl
+  | inr u =>
+      rw ax_d1_one(u)
+      right
+      refl
+  }
+}
+
+theorem two_norm_eq_two (b : Two) : |b| = 2 [muIPV] := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      simp_eq
+  | inr u =>
+      rw ax_d1_one(u)
+      simp_eq
+  }
+}
+
+theorem bnot_involutive (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      simp_eq
+  | inr u =>
+      rw ax_d1_one(u)
+      simp_eq
+  }
+}
+
+theorem band_comm (a : Two) (b : Two) : band(a, b) = band(b, a) [muIPV] := by {
+  cases_sum a {
+    inl ua =>
+      rw ax_d1_one(ua)
+      cases_sum b {
+        inl ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      | inr ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      }
+  | inr ua =>
+      rw ax_d1_one(ua)
+      cases_sum b {
+        inl ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      | inr ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      }
+  }
+}
+
+theorem bor_comm (a : Two) (b : Two) : bor(a, b) = bor(b, a) [muIPV] := by {
+  cases_sum a {
+    inl ua =>
+      rw ax_d1_one(ua)
+      cases_sum b {
+        inl ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      | inr ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      }
+  | inr ua =>
+      rw ax_d1_one(ua)
+      cases_sum b {
+        inl ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      | inr ub =>
+          rw ax_d1_one(ub)
+          simp_eq
+      }
+  }
+}
+
+theorem demorgan_band (a : Two) (b : Two) : bnot(band(a, b)) = bor(bnot(a), bnot(b)) [muIPV] := by {
+  cases_sum a {
+    inl ua =>
+      rw ax_d1_one(ua)
+      simp_eq
+  | inr ua =>
+      rw ax_d1_one(ua)
+      simp_eq
+  }
+}
+
+theorem band_eq_tt_iff (a : Two) (b : Two) : band(a, b) = tt <-> (a = tt /\ b = tt) [muIPV] := by {
+  cases_sum a {
+    inl ua =>
+      rw ax_d1_one(ua)
+      split {
+        intro h;
+        have hft : ff = tt := by {
+          trans band(ff, b) {
+            simp_eq
+          } {
+            exact h
+          }
+        }
+        exfalso
+        apply ff_neq_tt {
+          exact hft
+        }
+      } {
+        intro h;
+        cases_and h { (h1, h2) =>
+          exfalso
+          apply ff_neq_tt {
+            exact h1
+          }
+        }
+      }
+  | inr ua =>
+      rw ax_d1_one(ua)
+      split {
+        intro h;
+        split {
+          refl
+        } {
+          trans band(tt, b) {
+            simp_eq
+          } {
+            exact h
+          }
+        }
+      } {
+        intro h;
+        cases_and h { (h1, h2) =>
+          simp
+          exact h2
+        }
+      }
+  }
+}
+
+theorem bor_eq_tt_iff (a : Two) (b : Two) : bor(a, b) = tt <-> (a = tt \/ b = tt) [muIPV] := by {
+  cases_sum a {
+    inl ua =>
+      rw ax_d1_one(ua)
+      split {
+        intro h;
+        right
+        trans bor(ff, b) {
+          simp_eq
+        } {
+          exact h
+        }
+      } {
+        intro h;
+        cases_or h {
+          h1 =>
+            exfalso
+            apply ff_neq_tt {
+              exact h1
+            }
+        | h2 =>
+            simp
+            exact h2
+        }
+      }
+  | inr ua =>
+      rw ax_d1_one(ua)
+      split {
+        intro h;
+        left
+        refl
+      } {
+        intro h;
+        simp_eq
+      }
+  }
+}
+
+theorem beq_eq_tt_iff (a : Two) (b : Two) : beq(a, b) = tt <-> a = b [muIPV] := by {
+  cases_sum a {
+    inl ua =>
+      rw ax_d1_one(ua)
+      cases_sum b {
+        inl ub =>
+          rw ax_d1_one(ub)
+          split {
+            intro h;
+            refl
+          } {
+            intro h;
+            simp_eq
+          }
+      | inr ub =>
+          rw ax_d1_one(ub)
+          split {
+            intro h;
+            trans beq(ff, tt) {
+              simp_eq
+            } {
+              exact h
+            }
+          } {
+            intro h;
+            exfalso
+            apply ff_neq_tt {
+              exact h
+            }
+          }
+      }
+  | inr ua =>
+      rw ax_d1_one(ua)
+      split {
+        intro h;
+        sym
+        trans beq(tt, b) {
+          simp_eq
+        } {
+          exact h
+        }
+      } {
+        intro h;
+        simp
+        sym
+        exact h
+      }
+  }
+}

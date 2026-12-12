@@ -1,0 +1,579 @@
+// Standard library dyadic binary numerals (MSB-first W2 = List(Two)) in intuitionistic muIPV.
+// Implements Example 4.3 & Section 7.3: nil[Two] represents 0 (empty dyadic string),
+// cons(ff, w) prepends digit '0' (1), cons(tt, w) prepends digit '1' (2).
+module std_dyadic
+
+import std.bool
+import std.tally
+import std.list
+
+def dyadic_zero : W2 := nil[Two]
+
+def dyadic_is_zero (w : W2) : Two := w2_is_nil(w)
+
+def dyadic_head (w : W2) : Two := w2_head(w)
+
+def dyadic_tail (w : W2) : W2 := w2_tail(w)
+
+def dyadic_len (w : W2) : N1 := w2_len(w)
+
+def inc_bit_out (carry : Two) (bit : Two) : Two :=
+  case carry {
+    inl u => bit
+  | inr u => bnot(bit)
+  }
+
+def inc_pair_step (b : Two) (rec : Two * W2) : Two * W2 :=
+  (band(fst(rec), b), cons(inc_bit_out(fst(rec), b), snd(rec)))
+
+// Bounded carry-ripple increment step `(carry_out, updated_bits)` over `Two * W2`.
+def dyadic_inc_step_at (w : W2) (bnd : Two * W2) : Two * W2 :=
+  iter[Two * W2](w, z => case z {
+    inl u => (tt, nil[Two])
+  | inr p => inc_pair_step(fst(p), snd(p))
+  }, bnd)
+
+def dyadic_inc_step (w : W2) : Two * W2 :=
+  dyadic_inc_step_at(w, (tt, w))
+
+// Dyadic successor S(w): if outgoing carry overflows, prepend leading '0' (`ff`).
+def dyadic_succ (w : W2) : W2 :=
+  case fst(dyadic_inc_step(w)) {
+    inl u => snd(dyadic_inc_step(w))
+  | inr u => cons(ff, snd(dyadic_inc_step(w)))
+  }
+
+// Bounded lockstep shortlex comparison state: `((a_rem, b_rem), (decided, lex_lt))`.
+type CmpState := (W2 * W2) * (Two * Two)
+
+def cmp_bits (ha : Two) (hb : Two) : Two * Two :=
+  case ha {
+    inl ua =>
+      case hb {
+        inl ub => (ff, ff)
+      | inr ub => (tt, tt)
+      }
+  | inr ua =>
+      case hb {
+        inl ub => (tt, ff)
+      | inr ub => (ff, ff)
+      }
+  }
+
+def cmp_step_state (st : CmpState) : CmpState :=
+  case out(snd(fst(st))) {
+    inl u => ((nil[Two], nil[Two]), (tt, ff))
+  | inr bp =>
+      (
+        (dyadic_tail(fst(fst(st))), snd(bp)),
+        case fst(snd(st)) {
+          inl u => cmp_bits(dyadic_head(fst(fst(st))), fst(bp))
+        | inr u => snd(st)
+        }
+      )
+  }
+
+def finish_cmp_lt (st : CmpState) : Two :=
+  bor(bnot(dyadic_is_zero(snd(fst(st)))), snd(snd(st)))
+
+def cmp_init (a : W2) (b : W2) : CmpState := ((a, b), (ff, ff))
+
+def n1_ltb (a : N1) (b : N1) : Two := n1_leb(succ(a), b)
+
+// Dyadic shortlex strict comparison (a < b) in a single lockstep pass over `a`.
+def dyadic_lt (a : W2) (b : W2) : Two :=
+  finish_cmp_lt(iter[CmpState](a, z => case z {
+    inl u => cmp_init(a, b)
+  | inr p => cmp_step_state(snd(p))
+  }, cmp_init(a, b)))
+
+def dyadic_le (a : W2) (b : W2) : Two := bnot(dyadic_lt(b, a))
+
+def dyadic_max (a : W2) (b : W2) : W2 :=
+  case dyadic_lt(a, b) {
+    inl u => a
+  | inr u => b
+  }
+
+theorem pair_two_norm_eq (p : Two * W2) : |p| = succ(succ(succ(|snd(p)|))) [muIPV] := by {
+  trans |(fst(p), snd(p))| {
+    cong (q => |q|) ax_d2_eta(p)
+  } {
+    simp
+    rw two_norm_eq_two(fst(p))
+    simp_eq
+  }
+}
+
+theorem tt_pair_norm_mono (u : W2) (v : W2) : |u| <= |v| -> |(tt, u)| <= |(tt, v)| [muIPV] := by {
+  intro h;
+  simp
+  apply n1_sub_succ_mono(succ(succ(|v|)), succ(succ(|u|))) {
+    apply n1_sub_succ_mono(succ(|v|), succ(|u|)) {
+      apply n1_sub_succ_mono(|v|, |u|) {
+        exact h
+      }
+    }
+  }
+}
+
+theorem inc_pair_step_norm (b : Two) (p : Two * W2) (w : W2) :
+  |p| <= |(tt, w)| -> |inc_pair_step(b, p)| <= |(tt, cons(b, w))| [muIPV] := by {
+  intro hp;
+  have hlen : |snd(p)| <= |w| := by {
+    have hraw : succ(succ(succ(|snd(p)|))) <= succ(succ(succ(|w|))) := by {
+      rw <- pair_two_norm_eq(p)
+      trans_sub |(tt, w)| {
+        exact hp
+      } {
+        simp
+        refl
+      }
+    }
+    n1_linarith
+  }
+  have hlhs : |inc_pair_step(b, p)| = succ(succ(succ(succ(succ(succ(succ(succ(|snd(p)|)))))))) := by {
+    simp
+    rw two_norm_eq_two(band(fst(p), b))
+    rw two_norm_eq_two(inc_bit_out(fst(p), b))
+    simp_eq
+  }
+  have hrhs : |(tt, cons(b, w))| = succ(succ(succ(succ(succ(succ(succ(succ(|w|)))))))) := by {
+    simp
+    rw two_norm_eq_two(b)
+    simp_eq
+  }
+  rw hlhs
+  rw hrhs
+  n1_linarith
+}
+
+theorem dyadic_inc_step_at_nil (bnd : Two * W2) :
+  |(tt, nil[Two])| <= |bnd| -> dyadic_inc_step_at(nil[Two], bnd) = (tt, nil[Two]) [muIPV] := by {
+  intro hb;
+  unfold_iter {
+    trans_sub |(tt, nil[Two])| {
+      simp
+      refl
+    } {
+      exact hb
+    }
+  }
+  simp_eq
+}
+
+theorem dyadic_inc_step_at_norm_le (u : W2) (bnd : Two * W2) :
+  |(tt, u)| <= |bnd| -> |dyadic_inc_step_at(u, bnd)| <= |(tt, u)| [muIPV] := by {
+  list_ind u {
+    nil =>
+      intro hb;
+      have hnil : dyadic_inc_step_at(nil[Two], bnd) = (tt, nil[Two]) := by {
+        apply dyadic_inc_step_at_nil(bnd) {
+          exact hb
+        }
+      }
+      rw hnil
+      refl
+  | cons h t ih =>
+      intro hb;
+      have htb : |(tt, t)| <= |bnd| := by {
+        trans_sub |(tt, cons(h, t))| {
+          apply tt_pair_norm_mono(t, cons(h, t)) {
+            exact w2_tail_norm_le(h, t)
+          }
+        } {
+          exact hb
+        }
+      }
+      have iht : |dyadic_inc_step_at(t, bnd)| <= |(tt, t)| := by {
+        apply ih {
+          exact htb
+        }
+      }
+      have hcons : dyadic_inc_step_at(cons(h, t), bnd) = inc_pair_step(h, dyadic_inc_step_at(t, bnd)) := by {
+        unfold_iter {
+          trans_sub |(tt, cons(h, t))| {
+            trans_sub |inc_pair_step(h, dyadic_inc_step_at(t, bnd))| {
+              simp
+              refl
+            } {
+              apply inc_pair_step_norm(h, dyadic_inc_step_at(t, bnd), t) {
+                exact iht
+              }
+            }
+          } {
+            exact hb
+          }
+        }
+        simp_eq
+      }
+      rw hcons
+      apply inc_pair_step_norm(h, dyadic_inc_step_at(t, bnd), t) {
+        exact iht
+      }
+  }
+}
+
+theorem dyadic_inc_step_at_cons (h : Two) (t : W2) (bnd : Two * W2) :
+  |(tt, cons(h, t))| <= |bnd| ->
+  dyadic_inc_step_at(cons(h, t), bnd) = inc_pair_step(h, dyadic_inc_step_at(t, bnd)) [muIPV] := by {
+  intro hb;
+  have htb : |(tt, t)| <= |bnd| := by {
+    trans_sub |(tt, cons(h, t))| {
+      apply tt_pair_norm_mono(t, cons(h, t)) {
+        exact w2_tail_norm_le(h, t)
+      }
+    } {
+      exact hb
+    }
+  }
+  unfold_iter {
+    trans_sub |(tt, cons(h, t))| {
+      trans_sub |inc_pair_step(h, dyadic_inc_step_at(t, bnd))| {
+        simp
+        refl
+      } {
+        apply inc_pair_step_norm(h, dyadic_inc_step_at(t, bnd), t) {
+          apply dyadic_inc_step_at_norm_le(t, bnd) {
+            exact htb
+          }
+        }
+      }
+    } {
+      exact hb
+    }
+  }
+  simp_eq
+}
+
+theorem dyadic_inc_step_at_irrelevance (u : W2) (b1 : Two * W2) (b2 : Two * W2) :
+  |(tt, u)| <= |b1| -> |(tt, u)| <= |b2| ->
+  dyadic_inc_step_at(u, b1) = dyadic_inc_step_at(u, b2) [muIPV] := by {
+  list_ind u {
+    nil =>
+      intro h1;
+      intro h2;
+      have hnil1 : dyadic_inc_step_at(nil[Two], b1) = (tt, nil[Two]) := by {
+        apply dyadic_inc_step_at_nil(b1) {
+          exact h1
+        }
+      }
+      have hnil2 : dyadic_inc_step_at(nil[Two], b2) = (tt, nil[Two]) := by {
+        apply dyadic_inc_step_at_nil(b2) {
+          exact h2
+        }
+      }
+      rw hnil1
+      rw hnil2
+      refl
+  | cons h t ih =>
+      intro h1;
+      intro h2;
+      have hc1 : dyadic_inc_step_at(cons(h, t), b1) = inc_pair_step(h, dyadic_inc_step_at(t, b1)) := by {
+        apply dyadic_inc_step_at_cons(h, t, b1) {
+          exact h1
+        }
+      }
+      have hc2 : dyadic_inc_step_at(cons(h, t), b2) = inc_pair_step(h, dyadic_inc_step_at(t, b2)) := by {
+        apply dyadic_inc_step_at_cons(h, t, b2) {
+          exact h2
+        }
+      }
+      rw hc1
+      rw hc2
+      have ht1 : |(tt, t)| <= |b1| := by {
+        trans_sub |(tt, cons(h, t))| {
+          apply tt_pair_norm_mono(t, cons(h, t)) {
+            exact w2_tail_norm_le(h, t)
+          }
+        } {
+          exact h1
+        }
+      }
+      have ht2 : |(tt, t)| <= |b2| := by {
+        trans_sub |(tt, cons(h, t))| {
+          apply tt_pair_norm_mono(t, cons(h, t)) {
+            exact w2_tail_norm_le(h, t)
+          }
+        } {
+          exact h2
+        }
+      }
+      have hit : dyadic_inc_step_at(t, b1) = dyadic_inc_step_at(t, b2) := by {
+        apply ih {
+          exact ht1
+        } {
+          exact ht2
+        }
+      }
+      rw hit
+      refl
+  }
+}
+
+theorem dyadic_inc_step_nil : dyadic_inc_step(nil[Two]) = (tt, nil[Two]) [muIPV] := by {
+  apply dyadic_inc_step_at_nil((tt, nil[Two])) {
+    refl
+  }
+}
+
+theorem dyadic_inc_step_cons (b : Two) (w : W2) :
+  dyadic_inc_step(cons(b, w)) = inc_pair_step(b, dyadic_inc_step(w)) [muIPV] := by {
+  have hc :
+    dyadic_inc_step_at(cons(b, w), (tt, cons(b, w))) =
+    inc_pair_step(b, dyadic_inc_step_at(w, (tt, cons(b, w)))) := by {
+    apply dyadic_inc_step_at_cons(b, w, (tt, cons(b, w))) {
+      refl
+    }
+  }
+  have hirr : dyadic_inc_step_at(w, (tt, cons(b, w))) = dyadic_inc_step_at(w, (tt, w)) := by {
+    apply dyadic_inc_step_at_irrelevance(w, (tt, cons(b, w)), (tt, w)) {
+      apply tt_pair_norm_mono(w, cons(b, w)) {
+        exact w2_tail_norm_le(b, w)
+      }
+    } {
+      refl
+    }
+  }
+  trans dyadic_inc_step_at(cons(b, w), (tt, cons(b, w))) {
+    refl
+  } {
+    rw hc
+    rw hirr
+    refl
+  }
+}
+
+theorem dyadic_inc_snd_len (w : W2) : dyadic_len(snd(dyadic_inc_step(w))) = dyadic_len(w) [muIPV] := by {
+  list_ind w {
+    nil =>
+      rw dyadic_inc_step_nil
+      simp_eq
+  | cons b bs ih =>
+      rw dyadic_inc_step_cons(b, bs)
+      simp
+      have hw1 : w2_len(cons(inc_bit_out(fst(dyadic_inc_step(bs)), b), snd(dyadic_inc_step(bs)))) = succ(w2_len(snd(dyadic_inc_step(bs)))) := by {
+        exact w2_len_cons(inc_bit_out(fst(dyadic_inc_step(bs)), b), snd(dyadic_inc_step(bs)))
+      }
+      have hw2 : dyadic_len(cons(b, bs)) = succ(w2_len(bs)) := by {
+        exact w2_len_cons(b, bs)
+      }
+      rw hw1
+      rw hw2
+      have ihw : w2_len(snd(dyadic_inc_step(bs))) = w2_len(bs) := by {
+        exact ih
+      }
+      rw ihw
+      refl
+  }
+}
+
+theorem dyadic_inc_snd_norm (w : W2) : |snd(dyadic_inc_step(w))| = |w| [muIPV] := by {
+  list_ind w {
+    nil =>
+      rw dyadic_inc_step_nil
+      simp_eq
+  | cons b bs ih =>
+      rw dyadic_inc_step_cons(b, bs)
+      simp
+      rw two_norm_eq_two(inc_bit_out(fst(dyadic_inc_step(bs)), b))
+      rw two_norm_eq_two(b)
+      rw ih
+      refl
+  }
+}
+
+theorem dyadic_succ_nonempty (w : W2) : dyadic_succ(w) != nil[Two] [muIPV] := by {
+  cases w {
+    nil =>
+      intro h;
+      have hcons : cons(ff, nil[Two]) = nil[Two] := by {
+        trans dyadic_succ(nil[Two]) {
+          trans case fst(dyadic_inc_step(nil[Two])) { inl u => snd(dyadic_inc_step(nil[Two])) | inr u => cons(ff, snd(dyadic_inc_step(nil[Two]))) } {
+            rw dyadic_inc_step_nil
+            simp_eq
+          } {
+            refl
+          }
+        } {
+          exact h
+        }
+      }
+      discriminate
+  | cons b bs =>
+      intro h;
+      cases fst(dyadic_inc_step(cons(b, bs))) as hc {
+        ff =>
+          have hs : dyadic_succ(cons(b, bs)) = snd(dyadic_inc_step(cons(b, bs))) := by {
+            trans case fst(dyadic_inc_step(cons(b, bs))) { inl u => snd(dyadic_inc_step(cons(b, bs))) | inr u => cons(ff, snd(dyadic_inc_step(cons(b, bs)))) } {
+              refl
+            } {
+              rw hc
+              simp_eq
+            }
+          }
+          have hcons : cons(inc_bit_out(fst(dyadic_inc_step(bs)), b), snd(dyadic_inc_step(bs))) = nil[Two] := by {
+            trans snd(dyadic_inc_step(cons(b, bs))) {
+              rw dyadic_inc_step_cons(b, bs)
+              simp_eq
+            } {
+              trans dyadic_succ(cons(b, bs)) {
+                sym
+                exact hs
+              } {
+                exact h
+              }
+            }
+          }
+          discriminate
+      | tt =>
+          have hcons : cons(ff, snd(dyadic_inc_step(cons(b, bs)))) = nil[Two] := by {
+            trans dyadic_succ(cons(b, bs)) {
+              sym
+              trans case fst(dyadic_inc_step(cons(b, bs))) { inl u => snd(dyadic_inc_step(cons(b, bs))) | inr u => cons(ff, snd(dyadic_inc_step(cons(b, bs)))) } {
+                refl
+              } {
+                rw hc
+                simp_eq
+              }
+            } {
+              exact h
+            }
+          }
+          discriminate
+      }
+  }
+}
+
+theorem dyadic_succ_len_le (w : W2) : dyadic_len(w) <= dyadic_len(dyadic_succ(w)) [muIPV] := by {
+  cases fst(dyadic_inc_step(w)) {
+    ff =>
+      simp
+      have hw : w2_len_at(snd(dyadic_inc_step(w)), snd(dyadic_inc_step(w))) = dyadic_len(w) := by {
+        exact dyadic_inc_snd_len(w)
+      }
+      rw hw
+      refl
+  | tt =>
+      simp
+      have hlen :
+        w2_len_at(cons(ff, snd(dyadic_inc_step(w))), cons(ff, snd(dyadic_inc_step(w)))) =
+        succ(dyadic_len(snd(dyadic_inc_step(w)))) := by {
+        exact w2_len_cons(ff, snd(dyadic_inc_step(w)))
+      }
+      rw hlen
+      rw dyadic_inc_snd_len(w)
+      exact n1_le_succ(dyadic_len(w))
+  }
+}
+
+theorem n1_le_total_bounded (b : N1) (a : N1) : forall (x : N1 <= a), x <= b \/ b <= x [muIPV] := by {
+  n1_ind b {
+    zero =>
+      intro x;
+      intro hx;
+      right
+      exact n1_le_zero(x)
+  | succ m ih =>
+      intro x;
+      intro hx;
+      cases_or n1_zero_or_succ_pred(x) {
+        hx0 =>
+          left
+          rw hx0
+          exact n1_le_zero(succ(m))
+      | hxs =>
+          have hpx_a : pred(x) <= a := by {
+            trans_sub x {
+              exact pred_le(x)
+            } {
+              exact hx
+            }
+          }
+          have hdisj : pred(x) <= m \/ m <= pred(x) := by {
+            apply ih(pred(x)) {
+              exact hpx_a
+            }
+          }
+          cases_or hdisj {
+            h1 =>
+              left
+              rw hxs
+              apply n1_sub_succ_mono(m, pred(x)) {
+                exact h1
+              }
+          | h2 =>
+              right
+              rw hxs
+              apply n1_sub_succ_mono(pred(x), m) {
+                exact h2
+              }
+          }
+      }
+  }
+}
+
+theorem n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a [muIPV] := by {
+  have hall : forall (x : N1 <= a), x <= b \/ b <= x := n1_le_total_bounded(b, a);
+  apply hall(a) {
+    refl
+  }
+}
+
+theorem dyadic_max_norm_le (a : W2) (b : W2) : |dyadic_max(a, b)| <= |a| + |b| [muIPV] := by {
+  cases dyadic_lt(a, b) {
+    ff =>
+      trans_sub |a| {
+        simp
+        refl
+      } {
+        exact le_add_r(|a|, |b|)
+      }
+  | tt =>
+      trans_sub |b| {
+        simp
+        refl
+      } {
+        exact le_add_l(|a|, |b|)
+      }
+  }
+}
+
+theorem dyadic_succ_zero : dyadic_succ(dyadic_zero) = cons(ff, nil[Two]) [muIPV] := by {
+  trans case fst(dyadic_inc_step(nil[Two])) { inl u => snd(dyadic_inc_step(nil[Two])) | inr u => cons(ff, snd(dyadic_inc_step(nil[Two]))) } {
+    refl
+  } {
+    rw dyadic_inc_step_nil
+    simp_eq
+  }
+}
+
+theorem dyadic_zero_or_pos_witness (w : W2) :
+  exists (b : Two), (w = dyadic_zero -> b = ff) /\ (w != dyadic_zero -> b = tt) [muIPV] := by {
+  by_cases (w = dyadic_zero) {
+    hz =>
+      exists ff
+      split {
+        intro _;
+        refl
+      } {
+        intro hne;
+        exfalso
+        apply hne {
+          exact hz
+        }
+      }
+  | hnz =>
+      exists tt
+      split {
+        intro hz;
+        exfalso
+        apply hnz {
+          exact hz
+        }
+      } {
+        intro _;
+        refl
+      }
+  }
+}

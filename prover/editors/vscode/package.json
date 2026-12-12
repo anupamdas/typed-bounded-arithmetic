@@ -1,0 +1,57 @@
+{
+  "name": "mupv-vscode",
+  "displayName": "muPV Bounded Arithmetic",
+  "description": "Syntax highlighting, goal-hole diagnostics, Theorem 2.11 bound hover, and LSP integration for .mupv files",
+  "version": "0.1.0",
+  "publisher": "typed-bounded-arithmetic",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:mupv"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "mupv",
+        "aliases": [
+          "muPV",
+          "mupv"
+        ],
+        "extensions": [
+          ".mupv"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "mupv",
+        "scopeName": "source.mupv",
+        "path": "./syntaxes/mupv.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "muPV",
+      "properties": {
+        "mupv.executablePath": {
+          "type": "string",
+          "default": "mupv",
+          "description": "Path to the mupv binary."
+        },
+        "mupv.includeDirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional -I include directories passed to `mupv lsp`."
+        }
+      }
+    }
+  }
+}

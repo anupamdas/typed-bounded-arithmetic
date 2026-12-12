@@ -1,0 +1,95 @@
+// Section 8 Case Study II: SAT Self-Reducibility & Karp-Lipton KPT Protocol.
+// Combines constructive [muIPV] local self-reducibility soundness and clause-witness
+// extraction with a classical [muPV] 2-round KPT Student-Teacher SAT-advice theorem.
+module karp_lipton_kpt
+
+import std.bool
+import std.tally
+import std.list
+import std.prop
+
+def sr_branch_ff (env : W2) : W2 := cons(ff, env)
+
+def sr_branch_tt (env : W2) : W2 := cons(tt, env)
+
+// Single-step SAT decision-to-search selector along wire 0.
+def cand_sat_step (phi : CNF3) (env : W2) : W2 :=
+  case eval_cnf3(sr_branch_tt(env), phi) {
+    inl u => sr_branch_ff(env)
+  | inr u => sr_branch_tt(env)
+  }
+
+// Cook-Krajicek local self-reducibility discrepancy predicate (Delta^sub_0).
+def local_sr_err (phi : CNF3) (env : W2) (oracle_ans : Two) : Two :=
+  band(
+    oracle_ans,
+    bnot(bor(eval_cnf3(sr_branch_tt(env), phi), eval_cnf3(sr_branch_ff(env), phi)))
+  )
+
+// Constructive [muIPV] verification that absence of LocalErr validates the candidate step.
+theorem self_red_local_err_sound (phi : CNF3) (env : W2) (oracle_ans : Two) :
+  oracle_ans = tt ->
+  local_sr_err(phi, env, oracle_ans) = ff ->
+  eval_cnf3(cand_sat_step(phi, env), phi) = tt [muIPV] := by {
+  intro h_or h_noerr;
+  cases eval_cnf3(sr_branch_tt(env), phi) as h_tt {
+    ff =>
+      simp
+      cases eval_cnf3(sr_branch_ff(env), phi) as h_ff {
+        ff =>
+          have htf : tt = ff := by {
+            rw <- h_noerr
+            rw h_or
+            rw h_tt
+            rw h_ff
+            simp_eq
+          }
+          discriminate
+      | tt =>
+          refl
+      }
+  | tt =>
+      simp
+      exact h_tt
+  }
+}
+
+// Constructive [muIPV] ground decidability check on a 1-clause SAT self-reduction step.
+theorem self_red_ground_check :
+  local_sr_err(nil[Clause3], nil[Two], ff) = ff /\
+  eval_clause3(cons(tt, nil[Two]), ((0, tt), ((0, ff), (0, ff)))) = tt [muIPV] := by {
+  decide
+}
+
+// Constructive [muIPV] Pi_2 witness: if the candidate self-reduction assignment falsifies `phi`,
+// extract an explicit falsified 3-CNF clause `c <= phi`.
+theorem self_red_err_or_clause_witness (phi : CNF3) (env : W2) :
+  exists (c : Clause3),
+    eval_cnf3(cand_sat_step(phi, env), phi) = ff ->
+    (c <= phi /\ eval_clause3(cand_sat_step(phi, env), c) = ff) [muIPV] := by {
+  exact cnf3_unsat_clause_witness(cand_sat_step(phi, env), phi)
+}
+
+// Classical [muPV] 2-round KPT Student-Teacher SAT-advice witnessing theorem:
+// Student Round 1 guesses default assignment `env_default`; if Teacher answers with any
+// counterexample satisfying assignment `env_star` while `env_default` fails, Round 2 adopts `env_star`.
+theorem karp_lipton_sat_kpt (env_default : W2) (phi : CNF3) :
+  exists (env : W2), forall (env_star : W2),
+    eval_cnf3(env_star, phi) = tt -> eval_cnf3(env, phi) = tt [muPV] := by {
+  by_lem (exists (w : W2), eval_cnf3(w, phi) = tt) {
+    h_sat =>
+      cases_exists h_sat { (w, hw) =>
+        exists w
+        intro env_star hs;
+        exact hw
+      }
+  | h_unsat =>
+      exists env_default
+      intro env_star hs;
+      exfalso
+      apply h_unsat {
+        exists env_star
+        exact hs
+      }
+  }
+}

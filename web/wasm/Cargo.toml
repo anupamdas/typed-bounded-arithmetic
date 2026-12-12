@@ -1,0 +1,17 @@
+[package]
+name = "mupv-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency WebAssembly bridge for the mupv-prover bounded arithmetic proof assistant"
+
+[lib]
+name = "mupv_wasm"
+crate-type = ["cdylib"]
+
+[dependencies]
+mupv-prover = { path = "../../prover" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

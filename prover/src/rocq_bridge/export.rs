@@ -298,6 +298,238 @@ fn fmt_kproof(p: &KProof) -> Result<String, KernelError> {
     })
 }
 
+fn collect_kproof_lemmas(p: &KProof, out: &mut Vec<usize>) {
+    let mut stack = vec![p];
+    while let Some(cur) = stack.pop() {
+        match cur {
+            KProof::Ax(_) | KProof::Hyp(_) | KProof::TopI | KProof::EqI(_) | KProof::Lem(_) => {}
+            KProof::Lemma(lid, _) => out.push(*lid),
+            KProof::BotE(_, p0)
+            | KProof::AndE1(p0)
+            | KProof::AndE2(p0)
+            | KProof::OrI1(p0, _)
+            | KProof::OrI2(_, p0)
+            | KProof::ImpI(_, p0)
+            | KProof::ForallI(_, p0)
+            | KProof::ForallE(p0, _)
+            | KProof::ExistsI(_, _, _, p0)
+            | KProof::EqSym(p0) => stack.push(p0),
+            KProof::AndI(a, b)
+            | KProof::ImpE(a, b)
+            | KProof::ExistsE(_, a, b)
+            | KProof::EqE(_, a, b)
+            | KProof::EqTrans(a, b)
+            | KProof::SumCases {
+                left_branch: a,
+                right_branch: b,
+                ..
+            } => {
+                stack.push(a);
+                stack.push(b);
+            }
+            KProof::OrE(a, b, c) => {
+                stack.push(a);
+                stack.push(b);
+                stack.push(c);
+            }
+        }
+    }
+}
+
+fn remap_kproof_lemmas(p: &KProof, map: &[Option<usize>]) -> Result<KProof, String> {
+    Ok(match p {
+        KProof::Ax(ax) => KProof::Ax(ax.clone()),
+        KProof::Hyp(n) => KProof::Hyp(*n),
+        KProof::Lemma(lid, args) => {
+            let new_id = map
+                .get(*lid)
+                .copied()
+                .flatten()
+                .ok_or_else(|| format!("slice_module_closure: unmapped lemma dependency {}", lid))?;
+            KProof::Lemma(new_id, args.clone())
+        }
+        KProof::TopI => KProof::TopI,
+        KProof::BotE(phi, p0) => {
+            KProof::BotE(phi.clone(), Box::new(remap_kproof_lemmas(p0, map)?))
+        }
+        KProof::AndI(a, b) => KProof::AndI(
+            Box::new(remap_kproof_lemmas(a, map)?),
+            Box::new(remap_kproof_lemmas(b, map)?),
+        ),
+        KProof::AndE1(p0) => KProof::AndE1(Box::new(remap_kproof_lemmas(p0, map)?)),
+        KProof::AndE2(p0) => KProof::AndE2(Box::new(remap_kproof_lemmas(p0, map)?)),
+        KProof::OrI1(p0, psi) => {
+            KProof::OrI1(Box::new(remap_kproof_lemmas(p0, map)?), psi.clone())
+        }
+        KProof::OrI2(phi, p0) => {
+            KProof::OrI2(phi.clone(), Box::new(remap_kproof_lemmas(p0, map)?))
+        }
+        KProof::OrE(a, b, c) => KProof::OrE(
+            Box::new(remap_kproof_lemmas(a, map)?),
+            Box::new(remap_kproof_lemmas(b, map)?),
+            Box::new(remap_kproof_lemmas(c, map)?),
+        ),
+        KProof::ImpI(phi, p0) => {
+            KProof::ImpI(phi.clone(), Box::new(remap_kproof_lemmas(p0, map)?))
+        }
+        KProof::ImpE(a, b) => KProof::ImpE(
+            Box::new(remap_kproof_lemmas(a, map)?),
+            Box::new(remap_kproof_lemmas(b, map)?),
+        ),
+        KProof::ForallI(sig, p0) => {
+            KProof::ForallI(sig.clone(), Box::new(remap_kproof_lemmas(p0, map)?))
+        }
+        KProof::ForallE(p0, t) => {
+            KProof::ForallE(Box::new(remap_kproof_lemmas(p0, map)?), t.clone())
+        }
+        KProof::ExistsI(sig, phi, t, p0) => KProof::ExistsI(
+            sig.clone(),
+            phi.clone(),
+            t.clone(),
+            Box::new(remap_kproof_lemmas(p0, map)?),
+        ),
+        KProof::ExistsE(psi, pex, pbody) => KProof::ExistsE(
+            psi.clone(),
+            Box::new(remap_kproof_lemmas(pex, map)?),
+            Box::new(remap_kproof_lemmas(pbody, map)?),
+        ),
+        KProof::EqI(t) => KProof::EqI(t.clone()),
+        KProof::EqE(phi, peq, psub) => KProof::EqE(
+            phi.clone(),
+            Box::new(remap_kproof_lemmas(peq, map)?),
+            Box::new(remap_kproof_lemmas(psub, map)?),
+        ),
+        KProof::Lem(phi) => KProof::Lem(phi.clone()),
+        KProof::EqSym(p0) => KProof::EqSym(Box::new(remap_kproof_lemmas(p0, map)?)),
+        KProof::EqTrans(a, b) => KProof::EqTrans(
+            Box::new(remap_kproof_lemmas(a, map)?),
+            Box::new(remap_kproof_lemmas(b, map)?),
+        ),
+        KProof::SumCases {
+            scrut,
+            motive,
+            left_branch,
+            right_branch,
+        } => KProof::SumCases {
+            scrut: scrut.clone(),
+            motive: motive.clone(),
+            left_branch: Box::new(remap_kproof_lemmas(left_branch, map)?),
+            right_branch: Box::new(remap_kproof_lemmas(right_branch, map)?),
+        },
+    })
+}
+
+/// Extract the transitive `KProof::Lemma` closure of `target_indices` with strictly ascending remapped lemma indices.
+pub fn slice_module_closure(
+    entries: &[KThmEntry],
+    target_indices: &[usize],
+) -> Result<Vec<KThmEntry>, String> {
+    for &idx in target_indices {
+        if idx >= entries.len() {
+            return Err(format!(
+                "slice_module_closure: target index {} out of bounds (len={})",
+                idx,
+                entries.len()
+            ));
+        }
+    }
+    let mut keep = vec![false; entries.len()];
+    let mut stack = target_indices.to_vec();
+    while let Some(idx) = stack.pop() {
+        if keep[idx] {
+            continue;
+        }
+        keep[idx] = true;
+        let mut deps = Vec::new();
+        collect_kproof_lemmas(&entries[idx].proof, &mut deps);
+        for dep in deps {
+            if dep >= idx {
+                return Err(format!(
+                    "slice_module_closure: theorem `{}` at index {} references non-preceding lemma {}",
+                    entries[idx].name, idx, dep
+                ));
+            }
+            if !keep[dep] {
+                stack.push(dep);
+            }
+        }
+    }
+
+    run_with_large_stack("mupv-slice-remap", || {
+        let mut map = vec![None; entries.len()];
+        let mut out = Vec::new();
+        for old_idx in 0..entries.len() {
+            if !keep[old_idx] {
+                continue;
+            }
+            let new_idx = out.len();
+            map[old_idx] = Some(new_idx);
+            let mut entry = entries[old_idx].clone();
+            entry.proof = remap_kproof_lemmas(&entry.proof, &map)?;
+            out.push(entry);
+        }
+        Ok(out)
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_with_large_stack<T: Send>(name: &str, f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .name(name.to_string())
+            .stack_size(64 * 1024 * 1024)
+            .spawn_scoped(s, f)
+            .expect("failed to spawn large-stack helper thread")
+            .join()
+            .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_with_large_stack<T>(_name: &str, f: impl FnOnce() -> T) -> T {
+    f()
+}
+
+/// Slice a module to the transitive dependency closure of `target_names`.
+pub fn slice_module_by_names(
+    entries: &[KThmEntry],
+    root_start_idx: usize,
+    target_names: &[String],
+) -> Result<Vec<KThmEntry>, String> {
+    if target_names.is_empty() {
+        return Err("slice_module_by_names: at least one target theorem name is required".to_string());
+    }
+    let root_start = root_start_idx.min(entries.len());
+    let root_slice = &entries[root_start..];
+    let mut idxs = Vec::with_capacity(target_names.len());
+    for tname in target_names {
+        let idx = if let Some(rel) = root_slice.iter().position(|t| t.name == *tname) {
+            root_start + rel
+        } else if let Some(abs) = entries.iter().position(|t| t.name == *tname) {
+            abs
+        } else {
+            let suffix = format!(".{}", tname);
+            let matches: Vec<usize> = entries[..root_start]
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| if t.name.ends_with(&suffix) { Some(i) } else { None })
+                .collect();
+            if matches.len() == 1 {
+                matches[0]
+            } else if matches.len() > 1 {
+                return Err(format!(
+                    "theorem `{}` is ambiguous across imported modules; use qualified `<module>.{}`",
+                    tname, tname
+                ));
+            } else {
+                return Err(format!("theorem `{}` not found in module", tname));
+            }
+        };
+        idxs.push(idx);
+    }
+    slice_module_closure(entries, &idxs)
+}
+
 fn sanitize_comment(s: &str) -> String {
     s.replace("(*", "( *").replace("*)", "* )")
 }
@@ -307,7 +539,7 @@ pub fn export_module_to_rocq(
     module_name: &str,
     entries: &[KThmEntry],
 ) -> Result<String, KernelError> {
-    let checked = check_module(entries)?;
+    let checked = run_with_large_stack("mupv-export-check", || check_module(entries))?;
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -321,7 +553,6 @@ pub fn export_module_to_rocq(
         "From MuPV Require Import Types Terms Semantics Formulas ProofSystems KernelChecker."
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "Definition exported_module : list kthm_entry := [");
 
     for (idx, (entry, chk)) in entries.iter().zip(checked.iter()).enumerate() {
         let budget_str = match entry.max_footprint {
@@ -329,10 +560,9 @@ pub fn export_module_to_rocq(
             None => format!("Some {}", fmt_footprint(chk.exported_footprint)),
         };
         let prf_str = fmt_kproof(&chk.expanded_proof)?;
-        let sep = if idx + 1 < checked.len() { ";" } else { "" };
         let _ = writeln!(
             out,
-            "  (* thm[{}]: {} (actual={}, exported={}) *)",
+            "(* thm[{}]: {} (actual={}, exported={}) *)",
             idx,
             sanitize_comment(&entry.name),
             chk.actual_footprint,
@@ -340,15 +570,30 @@ pub fn export_module_to_rocq(
         );
         let _ = writeln!(
             out,
-            "  {{| kthm_ctx := {}; kthm_goal := {}; kthm_budget := {}; kthm_proof := {} |}}{}",
+            "Local Definition exported_thm_{} : kthm_entry :=",
+            idx
+        );
+        let _ = writeln!(
+            out,
+            "  {{| kthm_ctx := {}; kthm_goal := {}; kthm_budget := {}; kthm_proof := {} |}}.",
             fmt_list(&entry.ctx, fmt_ty),
             fmt_kfm(&entry.goal),
             budget_str,
-            prf_str,
-            sep
+            prf_str
         );
+        let _ = writeln!(out);
     }
-    let _ = writeln!(out, "].");
+
+    if checked.is_empty() {
+        let _ = writeln!(out, "Definition exported_module : list kthm_entry := [].");
+    } else {
+        let _ = writeln!(out, "Definition exported_module : list kthm_entry := [");
+        for idx in 0..checked.len() {
+            let sep = if idx + 1 < checked.len() { ";" } else { "" };
+            let _ = writeln!(out, "  exported_thm_{}{}", idx, sep);
+        }
+        let _ = writeln!(out, "].");
+    }
     let _ = writeln!(out);
     let _ = writeln!(
         out,

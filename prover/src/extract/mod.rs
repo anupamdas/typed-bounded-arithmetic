@@ -81,16 +81,55 @@ pub fn extract_module_code(
     target: TargetLang,
     force_neg_trans: bool,
 ) -> Result<String, String> {
+    extract_program_code(mod_name, checked, 0, theorem_name, mode, target, force_neg_trans)
+}
+
+/// Extract either one named theorem or all extractable theorems from `checked[root_start_idx..]`
+/// while linking against prerequisite dependencies in `checked[..root_start_idx]`.
+pub fn extract_program_code(
+    mod_name: &str,
+    checked: &[CheckedThm],
+    root_start_idx: usize,
+    theorem_name: Option<&str>,
+    mode: ExtractionMode,
+    target: TargetLang,
+    force_neg_trans: bool,
+) -> Result<String, String> {
     let mut artifacts = Vec::new();
     let mut skipped = Vec::new();
+    let root_end = checked.len();
+    let root_start = root_start_idx.min(root_end);
+    let root_slice = &checked[root_start..];
     if let Some(tname) = theorem_name {
-        let idx = checked
-            .iter()
-            .position(|t| t.name == tname)
-            .ok_or_else(|| format!("theorem `{}` not found in module `{}`", tname, mod_name))?;
+        let idx = if let Some(rel) = root_slice.iter().position(|t| t.name == tname) {
+            root_start + rel
+        } else if let Some(abs) = checked.iter().position(|t| t.name == tname) {
+            abs
+        } else {
+            let suffix = format!(".{}", tname);
+            let matches: Vec<usize> = checked[..root_start]
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| if t.name.ends_with(&suffix) { Some(i) } else { None })
+                .collect();
+            if matches.len() == 1 {
+                matches[0]
+            } else if matches.len() > 1 {
+                return Err(format!(
+                    "theorem `{}` is ambiguous across imported modules of `{}`; use qualified `<module>.{}`",
+                    tname, mod_name, tname
+                ));
+            } else {
+                return Err(format!(
+                    "theorem `{}` not found in module `{}`",
+                    tname, mod_name
+                ));
+            }
+        };
         artifacts.push(extract_theorem(checked, idx, mode, force_neg_trans)?);
     } else {
-        for (idx, thm) in checked.iter().enumerate() {
+        for (rel, thm) in root_slice.iter().enumerate() {
+            let idx = root_start + rel;
             match extract_theorem(checked, idx, mode, force_neg_trans) {
                 Ok(art) => artifacts.push(art),
                 Err(reason) => {
