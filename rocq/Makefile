@@ -7,8 +7,11 @@ all: Makefile.coq
 Makefile.coq: _CoqProject
 	$(COQMAKEFILE) -f _CoqProject -o Makefile.coq
 
+kernel-checker: Makefile.coq
+	$(MAKE) -f Makefile.coq theories/KernelChecker.vo
+
 clean:
 	if [ -f Makefile.coq ]; then $(MAKE) -f Makefile.coq cleanall; fi
 	rm -f Makefile.coq Makefile.coq.conf .Makefile.coq.d .lia.cache .nia.cache
 
-.PHONY: all clean
+.PHONY: all clean kernel-checker

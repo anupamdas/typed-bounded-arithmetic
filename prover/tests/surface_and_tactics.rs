@@ -1,0 +1,233 @@
+use mupv_prover::format::{parse_module, print_module};
+use mupv_prover::kernel::{check_module, ty_n1, Footprint};
+use mupv_prover::rocq_bridge::{
+    default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
+};
+use mupv_prover::semantics::{
+    cost_poly, eval_cost, eval_ktm, eval_mpoly, size_poly, tally_to_nat, val_size,
+};
+use mupv_prover::surface::{parse_and_elaborate_expr, parse_and_elaborate_mupv};
+
+fn with_large_stack<F, T>(f: F) -> T
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(f)
+        .expect("spawn test thread with 16MB stack")
+        .join()
+        .expect("large-stack test thread panicked")
+}
+
+#[test]
+fn elaborate_and_roundtrip_tally_arith() {
+    with_large_stack(|| {
+        let src = include_str!("../examples/tally_arith.mupv");
+        let (mod_name, entries, checked) =
+            parse_and_elaborate_mupv(src).expect("tally_arith.mupv must elaborate and check");
+        assert_eq!(mod_name, "tally_arith");
+        assert_eq!(checked.len(), 7);
+        for thm in &checked {
+            assert_eq!(
+                thm.actual_footprint,
+                Footprint::mu_ipv(),
+                "expected `{}` to stay inside muIPV, got {}",
+                thm.name,
+                thm.actual_footprint
+            );
+        }
+
+        let sexpr = print_module(&mod_name, &entries);
+        let (rt_name, rt_entries) =
+            parse_module(&sexpr).expect("printed tally_arith sexpr must parse back");
+        assert_eq!(rt_name, "tally_arith");
+        let rt_checked = check_module(&rt_entries).expect("roundtripped tally_arith must check");
+        assert_eq!(rt_checked.len(), checked.len());
+        for (a, b) in checked.iter().zip(rt_checked.iter()) {
+            assert_eq!(a.name, b.name);
+            assert_eq!(a.actual_footprint, b.actual_footprint);
+            assert_eq!(a.exported_footprint, b.exported_footprint);
+        }
+
+        let rocq_src =
+            export_module_to_rocq(&mod_name, &entries).expect("Rocq export of tally_arith");
+        let coqc_out =
+            verify_with_coqc(&rocq_src, &default_rocq_theories_dir()).expect("coqc tally_arith");
+        assert!(
+            coqc_out.contains("Closed under the global context"),
+            "expected axiom-free coqc verification, got:\n{}",
+            coqc_out
+        );
+    });
+}
+
+#[test]
+fn elaborate_and_roundtrip_inductive_and_ph() {
+    with_large_stack(|| {
+        let src = include_str!("../examples/inductive_and_ph.mupv");
+        let (mod_name, entries, checked) =
+            parse_and_elaborate_mupv(src).expect("inductive_and_ph.mupv must elaborate and check");
+        assert_eq!(mod_name, "inductive_and_ph");
+        assert_eq!(checked.len(), 7);
+
+        let fp_of = |name: &str| {
+            checked
+                .iter()
+                .find(|t| t.name == name)
+                .unwrap_or_else(|| panic!("missing theorem `{}`", name))
+                .actual_footprint
+        };
+        assert_eq!(fp_of("bnot_involutive"), Footprint::mu_ipv());
+        assert_eq!(fp_of("empty_mu_exfalso"), Footprint::mu_ipv());
+        assert_eq!(fp_of("sub_refl_w2"), Footprint::mu_ipv());
+        assert_eq!(fp_of("sub_ind_refl_n1"), Footprint::mu_ipv());
+        assert_eq!(fp_of("map_id_w2"), Footprint::mu_ipv());
+        assert_eq!(fp_of("sigma1_pos_self_witness"), Footprint::mu_isi2(1));
+        assert_eq!(fp_of("classical_zero_or_nonzero"), Footprint::mu_pv());
+
+        let sexpr = print_module(&mod_name, &entries);
+        let (rt_name, rt_entries) =
+            parse_module(&sexpr).expect("printed inductive_and_ph sexpr must parse back");
+        assert_eq!(rt_name, "inductive_and_ph");
+        let rt_checked =
+            check_module(&rt_entries).expect("roundtripped inductive_and_ph must check");
+        assert_eq!(rt_checked.len(), checked.len());
+
+        let rocq_src =
+            export_module_to_rocq(&mod_name, &entries).expect("Rocq export of inductive_and_ph");
+        let coqc_out =
+            verify_with_coqc(&rocq_src, &default_rocq_theories_dir()).expect("coqc inductive_and_ph");
+        assert!(
+            coqc_out.contains("Closed under the global context"),
+            "expected axiom-free coqc verification, got:\n{}",
+            coqc_out
+        );
+    });
+}
+
+#[test]
+fn surface_expr_eval_and_cobham_bounds() {
+    let (tm1, ty1) = parse_and_elaborate_expr(&[], "(2 + 3) * 4")
+        .expect("arithmetic surface expression must elaborate");
+    assert_eq!(ty1, ty_n1());
+    let val1 = eval_ktm(&[], &tm1);
+    assert_eq!(tally_to_nat(&val1), Some(20));
+    let sp1 = size_poly(&tm1);
+    let cp1 = cost_poly(&tm1);
+    assert!(val_size(&val1) <= eval_mpoly(&[], &sp1));
+    assert!(eval_cost(&[], &tm1) <= eval_mpoly(&[], &cp1));
+
+    let (tm2, ty2) = parse_and_elaborate_expr(&[], "|cons(tt, cons(ff, nil[Two]))|")
+        .expect("norm over W2 list surface expression must elaborate");
+    assert_eq!(ty2, ty_n1());
+    let val2 = eval_ktm(&[], &tm2);
+    let sp2 = size_poly(&tm2);
+    let cp2 = cost_poly(&tm2);
+    assert!(val_size(&val2) >= 1);
+    assert!(val_size(&val2) <= eval_mpoly(&[], &sp2));
+    assert!(eval_cost(&[], &tm2) <= eval_mpoly(&[], &cp2));
+}
+
+#[test]
+fn reject_surface_and_tactic_errors() {
+    // 1. Unbound variable reports a non-zero source Span.
+    let err_unbound = parse_and_elaborate_mupv(
+        r#"
+module bad_unbound
+theorem t (n : N1) : n = m [muIPV] := by { refl }
+"#,
+    )
+    .expect_err("unbound variable `m` must be rejected");
+    assert!(err_unbound.span.line >= 3);
+    assert!(err_unbound.span.col >= 1);
+
+    // 2. Type mismatch in term/equality is rejected.
+    let err_ty = parse_and_elaborate_mupv(
+        r#"
+module bad_ty
+theorem t (n : N1) : n = tt [muIPV] := by { refl }
+"#,
+    )
+    .expect_err("comparing N1 and Two must fail sort inference");
+    assert!(err_ty.span.line >= 3);
+
+    // 3. `rw` when pattern does not occur in goal is rejected.
+    let err_rw = parse_and_elaborate_mupv(
+        r#"
+module bad_rw
+theorem t (n : N1) : n = n [muIPV] := by {
+  have h : 0 + 0 = 0 := by { simp_eq }
+  rw h
+  refl
+}
+"#,
+    )
+    .expect_err("`rw` with absent LHS must be rejected");
+    assert!(
+        err_rw.message.contains("does not occur"),
+        "unexpected error for absent `rw`: {}",
+        err_rw
+    );
+
+    // 4. `by_lem` inside a theorem with `[muIPV]` budget is rejected.
+    let err_lem = parse_and_elaborate_mupv(
+        r#"
+module bad_lem
+theorem t (n : N1) : n = 0 \/ n != 0 [muIPV] := by {
+  by_lem (n = 0) {
+    h0 => left; exact h0
+  | hneq => right; exact hneq
+  }
+}
+"#,
+    )
+    .expect_err("classical LEM under muIPV budget must be rejected");
+    assert!(err_lem.message.contains("footprint") || err_lem.message.contains("budget"));
+
+    // 5. `n1_ind` on an unbounded existential over W2 is rejected even under [muS2(1)].
+    let err_unbounded = parse_and_elaborate_mupv(
+        r#"
+module bad_unbounded
+theorem t (n : N1) : exists (w : W2), n = n [muS2(1)] := by {
+  n1_ind n {
+    zero => exists nil[Two]; refl
+  | succ k ih => exists nil[Two]; refl
+  }
+}
+"#,
+    )
+    .expect_err("induction on unbounded W2 existential must be rejected");
+    assert!(
+        err_unbounded.message.contains("induction")
+            || err_unbounded.message.contains("Sigma")
+            || err_unbounded.message.contains("Delta")
+            || err_unbounded.message.contains("budget")
+            || err_unbounded.message.contains("footprint"),
+        "unexpected error for unbounded existential induction: {}",
+        err_unbounded
+    );
+
+    // 6. Non-positive implication inside `n1_ind` under `[muIS2(1)]` budget is rejected.
+    let err_nonpos = parse_and_elaborate_mupv(
+        r#"
+module bad_nonpos
+theorem t (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) [muIS2(1)] := by {
+  n1_ind n {
+    zero => intro h; refl
+  | succ k ih => intro h; refl
+  }
+}
+"#,
+    )
+    .expect_err("non-positive implication under muIS2(1) must be rejected");
+    assert!(
+        err_nonpos.message.contains("Sigma")
+            || err_nonpos.message.contains("positive")
+            || err_nonpos.message.contains("budget")
+            || err_nonpos.message.contains("classical"),
+        "unexpected error for non-positive muIS2 induction: {}",
+        err_nonpos
+    );
+}

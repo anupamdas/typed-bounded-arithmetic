@@ -1,0 +1,68 @@
+// Showcase Phase 2 surface library: multi-sorted types, functorial map,
+// positive Sigma^prec_1 induction (muIS2(1)), and classical LEM (muPV).
+module inductive_and_ph
+
+type EmptyMu := mu X. X
+
+def bnot (b : Two) : Two :=
+  case b {
+    inl u => tt
+  | inr u => ff
+  }
+
+theorem bnot_involutive (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      simp_eq
+  | inr u =>
+      rw ax_d1_one(u)
+      simp_eq
+  }
+}
+
+theorem empty_mu_exfalso (e : EmptyMu) (n : N1) : n = 0 [muIPV] := by {
+  exfalso
+  exact ax_d1_zero(emp_zero[EmptyMu](e))
+}
+
+theorem sub_refl_w2 (w : W2) : w <= w [muIPV] := by {
+  refl
+}
+
+theorem sub_ind_refl_n1 (n : N1) : n <= n [muIPV] := by {
+  sub_ind n { (x, hbx, ih) => refl }
+}
+
+theorem map_id_w2 (w : W2) : map[A : Two => List(A)](w, b => b) = w [muIPV] := by {
+  list_ind w {
+    nil => simp_eq
+  | cons h t ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem sigma1_pos_self_witness (n : N1) : exists (m : N1 <=_norm n), m = n [muIS2(1)] := by {
+  n1_ind n {
+    zero =>
+      bexists 0 { refl } { refl }
+  | succ k ih =>
+      bcases_exists ih { (m, hb, heq) =>
+        bexists succ(m) {
+          rw heq
+          refl
+        } {
+          cong (x => succ(x)) heq
+        }
+      }
+  }
+}
+
+theorem classical_zero_or_nonzero (n : N1) : n = 0 \/ n != 0 [muPV] := by {
+  by_lem (n = 0) {
+    h0 => left; exact h0
+  | hneq => right; exact hneq
+  }
+}

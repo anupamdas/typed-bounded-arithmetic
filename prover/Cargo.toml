@@ -1,0 +1,15 @@
+[package]
+name = "mupv-prover"
+version = "0.1.0"
+edition = "2021"
+description = "Proof checker, evaluator, polynomial complexity inspector, and Rocq certificate bridge for multi-sorted bounded arithmetic (muIPV, muPV, muIS^i_2, muS^i_2)"
+
+[lib]
+name = "mupv_prover"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mupv"
+path = "src/main.rs"
+
+[dependencies]
