@@ -1,0 +1,69 @@
+// Showcase Phase 2 surface library: tally-integer (N1) arithmetic in muIPV.
+module tally_arith
+
+def pred (n : N1) : N1 :=
+  case out(n) {
+    inl u => 0
+  | inr m => m
+  }
+
+theorem pred_succ (n : N1) : pred(succ(n)) = n [muIPV] := by {
+  simp_eq
+}
+
+theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+  n1_ind n {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
+  n1_ind m {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem add_comm (m : N1) (n : N1) : m + n = n + m [muIPV] := by {
+  n1_ind m {
+    zero =>
+      simp
+      rw add_n_zero(n)
+      refl
+  | succ k ih =>
+      simp
+      rw ih
+      rw add_succ_r(n, k)
+      refl
+  }
+}
+
+theorem add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) [muIPV] := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem mul_n_zero (n : N1) : n * 0 = 0 [muIPV] := by {
+  n1_ind n {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      exact ih
+  }
+}
+
+theorem concrete_eval_20 : (2 + 3) * 4 = 20 [muIPV] := by {
+  simp_eq
+}

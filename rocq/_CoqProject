@@ -5,6 +5,7 @@ theories/Semantics.v
 theories/Formulas.v
 theories/ProofSystems.v
 theories/BasicTheory.v
+theories/KernelChecker.v
 theories/ExamplesFP.v
 theories/SerializationFP.v
 theories/FPCompleteness.v

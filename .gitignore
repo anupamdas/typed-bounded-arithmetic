@@ -36,3 +36,6 @@ rocq/.Makefile.coq.d
 .DS_Store
 *~
 *.swp
+
+# Rust prover build artifacts
+/prover/target/

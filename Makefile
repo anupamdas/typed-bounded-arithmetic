@@ -1,16 +1,27 @@
 PAPER_DIR := paper
 ROCQ_DIR := rocq
+PROVER_DIR := prover
 MAIN_TEX := $(PAPER_DIR)/main.tex
 MAIN_PDF := $(PAPER_DIR)/main.pdf
 
-.PHONY: all paper rocq clean distclean
+.PHONY: all paper rocq rocq-kernel prover test-prover clean distclean
 
-all: paper rocq
+all: paper rocq prover
 
 paper: $(MAIN_PDF)
 
 rocq:
 	$(MAKE) -C $(ROCQ_DIR)
+
+rocq-kernel:
+	$(MAKE) -C $(ROCQ_DIR) kernel-checker
+
+prover:
+	cargo build --manifest-path $(PROVER_DIR)/Cargo.toml
+
+test-prover:
+	$(MAKE) rocq-kernel
+	cargo test --manifest-path $(PROVER_DIR)/Cargo.toml
 
 $(MAIN_PDF): $(MAIN_TEX) $(PAPER_DIR)/references.bib
 	@if command -v latexmk >/dev/null 2>&1; then \
@@ -37,3 +48,4 @@ distclean:
 		$(MAKE) clean && rm -f $(MAIN_PDF); \
 	fi
 	$(MAKE) -C $(ROCQ_DIR) clean
+	cargo clean --manifest-path $(PROVER_DIR)/Cargo.toml

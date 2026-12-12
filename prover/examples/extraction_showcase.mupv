@@ -1,0 +1,295 @@
+// Showcase Phase 3 (Layer 4): Program Extraction across muIPV, muIS^1_2, muPV (Pi_2 & KPT), and muS^1_2.
+module extraction_showcase
+
+def bnot (b : Two) : Two :=
+  case b {
+    inl u => tt
+  | inr u => ff
+  }
+
+def w2_head_is_tt (w : W2) : Two :=
+  case out(w) {
+    inl u => ff
+  | inr p => fst(p)
+  }
+
+def pred_n1 (n : N1) : N1 :=
+  case out(n) {
+    inl u => 0
+  | inr m => m
+  }
+
+// ---- Helper N1 arithmetic & substructure lemmas (muIPV, skipped as Pi_1 in Auto extract) ----
+
+theorem n1_le_succ (x : N1) : x <= succ(x) [muIPV] := by {
+  apply ax_s4(N1, x, inr[One, N1](x)) {
+    right
+    apply ax_s3_r(One, x, x) {
+      right
+      refl
+    }
+  }
+}
+
+theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+  n1_ind n {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
+  n1_ind m {
+    zero => simp_eq
+  | succ k ih =>
+      simp
+      rw ih
+      refl
+  }
+}
+
+theorem n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 [muIPV] := by {
+  intro h;
+  have hdisj : a = 0 \/ a <= inl[One, N1](()) := by {
+    apply ax_s4(N1, a, inl[One, N1](())) {
+      exact h
+    }
+  }
+  cases_or hdisj {
+    heq => exact heq
+  | hsub =>
+      have hinl : a <= () := by {
+        have h3 : bot \/ a <= () := by {
+          apply ax_s3_l(N1, a, ()) {
+            exact hsub
+          }
+        }
+        cases_or h3 {
+          hbot => exfalso; exact hbot
+        | h1 => exact h1
+        }
+      }
+      exfalso
+      apply ax_s1(a) {
+        exact hinl
+      }
+  }
+}
+
+theorem n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <= b [muIPV] := by {
+  intro h;
+  have h1 : a = succ(b) \/ a <= inr[One, N1](b) := by {
+    apply ax_s4(N1, a, inr[One, N1](b)) {
+      exact h
+    }
+  }
+  cases_or h1 {
+    heq => left; exact heq
+  | hr =>
+      have h2 : bot \/ a <= b := by {
+        apply ax_s3_r(One, a, b) {
+          exact hr
+        }
+      }
+      cases_or h2 {
+        hbot => exfalso; exact hbot
+      | hsub => right; exact hsub
+      }
+  }
+}
+
+theorem n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) [muIPV] := by {
+  n1_ind b {
+    zero =>
+      intro h;
+      have ha0 : a = 0 := by {
+        apply n1_zero_sub_elim(a) {
+          exact h
+        }
+      }
+      rw ha0
+      refl
+  | succ k ih =>
+      intro h;
+      have hdisj : a = succ(k) \/ a <= k := by {
+        apply n1_sub_succ_elim(a, k) {
+          exact h
+        }
+      }
+      cases_or hdisj {
+        heq =>
+          rw heq
+          refl
+      | hsub =>
+          trans_sub succ(k) {
+            apply ih {
+              exact hsub
+            }
+          } {
+            exact n1_le_succ(succ(k))
+          }
+      }
+  }
+}
+
+// ---- 1. Constructive muIPV Pi_2 witnessing theorems ----
+
+theorem bnot_inverse (b : Two) : exists (c : Two), bnot(c) = b [muIPV] := by {
+  cases_sum b {
+    inl u =>
+      exists tt
+      rw ax_d1_one(u)
+      simp_eq
+  | inr u =>
+      exists ff
+      rw ax_d1_one(u)
+      simp_eq
+  }
+}
+
+theorem pred_decomp (n : N1) : exists (m : N1 <= n), n = 0 \/ n = succ(m) [muIPV] := by {
+  n1_ind n {
+    zero => bexists 0 { refl } { left; refl }
+  | succ k ih => bexists k { exact n1_le_succ(k) } { right; refl }
+  }
+}
+
+// ---- 2. Intuitionistic muIS^1_2 polynomial-time DP witnessing ----
+
+theorem double_norm_witness (n : N1) : exists (d : N1 <=_norm n + n), d = n + n [muIS2(1)] := by {
+  n1_ind n {
+    zero =>
+      bexists 0 {
+        have h0 : 0 + 0 = 0 := by { simp_eq }
+        rw h0
+        refl
+      } { simp_eq }
+  | succ k ih =>
+      bcases_exists ih { (d, hb, heq) =>
+        bexists succ(succ(d)) {
+          have heqn : |succ(succ(d))| = |succ(k) + succ(k)| := by {
+            rw heq
+            simp
+            rw add_succ_r(k, k)
+            simp_eq
+          }
+          rw heqn
+          refl
+        } {
+          simp
+          rw add_succ_r(k, k)
+          cong (x => succ(succ(x))) heq
+        }
+      }
+  }
+}
+
+// ---- 3. Classical muPV Pi_2 & constant-round KPT witnessing ----
+
+theorem classical_zero_flag (n : N1) : exists (b : Two), (n = 0 -> b = tt) /\ (n != 0 -> b = ff) [muPV] := by {
+  by_lem (n = 0) {
+    h0 =>
+      exists tt
+      split {
+        intro hu;
+        refl
+      } {
+        intro hneq;
+        exfalso
+        apply hneq {
+          exact h0
+        }
+      }
+  | hneq =>
+      exists ff
+      split {
+        intro h0;
+        exfalso
+        apply hneq {
+          exact h0
+        }
+      } {
+        intro hu;
+        refl
+      }
+  }
+}
+
+// Genuine 2-round KPT Student-Teacher protocol in muPV (delta0 classical reasoning):
+// Student Round 1 proposes `y1 = w`; if Teacher returns `z1` with `w2_head_is_tt(z1) = tt`
+// while `w2_head_is_tt(w) = ff`, Student Round 2 proposes `y2 = z1`.
+theorem kpt_drinker_w2 (w : W2) : exists (y : W2), forall (z : W2), w2_head_is_tt(z) = tt -> w2_head_is_tt(y) = tt [muPV] := by {
+  by_lem (exists (u : W2), w2_head_is_tt(u) = tt) {
+    h_ex =>
+      cases_exists h_ex { (u, hu) =>
+        exists u
+        intro z hz;
+        exact hu
+      }
+  | h_none =>
+      exists w
+      intro z hz;
+      exfalso
+      apply h_none {
+        exists z
+        exact hz
+      }
+  }
+}
+
+// ---- 4. Classical muS^1_2 (Classical, Si2(1)) polynomial-time DP witnessing (computes n / 2) ----
+
+theorem classical_s12_half_witness (n : N1) : exists (h : N1 <=_norm n), n = h + h \/ n = succ(h + h) [muS2(1)] := by {
+  n1_ind n {
+    zero =>
+      bexists 0 { refl } { left; simp_eq }
+  | succ k ih =>
+      bcases_exists ih { (h, hb, hpar) =>
+        by_lem (k = h + h) {
+          heven =>
+            bexists h {
+              have hmono : |k| <= |succ(k)| := by {
+                apply ax_s5_norm_mono(k, succ(k)) {
+                  exact n1_le_succ(k)
+                }
+              }
+              trans_sub |k| { exact hb } { exact hmono }
+            } {
+              right
+              cong (x => succ(x)) heven
+            }
+        | hnoteven =>
+            have hodd : k = succ(h + h) := by {
+              cases_or hpar {
+                heq =>
+                  exfalso
+                  apply hnoteven {
+                    exact heq
+                  }
+              | hs => exact hs
+              }
+            }
+            bexists succ(h) {
+              have hsh : |succ(h)| = succ(succ(|h|)) := by { simp_eq }
+              have hsk : |succ(k)| = succ(succ(|k|)) := by { simp_eq }
+              rw hsh
+              rw hsk
+              apply n1_sub_succ_mono(succ(|k|), succ(|h|)) {
+                apply n1_sub_succ_mono(|k|, |h|) {
+                  exact hb
+                }
+              }
+            } {
+              left
+              rw hodd
+              simp
+              rw add_succ_r(h, h)
+              refl
+            }
+        }
+      }
+  }
+}

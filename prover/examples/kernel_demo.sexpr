@@ -1,0 +1,54 @@
+; Showcase certificate module spanning muIPV, muPV, and muS^1_2
+(module kernel_demo
+  ; 1. Empty sort exfalso in muIPV
+  (theorem bot_from_zero
+    :ctx (0)
+    :goal bot
+    :max-footprint muIPV
+    :proof (ax (d1-zero (var 0))))
+
+  ; 2. Remark 2.5: Canonical emptiness destructor emp(mu X. X) derives bot in muIPV
+  (theorem remark_2_5_empty_mu
+    :ctx ((mu X0))
+    :goal bot
+    :max-footprint muIPV
+    :proof (ax (d1-zero (emp (mu X0)))))
+
+  ; 3. Tally addition left-identity (0 + n = n) in muIPV
+  (theorem add_zero_n
+    :ctx (n1)
+    :goal (eq n1 (add zero-n1 (var 0)) (var 0))
+    :max-footprint muIPV
+    :proof (ax (n1-add-zero (var 0))))
+
+  ; 4. Symmetry macro + named lemma reuse (n = 0 + n) in muIPV
+  (theorem n_eq_add_zero_n
+    :ctx (n1)
+    :goal (eq n1 (var 0) (add zero-n1 (var 0)))
+    :max-footprint muIPV
+    :proof (eq-sym (lemma add_zero_n ((var 0)))))
+
+  ; 5. SumCases macro elimination on Boolean sort 2 := 1 + 1 in muIPV
+  (theorem bool_case_unit_id
+    :ctx (two)
+    :goal (eq 1 (case (var 0) unit unit) unit)
+    :max-footprint muIPV
+    :proof
+      (sum-cases (var 0)
+        (eq 1 (case (var 0) unit unit) unit)
+        (ax (d3-beta-l 1 (var 0) unit unit))
+        (ax (d3-beta-r 1 (var 0) unit unit))))
+
+  ; 6. Classical Law of Excluded Middle in muPV
+  (theorem classical_lem_eq_n1
+    :ctx (n1 n1)
+    :goal (or (eq n1 (var 0) (var 1)) (not (eq n1 (var 0) (var 1))))
+    :max-footprint muPV
+    :proof (lem (eq n1 (var 0) (var 1))))
+
+  ; 7. Bounded Sigma^prec_1 induction instance in muS^1_2
+  (theorem si2_sigma1_ind_instance
+    :ctx (n1)
+    :goal (subind classical n1 n1 (var 0) (bexists-prec n1 (var 0) (eq n1 (var 0) (var 0))))
+    :max-footprint (muS2 1)
+    :proof (ax (si2-ind 1 n1 (var 0) (bexists-prec n1 (var 0) (eq n1 (var 0) (var 0)))))))
