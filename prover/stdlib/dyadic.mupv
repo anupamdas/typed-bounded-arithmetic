@@ -1,4 +1,4 @@
-// Standard library dyadic binary numerals (MSB-first W2 = List(Two)) in intuitionistic muIPV.
+// Standard library dyadic binary numerals (MSB-first W2 = List(Two)) in intuitionistic IPV.
 // Implements Example 4.3 & Section 7.3: nil[Two] represents 0 (empty dyadic string),
 // cons(ff, w) prepends digit '0' (1), cons(tt, w) prepends digit '1' (2).
 module std_dyadic
@@ -95,7 +95,7 @@ def dyadic_max (a : W2) (b : W2) : W2 :=
   | inr u => b
   }
 
-theorem pair_two_norm_eq (p : Two * W2) : |p| = succ(succ(succ(|snd(p)|))) [muIPV] := by {
+theorem [IPV] pair_two_norm_eq (p : Two * W2) : |p| = succ(succ(succ(|snd(p)|))) := by {
   trans |(fst(p), snd(p))| {
     cong (q => |q|) ax_d2_eta(p)
   } {
@@ -105,7 +105,7 @@ theorem pair_two_norm_eq (p : Two * W2) : |p| = succ(succ(succ(|snd(p)|))) [muIP
   }
 }
 
-theorem tt_pair_norm_mono (u : W2) (v : W2) : |u| <= |v| -> |(tt, u)| <= |(tt, v)| [muIPV] := by {
+theorem [IPV] tt_pair_norm_mono (u : W2) (v : W2) : |u| <= |v| -> |(tt, u)| <= |(tt, v)| := by {
   intro h;
   simp
   apply n1_sub_succ_mono(succ(succ(|v|)), succ(succ(|u|))) {
@@ -117,8 +117,8 @@ theorem tt_pair_norm_mono (u : W2) (v : W2) : |u| <= |v| -> |(tt, u)| <= |(tt, v
   }
 }
 
-theorem inc_pair_step_norm (b : Two) (p : Two * W2) (w : W2) :
-  |p| <= |(tt, w)| -> |inc_pair_step(b, p)| <= |(tt, cons(b, w))| [muIPV] := by {
+theorem [IPV] inc_pair_step_norm (b : Two) (p : Two * W2) (w : W2) :
+  |p| <= |(tt, w)| -> |inc_pair_step(b, p)| <= |(tt, cons(b, w))| := by {
   intro hp;
   have hlen : |snd(p)| <= |w| := by {
     have hraw : succ(succ(succ(|snd(p)|))) <= succ(succ(succ(|w|))) := by {
@@ -148,8 +148,8 @@ theorem inc_pair_step_norm (b : Two) (p : Two * W2) (w : W2) :
   n1_linarith
 }
 
-theorem dyadic_inc_step_at_nil (bnd : Two * W2) :
-  |(tt, nil[Two])| <= |bnd| -> dyadic_inc_step_at(nil[Two], bnd) = (tt, nil[Two]) [muIPV] := by {
+theorem [IPV] dyadic_inc_step_at_nil (bnd : Two * W2) :
+  |(tt, nil[Two])| <= |bnd| -> dyadic_inc_step_at(nil[Two], bnd) = (tt, nil[Two]) := by {
   intro hb;
   unfold_iter {
     trans_sub |(tt, nil[Two])| {
@@ -162,8 +162,8 @@ theorem dyadic_inc_step_at_nil (bnd : Two * W2) :
   simp_eq
 }
 
-theorem dyadic_inc_step_at_norm_le (u : W2) (bnd : Two * W2) :
-  |(tt, u)| <= |bnd| -> |dyadic_inc_step_at(u, bnd)| <= |(tt, u)| [muIPV] := by {
+theorem [IPV] dyadic_inc_step_at_norm_le (u : W2) (bnd : Two * W2) :
+  |(tt, u)| <= |bnd| -> |dyadic_inc_step_at(u, bnd)| <= |(tt, u)| := by {
   list_ind u {
     nil =>
       intro hb;
@@ -214,9 +214,9 @@ theorem dyadic_inc_step_at_norm_le (u : W2) (bnd : Two * W2) :
   }
 }
 
-theorem dyadic_inc_step_at_cons (h : Two) (t : W2) (bnd : Two * W2) :
+theorem [IPV] dyadic_inc_step_at_cons (h : Two) (t : W2) (bnd : Two * W2) :
   |(tt, cons(h, t))| <= |bnd| ->
-  dyadic_inc_step_at(cons(h, t), bnd) = inc_pair_step(h, dyadic_inc_step_at(t, bnd)) [muIPV] := by {
+  dyadic_inc_step_at(cons(h, t), bnd) = inc_pair_step(h, dyadic_inc_step_at(t, bnd)) := by {
   intro hb;
   have htb : |(tt, t)| <= |bnd| := by {
     trans_sub |(tt, cons(h, t))| {
@@ -246,9 +246,9 @@ theorem dyadic_inc_step_at_cons (h : Two) (t : W2) (bnd : Two * W2) :
   simp_eq
 }
 
-theorem dyadic_inc_step_at_irrelevance (u : W2) (b1 : Two * W2) (b2 : Two * W2) :
+theorem [IPV] dyadic_inc_step_at_irrelevance (u : W2) (b1 : Two * W2) (b2 : Two * W2) :
   |(tt, u)| <= |b1| -> |(tt, u)| <= |b2| ->
-  dyadic_inc_step_at(u, b1) = dyadic_inc_step_at(u, b2) [muIPV] := by {
+  dyadic_inc_step_at(u, b1) = dyadic_inc_step_at(u, b2) := by {
   list_ind u {
     nil =>
       intro h1;
@@ -311,14 +311,14 @@ theorem dyadic_inc_step_at_irrelevance (u : W2) (b1 : Two * W2) (b2 : Two * W2) 
   }
 }
 
-theorem dyadic_inc_step_nil : dyadic_inc_step(nil[Two]) = (tt, nil[Two]) [muIPV] := by {
+theorem [IPV] dyadic_inc_step_nil : dyadic_inc_step(nil[Two]) = (tt, nil[Two]) := by {
   apply dyadic_inc_step_at_nil((tt, nil[Two])) {
     refl
   }
 }
 
-theorem dyadic_inc_step_cons (b : Two) (w : W2) :
-  dyadic_inc_step(cons(b, w)) = inc_pair_step(b, dyadic_inc_step(w)) [muIPV] := by {
+theorem [IPV] dyadic_inc_step_cons (b : Two) (w : W2) :
+  dyadic_inc_step(cons(b, w)) = inc_pair_step(b, dyadic_inc_step(w)) := by {
   have hc :
     dyadic_inc_step_at(cons(b, w), (tt, cons(b, w))) =
     inc_pair_step(b, dyadic_inc_step_at(w, (tt, cons(b, w)))) := by {
@@ -344,7 +344,7 @@ theorem dyadic_inc_step_cons (b : Two) (w : W2) :
   }
 }
 
-theorem dyadic_inc_snd_len (w : W2) : dyadic_len(snd(dyadic_inc_step(w))) = dyadic_len(w) [muIPV] := by {
+theorem [IPV] dyadic_inc_snd_len (w : W2) : dyadic_len(snd(dyadic_inc_step(w))) = dyadic_len(w) := by {
   list_ind w {
     nil =>
       rw dyadic_inc_step_nil
@@ -368,7 +368,7 @@ theorem dyadic_inc_snd_len (w : W2) : dyadic_len(snd(dyadic_inc_step(w))) = dyad
   }
 }
 
-theorem dyadic_inc_snd_norm (w : W2) : |snd(dyadic_inc_step(w))| = |w| [muIPV] := by {
+theorem [IPV] dyadic_inc_snd_norm (w : W2) : |snd(dyadic_inc_step(w))| = |w| := by {
   list_ind w {
     nil =>
       rw dyadic_inc_step_nil
@@ -383,7 +383,7 @@ theorem dyadic_inc_snd_norm (w : W2) : |snd(dyadic_inc_step(w))| = |w| [muIPV] :
   }
 }
 
-theorem dyadic_succ_nonempty (w : W2) : dyadic_succ(w) != nil[Two] [muIPV] := by {
+theorem [IPV] dyadic_succ_nonempty (w : W2) : dyadic_succ(w) != nil[Two] := by {
   cases w {
     nil =>
       intro h;
@@ -445,7 +445,7 @@ theorem dyadic_succ_nonempty (w : W2) : dyadic_succ(w) != nil[Two] [muIPV] := by
   }
 }
 
-theorem dyadic_succ_len_le (w : W2) : dyadic_len(w) <= dyadic_len(dyadic_succ(w)) [muIPV] := by {
+theorem [IPV] dyadic_succ_len_le (w : W2) : dyadic_len(w) <= dyadic_len(dyadic_succ(w)) := by {
   cases fst(dyadic_inc_step(w)) {
     ff =>
       simp
@@ -467,7 +467,7 @@ theorem dyadic_succ_len_le (w : W2) : dyadic_len(w) <= dyadic_len(dyadic_succ(w)
   }
 }
 
-theorem n1_le_total_bounded (b : N1) (a : N1) : forall (x : N1 <= a), x <= b \/ b <= x [muIPV] := by {
+theorem [IPV] n1_le_total_bounded (b : N1) (a : N1) : forall (x : N1 <= a), x <= b \/ b <= x := by {
   n1_ind b {
     zero =>
       intro x;
@@ -513,14 +513,14 @@ theorem n1_le_total_bounded (b : N1) (a : N1) : forall (x : N1 <= a), x <= b \/ 
   }
 }
 
-theorem n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a [muIPV] := by {
+theorem [IPV] n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a := by {
   have hall : forall (x : N1 <= a), x <= b \/ b <= x := n1_le_total_bounded(b, a);
   apply hall(a) {
     refl
   }
 }
 
-theorem dyadic_max_norm_le (a : W2) (b : W2) : |dyadic_max(a, b)| <= |a| + |b| [muIPV] := by {
+theorem [IPV] dyadic_max_norm_le (a : W2) (b : W2) : |dyadic_max(a, b)| <= |a| + |b| := by {
   cases dyadic_lt(a, b) {
     ff =>
       trans_sub |a| {
@@ -539,7 +539,7 @@ theorem dyadic_max_norm_le (a : W2) (b : W2) : |dyadic_max(a, b)| <= |a| + |b| [
   }
 }
 
-theorem dyadic_succ_zero : dyadic_succ(dyadic_zero) = cons(ff, nil[Two]) [muIPV] := by {
+theorem [IPV] dyadic_succ_zero : dyadic_succ(dyadic_zero) = cons(ff, nil[Two]) := by {
   trans case fst(dyadic_inc_step(nil[Two])) { inl u => snd(dyadic_inc_step(nil[Two])) | inr u => cons(ff, snd(dyadic_inc_step(nil[Two]))) } {
     refl
   } {
@@ -548,8 +548,8 @@ theorem dyadic_succ_zero : dyadic_succ(dyadic_zero) = cons(ff, nil[Two]) [muIPV]
   }
 }
 
-theorem dyadic_zero_or_pos_witness (w : W2) :
-  exists (b : Two), (w = dyadic_zero -> b = ff) /\ (w != dyadic_zero -> b = tt) [muIPV] := by {
+theorem [IPV] dyadic_zero_or_pos_witness (w : W2) :
+  exists (b : Two), (w = dyadic_zero -> b = ff) /\ (w != dyadic_zero -> b = tt) := by {
   by_cases (w = dyadic_zero) {
     hz =>
       exists ff

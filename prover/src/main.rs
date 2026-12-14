@@ -147,8 +147,8 @@ fn cmd_check(args: &[String]) {
                 idx,
                 thm.name,
                 print_kfm(&thm.goal),
-                thm.actual_footprint,
-                thm.exported_footprint
+                mupv_prover::surface::pretty::pretty_footprint(thm.actual_footprint),
+                mupv_prover::surface::pretty::pretty_footprint(thm.exported_footprint)
             );
         }
     }
@@ -530,19 +530,21 @@ fn cmd_inspect(args: &[String]) {
                     ("goal", JsonVal::Str(t.goal_pretty.clone())),
                     (
                         "declared_budget",
-                        t.declared_budget
-                            .map(|b| JsonVal::Str(b.to_string()))
+                        t.declared_theory
+                            .map(|b| JsonVal::Str(b.theory_name()))
                             .unwrap_or(JsonVal::Null),
                     ),
                     (
                         "actual_footprint",
                         t.actual_footprint
-                            .map(|fp| JsonVal::Str(fp.to_string()))
+                            .map(|fp| {
+                                JsonVal::Str(mupv_prover::surface::pretty::pretty_footprint(fp))
+                            })
                             .unwrap_or(JsonVal::Null),
                     ),
                     (
                         "exported_footprint",
-                        JsonVal::Str(t.exported_footprint.to_string()),
+                        JsonVal::Str(t.exported_theory.theory_name()),
                     ),
                     ("has_holes", JsonVal::Bool(t.has_holes)),
                     ("is_delta0_goal", JsonVal::Bool(t.is_delta0_goal)),
@@ -569,13 +571,13 @@ fn cmd_inspect(args: &[String]) {
                     ("span", span_json(hole.span.line, hole.span.col)),
                     (
                         "budget",
-                        hole.budget
-                            .map(|b| JsonVal::Str(b.to_string()))
+                        hole.budget_theory
+                            .map(|b| JsonVal::Str(b.theory_name()))
                             .unwrap_or(JsonVal::Null),
                     ),
                     (
                         "used_footprint",
-                        JsonVal::Str(hole.used_footprint.to_string()),
+                        JsonVal::Str(hole.used_theory.theory_name()),
                     ),
                     (
                         "context",
@@ -673,10 +675,11 @@ fn cmd_inspect(args: &[String]) {
         }
         for t in &report.theorems {
             println!(
-                "  theorem {} : {} [exported={}, d0={}, pi2={}, kpt={}, holes={}]",
+                "  theorem [{}] {} : {} [exported={}, d0={}, pi2={}, kpt={}, holes={}]",
+                t.exported_theory.theory_name(),
                 t.name,
                 t.goal_pretty,
-                t.exported_footprint,
+                t.exported_theory.theory_name(),
                 t.is_delta0_goal,
                 t.extractable_pi2,
                 t.extractable_kpt,

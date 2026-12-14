@@ -1,4 +1,4 @@
-// Standard library propositional 3-CNF evaluator and Tseitin gadgets in intuitionistic muIPV.
+// Standard library propositional 3-CNF evaluator and Tseitin gadgets in intuitionistic IPV.
 module std_prop
 
 import std.bool
@@ -61,7 +61,7 @@ def tseitin_and_clauses (z : N1) (x : N1) (y : N1) : CNF3 :=
     )
   )
 
-theorem clause3_sub_cons (h : Clause3) (t : CNF3) : h <= cons(h, t) [muIPV] := by {
+theorem [IPV] clause3_sub_cons (h : Clause3) (t : CNF3) : h <= cons(h, t) := by {
   apply ax_s4(CNF3, h, inr[One, Clause3 * CNF3]((h, t))) {
     right
     apply ax_s3_r(One, h, (h, t)) {
@@ -75,7 +75,7 @@ theorem clause3_sub_cons (h : Clause3) (t : CNF3) : h <= cons(h, t) [muIPV] := b
   }
 }
 
-theorem cnf3_tail_sub_cons (h : Clause3) (t : CNF3) : t <= cons(h, t) [muIPV] := by {
+theorem [IPV] cnf3_tail_sub_cons (h : Clause3) (t : CNF3) : t <= cons(h, t) := by {
   apply ax_s4(CNF3, t, inr[One, Clause3 * CNF3]((h, t))) {
     right
     apply ax_s3_r(One, t, (h, t)) {
@@ -88,8 +88,8 @@ theorem cnf3_tail_sub_cons (h : Clause3) (t : CNF3) : t <= cons(h, t) [muIPV] :=
   }
 }
 
-theorem eval_cnf3_append (env : W2) (u : CNF3) (v : CNF3) :
-  eval_cnf3(env, cnf3_append(u, v)) = band(eval_cnf3(env, u), eval_cnf3(env, v)) [muIPV] := by {
+theorem [IPV] eval_cnf3_append (env : W2) (u : CNF3) (v : CNF3) :
+  eval_cnf3(env, cnf3_append(u, v)) = band(eval_cnf3(env, u), eval_cnf3(env, v)) := by {
   list_ind u {
     nil =>
       rw cnf3_append_nil(v)
@@ -107,8 +107,8 @@ theorem eval_cnf3_append (env : W2) (u : CNF3) (v : CNF3) :
   }
 }
 
-theorem cnf3_len_append (u : CNF3) (v : CNF3) :
-  cnf3_len(cnf3_append(u, v)) = cnf3_len(u) + cnf3_len(v) [muIPV] := by {
+theorem [IPV] cnf3_len_append (u : CNF3) (v : CNF3) :
+  cnf3_len(cnf3_append(u, v)) = cnf3_len(u) + cnf3_len(v) := by {
   list_ind u {
     nil =>
       rw cnf3_append_nil(v)
@@ -123,8 +123,8 @@ theorem cnf3_len_append (u : CNF3) (v : CNF3) :
   }
 }
 
-theorem tseitin_not_sound (env : W2) (y : N1) (x : N1) :
-  eval_cnf3(env, tseitin_not_clauses(y, x)) = tt <-> w2_nth(env, y) = bnot(w2_nth(env, x)) [muIPV] := by {
+theorem [IPV] tseitin_not_sound (env : W2) (y : N1) (x : N1) :
+  eval_cnf3(env, tseitin_not_clauses(y, x)) = tt <-> w2_nth(env, y) = bnot(w2_nth(env, x)) := by {
   have hc :
     eval_cnf3(env, tseitin_not_clauses(y, x)) =
       band(
@@ -170,9 +170,9 @@ theorem tseitin_not_sound (env : W2) (y : N1) (x : N1) :
   }
 }
 
-theorem tseitin_and_sound (env : W2) (z : N1) (x : N1) (y : N1) :
+theorem [IPV] tseitin_and_sound (env : W2) (z : N1) (x : N1) (y : N1) :
   eval_cnf3(env, tseitin_and_clauses(z, x, y)) = tt <->
-    w2_nth(env, z) = band(w2_nth(env, x), w2_nth(env, y)) [muIPV] := by {
+    w2_nth(env, z) = band(w2_nth(env, x), w2_nth(env, y)) := by {
   have hc :
     eval_cnf3(env, tseitin_and_clauses(z, x, y)) =
       band(
@@ -253,8 +253,8 @@ theorem tseitin_and_sound (env : W2) (z : N1) (x : N1) (y : N1) :
   }
 }
 
-theorem clause3_sub_cons_lift (c : Clause3) (d : Clause3) (h : Clause3) (t : CNF3) :
-  c <= cons(d, t) -> c <= cons(d, cons(h, t)) [muIPV] := by {
+theorem [IPV] clause3_sub_cons_lift (c : Clause3) (d : Clause3) (h : Clause3) (t : CNF3) :
+  c <= cons(d, t) -> c <= cons(d, cons(h, t)) := by {
   intro hsub;
   have h1 : bot \/ c <= inr[One, Clause3 * CNF3]((d, t)) := by {
     apply ax_s4(CNF3, c, inr[One, Clause3 * CNF3]((d, t))) { exact hsub }
@@ -289,9 +289,9 @@ theorem clause3_sub_cons_lift (c : Clause3) (d : Clause3) (h : Clause3) (t : CNF
   }
 }
 
-theorem cnf3_unsat_clause_witness_bounded (env : W2) (f : CNF3) :
+theorem [IPV] cnf3_unsat_clause_witness_bounded (env : W2) (f : CNF3) :
   exists (c : Clause3 <= cons(def_val[Clause3], f)),
-    eval_cnf3(env, f) = ff -> (c <= f /\ eval_clause3(env, c) = ff) [muIPV] := by {
+    eval_cnf3(env, f) = ff -> (c <= f /\ eval_clause3(env, c) = ff) := by {
   list_ind f {
     nil =>
       exists def_val[Clause3]
@@ -368,8 +368,8 @@ theorem cnf3_unsat_clause_witness_bounded (env : W2) (f : CNF3) :
   }
 }
 
-theorem cnf3_unsat_clause_witness (env : W2) (f : CNF3) :
-  exists c : Clause3, eval_cnf3(env, f) = ff -> (c <= f /\ eval_clause3(env, c) = ff) [muIPV] := by {
+theorem [IPV] cnf3_unsat_clause_witness (env : W2) (f : CNF3) :
+  exists c : Clause3, eval_cnf3(env, f) = ff -> (c <= f /\ eval_clause3(env, c) = ff) := by {
   cases_exists cnf3_unsat_clause_witness_bounded(env, f) { (w, hw_pair) =>
     cases_and hw_pair { (hw_bnd, hw) =>
       exists w

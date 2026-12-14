@@ -1,4 +1,4 @@
-// Showcase Phase 3 (Layer 4): Program Extraction across muIPV, muIS^1_2, muPV (Pi_2 & KPT), and muS^1_2.
+// Showcase Phase 3 (Layer 4): Program Extraction across IPV, IS12, PV (Pi_2 & KPT), and S12.
 module extraction_showcase
 
 def bnot (b : Two) : Two :=
@@ -19,9 +19,9 @@ def pred_n1 (n : N1) : N1 :=
   | inr m => m
   }
 
-// ---- Helper N1 arithmetic & substructure lemmas (muIPV, skipped as Pi_1 in Auto extract) ----
+// ---- Helper N1 arithmetic & substructure lemmas (IPV, skipped as Pi_1 in Auto extract) ----
 
-theorem n1_le_succ (x : N1) : x <= succ(x) [muIPV] := by {
+theorem [IPV] n1_le_succ (x : N1) : x <= succ(x) := by {
   apply ax_s4(N1, x, inr[One, N1](x)) {
     right
     apply ax_s3_r(One, x, x) {
@@ -31,7 +31,7 @@ theorem n1_le_succ (x : N1) : x <= succ(x) [muIPV] := by {
   }
 }
 
-theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+theorem [IPV] add_n_zero (n : N1) : n + 0 = n := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih =>
@@ -41,7 +41,7 @@ theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
   }
 }
 
-theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
+theorem [IPV] add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) := by {
   n1_ind m {
     zero => simp_eq
   | succ k ih =>
@@ -51,7 +51,7 @@ theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
   }
 }
 
-theorem n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 [muIPV] := by {
+theorem [IPV] n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 := by {
   intro h;
   have hdisj : a = 0 \/ a <= inl[One, N1](()) := by {
     apply ax_s4(N1, a, inl[One, N1](())) {
@@ -79,7 +79,7 @@ theorem n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 [muIPV] := by {
   }
 }
 
-theorem n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <= b [muIPV] := by {
+theorem [IPV] n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <= b := by {
   intro h;
   have h1 : a = succ(b) \/ a <= inr[One, N1](b) := by {
     apply ax_s4(N1, a, inr[One, N1](b)) {
@@ -101,7 +101,7 @@ theorem n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <=
   }
 }
 
-theorem n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) [muIPV] := by {
+theorem [IPV] n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) := by {
   n1_ind b {
     zero =>
       intro h;
@@ -135,9 +135,9 @@ theorem n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) [muIPV
   }
 }
 
-// ---- 1. Constructive muIPV Pi_2 witnessing theorems ----
+// ---- 1. Constructive IPV Pi_2 witnessing theorems ----
 
-theorem bnot_inverse (b : Two) : exists (c : Two), bnot(c) = b [muIPV] := by {
+theorem [IPV] bnot_inverse (b : Two) : exists (c : Two), bnot(c) = b := by {
   cases_sum b {
     inl u =>
       exists tt
@@ -150,16 +150,16 @@ theorem bnot_inverse (b : Two) : exists (c : Two), bnot(c) = b [muIPV] := by {
   }
 }
 
-theorem pred_decomp (n : N1) : exists (m : N1 <= n), n = 0 \/ n = succ(m) [muIPV] := by {
+theorem [IPV] pred_decomp (n : N1) : exists (m : N1 <= n), n = 0 \/ n = succ(m) := by {
   n1_ind n {
     zero => bexists 0 { refl } { left; refl }
   | succ k ih => bexists k { exact n1_le_succ(k) } { right; refl }
   }
 }
 
-// ---- 2. Intuitionistic muIS^1_2 polynomial-time DP witnessing ----
+// ---- 2. Intuitionistic IS12 polynomial-time DP witnessing ----
 
-theorem double_norm_witness (n : N1) : exists (d : N1 <=_norm n + n), d = n + n [muIS2(1)] := by {
+theorem [IS12] double_norm_witness (n : N1) : exists (d : N1 <=_norm n + n), d = n + n := by {
   n1_ind n {
     zero =>
       bexists 0 {
@@ -187,9 +187,9 @@ theorem double_norm_witness (n : N1) : exists (d : N1 <=_norm n + n), d = n + n 
   }
 }
 
-// ---- 3. Classical muPV Pi_2 & constant-round KPT witnessing ----
+// ---- 3. Classical PV Pi_2 & constant-round KPT witnessing ----
 
-theorem classical_zero_flag (n : N1) : exists (b : Two), (n = 0 -> b = tt) /\ (n != 0 -> b = ff) [muPV] := by {
+theorem [PV] classical_zero_flag (n : N1) : exists (b : Two), (n = 0 -> b = tt) /\ (n != 0 -> b = ff) := by {
   by_lem (n = 0) {
     h0 =>
       exists tt
@@ -218,10 +218,10 @@ theorem classical_zero_flag (n : N1) : exists (b : Two), (n = 0 -> b = tt) /\ (n
   }
 }
 
-// Genuine 2-round KPT Student-Teacher protocol in muPV (delta0 classical reasoning):
+// Genuine 2-round KPT Student-Teacher protocol in PV (delta0 classical reasoning):
 // Student Round 1 proposes `y1 = w`; if Teacher returns `z1` with `w2_head_is_tt(z1) = tt`
 // while `w2_head_is_tt(w) = ff`, Student Round 2 proposes `y2 = z1`.
-theorem kpt_drinker_w2 (w : W2) : exists (y : W2), forall (z : W2), w2_head_is_tt(z) = tt -> w2_head_is_tt(y) = tt [muPV] := by {
+theorem [PV] kpt_drinker_w2 (w : W2) : exists (y : W2), forall (z : W2), w2_head_is_tt(z) = tt -> w2_head_is_tt(y) = tt := by {
   by_lem (exists (u : W2), w2_head_is_tt(u) = tt) {
     h_ex =>
       cases_exists h_ex { (u, hu) =>
@@ -240,9 +240,9 @@ theorem kpt_drinker_w2 (w : W2) : exists (y : W2), forall (z : W2), w2_head_is_t
   }
 }
 
-// ---- 4. Classical muS^1_2 (Classical, Si2(1)) polynomial-time DP witnessing (computes n / 2) ----
+// ---- 4. Classical S12 (Classical, Si2(1)) polynomial-time DP witnessing (computes n / 2) ----
 
-theorem classical_s12_half_witness (n : N1) : exists (h : N1 <=_norm n), n = h + h \/ n = succ(h + h) [muS2(1)] := by {
+theorem [S12] classical_s12_half_witness (n : N1) : exists (h : N1 <=_norm n), n = h + h \/ n = succ(h + h) := by {
   n1_ind n {
     zero =>
       bexists 0 { refl } { left; simp_eq }

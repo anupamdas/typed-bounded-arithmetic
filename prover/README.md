@@ -17,21 +17,21 @@ Trust-minimized proof checker, standard-model evaluator, Cobham polynomial compl
 - `src/lsp/` & `editors/vscode/`:
   - `json.rs`, `server.rs`, `mod.rs`: Zero-dependency RFC 8259 JSON parser/serializer and LSP 3.17 stdio server (`mupv lsp`) publishing live error and goal-hole diagnostics, Markdown hover tooltips (Theorem 2.11 size/cost polynomials, footprints, extractability, hole states), and document symbols, paired with the companion VS Code extension under `editors/vscode/`.
 - `stdlib/`:
-  - `bool.mupv`, `tally.mupv`, `list.mupv`, `tree.mupv`, `delta0.mupv`, `prop.mupv`, `dyadic.mupv`: Core intuitionistic `[muIPV]` standard library (`std.bool`, `std.tally`, `std.list`, `std.tree`, `std.delta0`, `std.prop`, `std.dyadic`) covering `Two` booleans, `N1` semiring/substructure/monus arithmetic, `W2` list operations, `PureTree` structural induction (`mirror`/`node_count`/`leaf_count`), constructive $\Delta^{\sqsubset}_0$ witness decision (`w2_find_tt_witness`), propositional 3-CNF evaluation & Tseitin gadgets (`cnf3_unsat_clause_witness`), and carry-ripple MSB-first dyadic arithmetic & single-pass shortlex comparison (`dyadic_inc_step`, `dyadic_succ`, `dyadic_lt`, `n1_le_total`, `dyadic_zero_or_pos_witness`).
+  - `bool.mupv`, `tally.mupv`, `list.mupv`, `tree.mupv`, `delta0.mupv`, `prop.mupv`, `dyadic.mupv`: Core intuitionistic `[IPV]` standard library (`std.bool`, `std.tally`, `std.list`, `std.tree`, `std.delta0`, `std.prop`, `std.dyadic`) covering `Two` booleans, `N1` semiring/substructure/monus arithmetic, `W2` list operations, `PureTree` structural induction (`mirror`/`node_count`/`leaf_count`), constructive $\Delta^{\sqsubset}_0$ witness decision (`w2_find_tt_witness`), propositional 3-CNF evaluation & Tseitin gadgets (`cnf3_unsat_clause_witness`), and carry-ripple MSB-first dyadic arithmetic & single-pass shortlex comparison (`dyadic_inc_step`, `dyadic_succ`, `dyadic_lt`, `n1_le_total`, `dyadic_zero_or_pos_witness`).
 - `src/tactics/`:
   - `sub_refl.rs`: Proof-producing substructure reflexivity (`t <= t`) across all closed sorts.
-  - `sub_auto.rs`: Constructive `[muIPV]` substructure prover (`sub_auto`) and refutation tactics (`contradiction` / `discriminate`) for empty sorts, disjoint sum/recursive constructors, impossible substructures, and inconsistent `N1` bounds.
-  - `decide.rs`: Constructive `[muIPV]` ground $\Delta^{\sqsubset}_0$ decision procedure (`decide`) covering equalities, substructures, Boolean connectives, bounded `Iter` unfolding, and bounded quantifiers.
-  - `delta0_lem.rs`: Constructive `[muIPV]` proof-producing open $\Delta^{\sqsubset}_0$ Excluded Middle (`prove_delta0_lem`, Theorem 5.2 without `KProof::Lem`) backing `delta0_lem` and `by_cases` across products, sums, `Zero`, `One`, `Mu`, and cross-sort strict/non-strict bounded quantifiers.
+  - `sub_auto.rs`: Constructive `[IPV]` substructure prover (`sub_auto`) and refutation tactics (`contradiction` / `discriminate`) for empty sorts, disjoint sum/recursive constructors, impossible substructures, and inconsistent `N1` bounds.
+  - `decide.rs`: Constructive `[IPV]` ground $\Delta^{\sqsubset}_0$ decision procedure (`decide`) covering equalities, substructures, Boolean connectives, bounded `Iter` unfolding, and bounded quantifiers.
+  - `delta0_lem.rs`: Constructive `[IPV]` proof-producing open $\Delta^{\sqsubset}_0$ Excluded Middle (`prove_delta0_lem`, Theorem 5.2 without `KProof::Lem`) backing `delta0_lem` and `by_cases` across products, sums, `Zero`, `One`, `Mu`, and cross-sort strict/non-strict bounded quantifiers.
   - `simplify.rs`: Term/formula abstraction, congruence (`prove_cong`), directed rewriting (`build_rw_step`), closed `map` identity normalization (`prove_closed_func_map_id`), and balanced `D2`-`D5`/`N1`/`N2` equational normalization (`reduce_term_eq`).
-  - `induct.rs`: Derived structural induction tactics (`n1_ind`, `list_ind`, `tree_ind` / `prove_pure_tree_ind`, general `sub_ind`) selecting the tightest sound induction axiom (`SubInd`, `ISi2Ind`, `Si2Ind`) permitted by the theorem's `Footprint` budget.
+  - `induct.rs`: Derived structural induction tactics (`n1_ind`, `list_ind`, `tree_ind` / `prove_pure_tree_ind`, general `sub_ind`) selecting the tightest sound induction axiom (`SubInd`, `ISi2Ind`, `Si2Ind`) permitted by the theorem's theory budget.
   - `cases.rs`: Algebraic `cases` tactic across `Two`, `N1`, `List`, `PureTree`, products, sums, and general `Mu` sorts.
   - `n1_arith.rs`: Proof-producing `N1` commutative semiring solver (`n1_ring`), linear/polynomial norm inequality solver (`n1_linarith`), Remark 4.6 automatic `mu`-free norm upper-bound synthesizer, and module-level `BOOTSTRAP_N1_MUPV` arithmetic lemma deduplication (`finalize_bootstrap_module`).
-  - `rec_def.rs`: Equation compiler for `rec def` synthesizing `[muIPV]` `<name>_norm_le` and constructor unfolding lemmas (`zero`/`succ`, `nil`/`cons`, `leaf`/`node`, `unfold`).
+  - `rec_def.rs`: Equation compiler for `rec def` synthesizing `[IPV]` `<name>_norm_le` and constructor unfolding lemmas (`zero`/`succ`, `nil`/`cons`, `leaf`/`node`, `unfold`).
 - `src/extract/`:
   - `hterm.rs`: Higher-order polynomial-time functional IR (`HTy`, `HTm`, `HVal`), capture-avoiding $\alpha$-equivalence (`htm_alpha_eq`), commutative-conversion & dead-counterexample IR optimizer (`simplify_htm`), and `Arc`-env interpreter (`eval_htm`).
   - `neg_trans.rs`: Compositional Gödel–Gentzen `\neg\neg`-translation from `CheckedThm` to `Lem`-free `CProof` (`translate_module_for_extraction`, `translate_single_thm`) with standalone `CProof` self-checker (`check_cproof_entry`).
-  - `dialectica.rs`: Gödel Dialectica / bounded DP witness extraction (`extract_pi2_witness`, with `Unit`-witness short-circuit after `check_cproof_entry`) for $\Pi_2$ goals (`muIPV`, `muPV`, `muIS^1_2`, `muS^1_2`) and constant-round KPT Student–Teacher tree unfolding (`extract_kpt_protocol`) for `exists y, forall z, M` (`muIPV`, `muPV`).
+  - `dialectica.rs`: Gödel Dialectica / bounded DP witness extraction (`extract_pi2_witness`, with `Unit`-witness short-circuit after `check_cproof_entry`) for $\Pi_2$ goals (`IPV`, `PV`, `IS12`, `S12`) and constant-round KPT Student–Teacher tree unfolding (`extract_kpt_protocol`) for `exists y, forall z, M` (`IPV`, `PV`).
   - `codegen.rs`: Self-contained emitters targeting higher-order IR, OCaml (`ocamlc`, `Stdlib`-only), Common Lisp (`sbcl --script`), Haskell (`ghc -Werror`, `Prelude`-only), Rust (`--edition 2021 -D warnings`), and Python 3 (`emit_target`), wired via `extract_module_code` / `extract_program_code` (`mod.rs`).
 - `src/semantics/`:
   - `eval.rs`: Standard-model `Val` evaluator with Cobham iteration cutoff (`default_val`), step cost (`eval_cost`), and bounded $\Delta^{\sqsubset}_0$ truth checker (`eval_delta0_fm`).
@@ -112,7 +112,7 @@ See [`../web/`](../web/) and the [live GitHub Pages studio](https://anupamdas.gi
 
 ## Surface Language (`.mupv`), Imports & Tactics
 
-The core `[muIPV]` standard library lives under `stdlib/` (`bool.mupv`, `tally.mupv`, `list.mupv`, `tree.mupv`, `delta0.mupv`, `prop.mupv`, `dyadic.mupv`); showcase libraries and Section 8 / 8.5 case studies live in [`examples/tally_arith.mupv`](examples/tally_arith.mupv), [`examples/inductive_and_ph.mupv`](examples/inductive_and_ph.mupv), [`examples/extraction_showcase.mupv`](examples/extraction_showcase.mupv), [`examples/cook_levin_tseitin.mupv`](examples/cook_levin_tseitin.mupv), [`examples/karp_lipton_kpt.mupv`](examples/karp_lipton_kpt.mupv), [`examples/p_simulation_pk_frege.mupv`](examples/p_simulation_pk_frege.mupv), [`examples/local_max_cut.mupv`](examples/local_max_cut.mupv), and [`examples/dyadic_local_search.mupv`](examples/dyadic_local_search.mupv):
+The core `[IPV]` standard library lives under `stdlib/` (`bool.mupv`, `tally.mupv`, `list.mupv`, `tree.mupv`, `delta0.mupv`, `prop.mupv`, `dyadic.mupv`); showcase libraries and Section 8 / 8.5 case studies live in [`examples/tally_arith.mupv`](examples/tally_arith.mupv), [`examples/inductive_and_ph.mupv`](examples/inductive_and_ph.mupv), [`examples/extraction_showcase.mupv`](examples/extraction_showcase.mupv), [`examples/cook_levin_tseitin.mupv`](examples/cook_levin_tseitin.mupv), [`examples/karp_lipton_kpt.mupv`](examples/karp_lipton_kpt.mupv), [`examples/p_simulation_pk_frege.mupv`](examples/p_simulation_pk_frege.mupv), [`examples/local_max_cut.mupv`](examples/local_max_cut.mupv), and [`examples/dyadic_local_search.mupv`](examples/dyadic_local_search.mupv):
 
 ```rust
 module tally_arith
@@ -123,7 +123,7 @@ def pred (n : N1) : N1 :=
   | inr m => m
   }
 
-theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+theorem [IPV] add_n_zero (n : N1) : n + 0 = n := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih =>
@@ -135,9 +135,11 @@ theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
 ```
 
 - **Imports & Qualification**: Top-level `import std.tally`, `import foo.bar`, and `import foo.bar as fb` resolve against sibling directories, `-I <dir>` search paths, and bundled `stdlib/`; local definitions shadow imports, while conflicting unqualified imports require `alias.name` or `module_name.name`.
-- **Recursive Definitions (`rec def`)**: Supports Remark 4.6 automatic finite-sort (`mu`-free) bounds and `bounded_by` structural recursion over `N1`, `List`, `PureTree`, and general `Mu` functors, automatically proving `<name>_norm_le` and constructor unfolding equations in `[muIPV]`.
+- **Recursive Definitions (`rec def`)**: Supports Remark 4.6 automatic finite-sort (`mu`-free) bounds and `bounded_by` structural recursion over `N1`, `List`, `PureTree`, and general `Mu` functors, automatically proving `<name>_norm_le` and constructor unfolding equations in `[IPV]`.
 - **Interactive Goal Holes**: `?` and `?label` report the theorem, footprint budget vs. used footprint, typed variable context, hypothesis names/formulas, and pretty-printed goal at the hole span (and always cause elaboration/checking to fail before emitting any certificate).
-- **Budgets**: `[muIPV]`, `[muPV]`, `[muIS2(i)]`, `[muS2(i)]`.
+- **Theory Tags (`theorem [T]` / `lemma [T]`)**: An optional theory budget sits immediately after `theorem` or `lemma` (`[IPV]`, `[PV]`, `[IS12]`, `[S12]`, `[IS22]`, `[S22]`, ..., plus `[IS2]` and `[S2]`). Omitting `[...]` lets the kernel infer the tightest theory required by the proof.
+  - **Conservativity convention**: In our Rocq metatheory, $\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, and $\mu\mathsf{S}^i_2$ are conservative over single-sorted $\mathsf{IPV}$, $\mathsf{PV}$, $\mathsf{IS}^i_2(\mathsf{PV})$, and $\mathsf{S}^i_2(\mathsf{PV})$ (`ConservativityPV.v`, `BHConservativity.v`), so surface `.mupv` syntax omits the $\mu$ prefix (`IPV`, `PV`, `IS12`, `S12`, ...; `mu`-prefixed aliases like `muIPV`/`muS12` remain accepted on input).
+  - **Union theories (`IS2` / `S2`)**: `[S12]`, `[S22]`, ... denote specific finite levels $\mathsf{S}^1_2, \mathsf{S}^2_2, \dots$ (with `[IS12]`, `[IS22]`, ... for positive intuitionistic levels; multi-digit tiers can also be written `[S10_2]`). `[S2]` and `[IS2]` denote the union theories $\mathsf{S}_2 = \bigcup_i \mathsf{S}^i_2$ and $\mathsf{IS}_2 = \bigcup_i \mathsf{IS}^i_2$, permitting any finite tier of bounded substructure induction while still checking reasoning mode (`IS2` rejects classical `by_lem`, and finite-tier theorems cannot call union-tagged lemmas).
 - **Bounded quantifiers**: `forall (x : T <= u), phi`, `exists (x : T < u), phi`, `exists (x : T <=_norm u), phi`.
 - **Tactics (`by { ... }`)**: `intro`, `bintro`, `have`, `rw` / `rw <-`, `simp`, `simp_eq`, `n1_ring`, `n1_linarith`, `unfold_iter`, `sub_auto`, `contradiction`, `discriminate`, `decide`, `delta0_lem`, `by_cases`, `sym`, `refl`, `cong`, `trans`, `trans_sub`, `split`, `left`, `right`, `exfalso`, `exists`, `bexists`, `apply`, `exact`, `assumption`, `trivial`, `cases`, `cases_sum`, `cases_and`, `cases_or`, `cases_exists`, `bcases_exists`, `by_lem`, `n1_ind`, `list_ind`, `tree_ind`, `sub_ind`, plus `?` / `?label`.
 
@@ -148,15 +150,15 @@ theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
   (theorem remark_2_5
     :ctx ((mu X0))
     :goal bot
-    :max-footprint muIPV
+    :max-footprint IPV
     :proof (ax (d1-zero (emp (mu X0)))))
 
   (theorem add_zero_n
     :ctx (n1)
     :goal (eq n1 (add zero-n1 (var 0)) (var 0))
-    :max-footprint muIPV
+    :max-footprint IPV
     :proof (ax (n1-add-zero (var 0)))))
 ```
 
-Supported `:max-footprint` values: `muIPV`, `muPV`, `(muIS2 i)`, `(muS2 i)`.
+Supported `:max-footprint` values: `IPV`, `PV`, `IS12`, `S12`, `IS22`, `S22`, ..., `(IS2 i)`, `(S2 i)` (legacy `mu`-prefixed tokens remain accepted).
 Supported macros lowered cleanly before export: `(eq-sym p)`, `(eq-trans p1 p2)`, `(sum-cases scrut motive left right)`.

@@ -219,57 +219,57 @@ import std.tree
 
 type RoseTwo := mu R. Two * List(R)
 
-theorem lem_zero (z : Zero) : z = z \/ ~(z = z) [muIPV] := by {
+theorem [IPV] lem_zero (z : Zero) : z = z \/ ~(z = z) := by {
   delta0_lem
 }
 
-theorem lem_one (u : One) : u = () \/ ~(u = ()) [muIPV] := by {
+theorem [IPV] lem_one (u : One) : u = () \/ ~(u = ()) := by {
   delta0_lem
 }
 
-theorem lem_sum_two_n1 (s : Two + N1) :
-  s = inl[Two, N1](tt) \/ ~(s = inl[Two, N1](tt)) [muIPV] := by {
+theorem [IPV] lem_sum_two_n1 (s : Two + N1) :
+  s = inl[Two, N1](tt) \/ ~(s = inl[Two, N1](tt)) := by {
   delta0_lem
 }
 
-theorem lem_prod_n1_w2 (p : N1 * W2) (w : W2) :
-  p = (0, w) \/ ~(p = (0, w)) [muIPV] := by {
+theorem [IPV] lem_prod_n1_w2 (p : N1 * W2) (w : W2) :
+  p = (0, w) \/ ~(p = (0, w)) := by {
   delta0_lem
 }
 
-theorem lem_tree_sub_eq (t1 : PureTree) (t2 : PureTree) :
-  (t1 <= t2 \/ t2 = leaf) \/ ~(t1 <= t2 \/ t2 = leaf) [muIPV] := by {
+theorem [IPV] lem_tree_sub_eq (t1 : PureTree) (t2 : PureTree) :
+  (t1 <= t2 \/ t2 = leaf) \/ ~(t1 <= t2 \/ t2 = leaf) := by {
   delta0_lem
 }
 
-theorem lem_rose_sub (b : Two) (r : RoseTwo) :
-  b <= r \/ ~(b <= r) [muIPV] := by {
+theorem [IPV] lem_rose_sub (b : Two) (r : RoseTwo) :
+  b <= r \/ ~(b <= r) := by {
   delta0_lem
 }
 
-theorem lem_cross_bforall (w : W2) (p : N1 * W2) :
-  (forall (x : W2 <= p), w <= x) \/ ~(forall (x : W2 <= p), w <= x) [muIPV] := by {
+theorem [IPV] lem_cross_bforall (w : W2) (p : N1 * W2) :
+  (forall (x : W2 <= p), w <= x) \/ ~(forall (x : W2 <= p), w <= x) := by {
   delta0_lem
 }
 
-theorem lem_cross_bexists (n : N1) (s : Two + N1) :
-  (exists (k : N1 <= s), k = n) \/ ~(exists (k : N1 <= s), k = n) [muIPV] := by {
+theorem [IPV] lem_cross_bexists (n : N1) (s : Two + N1) :
+  (exists (k : N1 <= s), k = n) \/ ~(exists (k : N1 <= s), k = n) := by {
   delta0_lem
 }
 
-theorem lem_strict_bquants (n : N1) (w : W2) :
+theorem [IPV] lem_strict_bquants (n : N1) (w : W2) :
   ((forall (x : N1 < n), x = 0) /\ (exists (b : W2 < w), ~(b = nil[Two]))) \/
-  ~((forall (x : N1 < n), x = 0) /\ (exists (b : W2 < w), ~(b = nil[Two]))) [muIPV] := by {
+  ~((forall (x : N1 < n), x = 0) /\ (exists (b : W2 < w), ~(b = nil[Two]))) := by {
   delta0_lem
 }
 
-theorem lem_imp_neg (b : Two) (r : RoseTwo) :
-  (~(b = tt) -> b <= r) \/ ~(~(b = tt) -> b <= r) [muIPV] := by {
+theorem [IPV] lem_imp_neg (b : Two) (r : RoseTwo) :
+  (~(b = tt) -> b <= r) \/ ~(~(b = tt) -> b <= r) := by {
   delta0_lem
 }
 
-theorem by_cases_rose_wit (r : RoseTwo) :
-  exists (b : Two), (tt <= r -> b = tt) /\ (~(tt <= r) -> b = ff) [muIPV] := by {
+theorem [IPV] by_cases_rose_wit (r : RoseTwo) :
+  exists (b : Two), (tt <= r -> b = tt) /\ (~(tt <= r) -> b = ff) := by {
   by_cases (tt <= r) {
     hpos =>
       exists tt
@@ -568,7 +568,7 @@ fn adversarial_delta0_lem_and_tier2_extraction_rejections() {
         // 1. `delta0_lem` must reject unbounded quantifiers.
         let bad_unbounded = r#"
 module bad_unbounded
-theorem bad_u (n : N1) : (forall (x : N1), x = x) \/ ~(forall (x : N1), x = x) [muIPV] := by {
+theorem [IPV] bad_u (n : N1) : (forall (x : N1), x = x) \/ ~(forall (x : N1), x = x) := by {
   delta0_lem
 }
 "#;
@@ -583,7 +583,7 @@ theorem bad_u (n : N1) : (forall (x : N1), x = x) \/ ~(forall (x : N1), x = x) [
         // 2. `by_cases` must reject norm-bounded (non-Delta^sub_0) formulas.
         let bad_norm_bnd = r#"
 module bad_norm_bnd
-theorem bad_nb (w : W2) : (exists (x : W2 <=_norm w), x = w) \/ ~(exists (x : W2 <=_norm w), x = w) [muIPV] := by {
+theorem [IPV] bad_nb (w : W2) : (exists (x : W2 <=_norm w), x = w) \/ ~(exists (x : W2 <=_norm w), x = w) := by {
   by_cases (exists (x : W2 <=_norm w), x = w) {
     hp => left; exact hp
   | hn => right; exact hn
@@ -601,7 +601,7 @@ theorem bad_nb (w : W2) : (exists (x : W2 <=_norm w), x = w) \/ ~(exists (x : W2
         // 3. `delta0_lem` must reject malformed disjunctions `A \/ B` where B != ~A.
         let bad_shape = r#"
 module bad_shape
-theorem bad_s (w : W2) : w = w \/ w = w [muIPV] := by {
+theorem [IPV] bad_s (w : W2) : w = w \/ w = w := by {
   delta0_lem
 }
 "#;
@@ -626,15 +626,15 @@ theorem bad_s (w : W2) : w = w \/ w = w [muIPV] := by {
         let pi2_via_tier2 = r#"
 module pi2_via_tier2_mod
 
-lemma helper_is22 (n : N1) :
-  (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) [muIS2(2)] := by {
+lemma [IS22] helper_is22 (n : N1) :
+  (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) := by {
   n1_ind n {
     zero => bexists 0 { refl } { intro y hy; refl }
   | succ k ih => bexists succ(k) { refl } { intro y hy; refl }
   }
 }
 
-theorem pi2_leaks_tier2 (n : N1) : (exists (y : N1), y = y) [muIS2(2)] := by {
+theorem [IS22] pi2_leaks_tier2 (n : N1) : (exists (y : N1), y = y) := by {
   have h : exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x := helper_is22(n);
   exists n
   refl

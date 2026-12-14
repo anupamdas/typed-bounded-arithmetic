@@ -1,6 +1,5 @@
 //! Recursive-descent parser for `.mupv` surface syntax (Layer 2).
 
-use crate::kernel::Footprint;
 use crate::surface::ast::*;
 use crate::surface::lexer::{tokenize, Span, SurfaceError, TokKind, Token};
 
@@ -220,17 +219,23 @@ impl Parser {
         }
 
         if self.eat_kw("theorem") || self.eat_kw("lemma") {
-            let (_, name) = self.expect_ident("theorem name")?;
-            let params = self.parse_param_list()?;
-            self.expect_kind(TokKind::Colon, "expected `:` before theorem goal")?;
-            let goal = self.parse_fm()?;
             let max_footprint = if self.eat_kind(&TokKind::LBracket) {
-                let fp = self.parse_footprint()?;
-                self.expect_kind(TokKind::RBracket, "expected `]` after footprint")?;
+                let fp = self.parse_theory_budget()?;
+                self.expect_kind(TokKind::RBracket, "expected `]` after theory tag")?;
                 Some(fp)
             } else {
                 None
             };
+            let (_, name) = self.expect_ident("theorem name")?;
+            let params = self.parse_param_list()?;
+            self.expect_kind(TokKind::Colon, "expected `:` before theorem goal")?;
+            let goal = self.parse_fm()?;
+            if matches!(self.peek().kind, TokKind::LBracket) {
+                return Err(SurfaceError::new(
+                    self.span(),
+                    "theory tag `[...]` must appear immediately after `theorem` or `lemma` (e.g. `theorem [PV] name ...`)",
+                ));
+            }
             self.expect_kind(TokKind::Assign, "expected `:=` before theorem proof")?;
             let proof = self.parse_proof()?;
             return Ok(SDecl::Theorem {
@@ -437,27 +442,58 @@ impl Parser {
         Ok(params)
     }
 
-    fn parse_footprint(&mut self) -> Result<Footprint, SurfaceError> {
-        let (sp, tag) = self.expect_ident("footprint name (muIPV, muPV, muIS2, muS2)")?;
-        match tag.as_str() {
-            "muIPV" => Ok(Footprint::mu_ipv()),
-            "muPV" => Ok(Footprint::mu_pv()),
-            "muIS2" => {
-                self.expect_kind(TokKind::LParen, "expected `(i)` after muIS2")?;
-                let (_, i) = self.expect_nat("tier index")?;
-                self.expect_kind(TokKind::RParen, "expected `)`")?;
-                Ok(Footprint::mu_isi2(i))
+    fn parse_theory_budget(&mut self) -> Result<STheoryBudget, SurfaceError> {
+        let (sp, tag) = self.expect_ident("theory name (IPV, PV, IS12, S12, ..., IS2, S2)")?;
+        let core = tag.strip_prefix("mu").unwrap_or(tag.as_str());
+        match core {
+            "IPV" => Ok(STheoryBudget::ipv()),
+            "PV" => Ok(STheoryBudget::pv()),
+            "IS2" => {
+                if matches!(self.peek().kind, TokKind::LParen) {
+                    return Err(SurfaceError::new(
+                        sp,
+                        "use `[IS12]`, `[IS22]`, ... instead of `[IS2(i)]` (`[IS2]` is the union of all `IS^i_2`)",
+                    ));
+                }
+                Ok(STheoryBudget::IS2)
             }
-            "muS2" => {
-                self.expect_kind(TokKind::LParen, "expected `(i)` after muS2")?;
-                let (_, i) = self.expect_nat("tier index")?;
-                self.expect_kind(TokKind::RParen, "expected `)`")?;
-                Ok(Footprint::mu_si2(i))
+            "S2" => {
+                if matches!(self.peek().kind, TokKind::LParen) {
+                    return Err(SurfaceError::new(
+                        sp,
+                        "use `[S12]`, `[S22]`, ... instead of `[S2(i)]` (`[S2]` is the union of all `S^i_2`)",
+                    ));
+                }
+                Ok(STheoryBudget::S2)
             }
-            other => Err(SurfaceError::new(
-                sp,
-                format!("unknown footprint `{}`", other),
-            )),
+            _ => {
+                if core.starts_with("IS") && core.ends_with('2') && core.len() > 3 {
+                    let mid = &core[2..core.len() - 1];
+                    let digits = mid.strip_suffix('_').unwrap_or(mid);
+                    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                        let i = digits.parse::<usize>().map_err(|_| {
+                            SurfaceError::new(sp, format!("invalid tier index in `{}`", tag))
+                        })?;
+                        return Ok(STheoryBudget::isi2(i));
+                    }
+                } else if core.starts_with('S') && core.ends_with('2') && core.len() > 2 {
+                    let mid = &core[1..core.len() - 1];
+                    let digits = mid.strip_suffix('_').unwrap_or(mid);
+                    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                        let i = digits.parse::<usize>().map_err(|_| {
+                            SurfaceError::new(sp, format!("invalid tier index in `{}`", tag))
+                        })?;
+                        return Ok(STheoryBudget::si2(i));
+                    }
+                }
+                Err(SurfaceError::new(
+                    sp,
+                    format!(
+                        "unknown theory `{}` (expected IPV, PV, IS12, S12, IS22, S22, ..., IS2, or S2)",
+                        tag
+                    ),
+                ))
+            }
         }
     }
 
@@ -1541,7 +1577,7 @@ impl Parser {
             }
             "sub_ind" => {
                 let hint = if self.eat_kind(&TokKind::LBracket) {
-                    let fp = self.parse_footprint()?;
+                    let fp = self.parse_theory_budget()?;
                     self.expect_kind(TokKind::RBracket, "expected `]`")?;
                     Some(fp)
                 } else {

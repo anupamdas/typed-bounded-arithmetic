@@ -142,7 +142,73 @@ function main() {
   );
   console.log("LSP HOVER OK: returned Theorem 2.11 signature for `cut_weight`");
 
+  // Verify prefix theory tags ([IPV], [PV], [IS12], [S12], [IS22], [S22], [IS2], [S2]) and syntax guards
+  const showcaseRep = call({
+    op: "inspect",
+    source: byId.extraction_showcase.source,
+    uri: "file:///extraction_showcase.mupv",
+  });
+  const byThm = Object.fromEntries(showcaseRep.theorems.map((t) => [t.name, t]));
+  assert.equal(byThm.bnot_inverse.exported_footprint, "IPV");
+  assert.equal(byThm.double_norm_witness.exported_footprint, "IS12");
+  assert.equal(byThm.classical_zero_flag.exported_footprint, "PV");
+  assert.equal(byThm.classical_s12_half_witness.exported_footprint, "S12");
+
+  const dyadicRep = call({
+    op: "inspect",
+    source: byId.dyadic_local_search.source,
+    uri: "file:///dyadic_local_search.mupv",
+  });
+  const dyThms = Object.fromEntries(dyadicRep.theorems.map((t) => [t.name, t]));
+  assert.equal(dyThms.dyadic_cut_bitwidth_max_is22.exported_footprint, "IS22");
+  assert.equal(dyThms.dyadic_local_opt_or_dominating_cut_s22.exported_footprint, "S22");
+
+  const unionRep = call({
+    op: "inspect",
+    uri: "file:///union_check.mupv",
+    source: `
+module union_check
+lemma [IPV] l0 : 0 = 0 := by { refl }
+theorem [PV] t_pv (n : N1) : n = 0 \\/ n != 0 := by {
+  by_lem (n = 0) { h0 => left; exact h0 | hnz => right; exact hnz }
+}
+theorem [IS2] t_is2 (n : N1) : exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x := by {
+  n1_ind n {
+    zero => bexists 0 { refl } { intro y hy; refl }
+  | succ k ih => bexists succ(k) { refl } { intro y hy; refl }
+  }
+}
+theorem [S2] t_s2 (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by {
+  sub_ind n { (x, hbx, ih) => intro h; refl }
+}
+`,
+  });
+  assert.equal(unionRep.verified, true, `union_check failed: ${JSON.stringify(unionRep.errors)}`);
+  const uThms = Object.fromEntries(unionRep.theorems.map((t) => [t.name, t]));
+  assert.equal(uThms.l0.exported_footprint, "IPV");
+  assert.equal(uThms.t_pv.exported_footprint, "PV");
+  assert.equal(uThms.t_is2.exported_footprint, "IS2");
+  assert.equal(uThms.t_s2.exported_footprint, "S2");
+
+  const badTrail = call({
+    op: "inspect",
+    uri: "file:///bad_trail.mupv",
+    source: "module bad_trail\ntheorem t : 0 = 0 [PV] := by { refl }\n",
+  });
+  assert.equal(badTrail.verified, false);
+  assert.ok(badTrail.errors.length > 0, "trailing [PV] must produce diagnostic");
+
+  const badParen = call({
+    op: "inspect",
+    uri: "file:///bad_paren.mupv",
+    source: "module bad_paren\ntheorem [S2(1)] t : 0 = 0 := by { refl }\n",
+  });
+  assert.equal(badParen.verified, false);
+  assert.ok(badParen.errors.some((e) => e.message.includes("[S12]")), "expected guidance toward [S12]");
+  console.log("THEORY SYNTAX OK: prefix [IPV]/[PV]/[IS12]/[S12]/[IS22]/[S22]/[IS2]/[S2] + guards");
+
   console.log("ALL WASM HARNESS CHECKS PASSED.");
 }
 
 main();
+

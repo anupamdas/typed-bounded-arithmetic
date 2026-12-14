@@ -198,33 +198,49 @@ pub fn parse_mode(s: &SExpr) -> Result<Mode, String> {
     }
 }
 
+fn parse_footprint_atom(a: &str) -> Result<Footprint, String> {
+    let core = a.strip_prefix("mu").unwrap_or(a);
+    match core {
+        "IPV" => Ok(Footprint::mu_ipv()),
+        "PV" => Ok(Footprint::mu_pv()),
+        _ => {
+            if core.starts_with("IS") && core.ends_with('2') && core.len() > 3 {
+                let mid = &core[2..core.len() - 1];
+                let digits = mid.strip_suffix('_').unwrap_or(mid);
+                if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    let i = digits
+                        .parse::<usize>()
+                        .map_err(|_| format!("invalid tier index in `{}`", a))?;
+                    return Ok(Footprint::mu_isi2(i));
+                }
+            } else if core.starts_with('S') && core.ends_with('2') && core.len() > 2 {
+                let mid = &core[1..core.len() - 1];
+                let digits = mid.strip_suffix('_').unwrap_or(mid);
+                if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    let i = digits
+                        .parse::<usize>()
+                        .map_err(|_| format!("invalid tier index in `{}`", a))?;
+                    return Ok(Footprint::mu_si2(i));
+                }
+            }
+            Err(format!("unknown footprint `{}`", a))
+        }
+    }
+}
+
 pub fn parse_footprint(s: &SExpr) -> Result<Footprint, String> {
     match s {
-        SExpr::Atom(a) => match a.as_str() {
-            "muIPV" => Ok(Footprint::mu_ipv()),
-            "muPV" => Ok(Footprint::mu_pv()),
-            _ => Err(format!("unknown footprint `{}`", a)),
-        },
+        SExpr::Atom(a) => parse_footprint_atom(a),
         SExpr::List(items) if !items.is_empty() => {
             let head = items[0].as_atom()?;
-            match head {
-                "muIPV" => {
+            let core = head.strip_prefix("mu").unwrap_or(head);
+            match core {
+                "IS2" if items.len() == 2 => Ok(Footprint::mu_isi2(parse_usize(&items[1])?)),
+                "S2" if items.len() == 2 => Ok(Footprint::mu_si2(parse_usize(&items[1])?)),
+                _ => {
                     check_arity(head, items, 1)?;
-                    Ok(Footprint::mu_ipv())
+                    parse_footprint_atom(head)
                 }
-                "muPV" => {
-                    check_arity(head, items, 1)?;
-                    Ok(Footprint::mu_pv())
-                }
-                "muIS2" => {
-                    check_arity(head, items, 2)?;
-                    Ok(Footprint::mu_isi2(parse_usize(&items[1])?))
-                }
-                "muS2" => {
-                    check_arity(head, items, 2)?;
-                    Ok(Footprint::mu_si2(parse_usize(&items[1])?))
-                }
-                _ => Err(format!("unknown footprint `{}`", head)),
             }
         }
         _ => Err("empty list is not a valid footprint".to_string()),
@@ -1227,12 +1243,12 @@ pub fn print_kfm(fm: &KFm) -> String {
 
 pub fn print_footprint(fp: Footprint) -> String {
     match (fp.mode, fp.tier) {
-        (Mode::Intuitionistic, IndTier::Delta0) => "muIPV".to_string(),
-        (Mode::Classical, IndTier::Delta0) => "muPV".to_string(),
-        (Mode::Intuitionistic, IndTier::Si2(0)) => "muIPV".to_string(),
-        (Mode::Classical, IndTier::Si2(0)) => "muPV".to_string(),
-        (Mode::Intuitionistic, IndTier::Si2(i)) => format!("(muIS2 {})", i),
-        (Mode::Classical, IndTier::Si2(i)) => format!("(muS2 {})", i),
+        (Mode::Intuitionistic, IndTier::Delta0) => "IPV".to_string(),
+        (Mode::Classical, IndTier::Delta0) => "PV".to_string(),
+        (Mode::Intuitionistic, IndTier::Si2(0)) => "IPV".to_string(),
+        (Mode::Classical, IndTier::Si2(0)) => "PV".to_string(),
+        (Mode::Intuitionistic, IndTier::Si2(i)) => format!("IS{}2", i),
+        (Mode::Classical, IndTier::Si2(i)) => format!("S{}2", i),
     }
 }
 
@@ -1507,12 +1523,12 @@ pub fn format_check_report_json(module_name: &str, checked: &[CheckedThm]) -> St
         let _ = writeln!(
             out,
             "      \"actual_footprint\": {},",
-            json_escape(&thm.actual_footprint.theory_name())
+            json_escape(&crate::surface::pretty::pretty_footprint(thm.actual_footprint))
         );
         let _ = writeln!(
             out,
             "      \"exported_footprint\": {}",
-            json_escape(&thm.exported_footprint.theory_name())
+            json_escape(&crate::surface::pretty::pretty_footprint(thm.exported_footprint))
         );
         let _ = writeln!(out, "    }}{}", comma);
     }

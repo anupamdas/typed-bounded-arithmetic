@@ -38,7 +38,7 @@
       "patterns": [
         {
           "name": "keyword.control.mupv",
-          "match": "\\b(module|import|as|type|rec|def|theorem|by|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|succ|default|absurd|emp)\\b"
+          "match": "\\b(module|import|as|type|rec|def|theorem|lemma|by|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|succ|default|absurd|emp)\\b"
         }
       ]
     },
@@ -62,7 +62,7 @@
       "patterns": [
         {
           "name": "constant.language.footprint.mupv",
-          "match": "\\[(?:muIPV|muPV|muIS2\\([0-9]+\\)|muS2\\([0-9]+\\))\\]"
+          "match": "\\[(?:(?:mu)?(?:IPV|PV|IS[0-9]*2|S[0-9]*2|IS[0-9]+_2|S[0-9]+_2))\\]"
         }
       ]
     },

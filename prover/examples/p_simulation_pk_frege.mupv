@@ -1,4 +1,4 @@
-// Section 8 Case Study III: Verified Propositional p-Simulation as Typed Syntax-Tree Compiler [muIPV].
+// Section 8 Case Study III: Verified Propositional p-Simulation as Typed Syntax-Tree Compiler [IPV].
 // Formalizes both tree-like PK soundness (`PureTree`, proved via `tree_ind`) and DAG/list
 // PK-to-Frege compilation (`rec def ... bounded_by`, proved sound via `list_ind`), plus
 // ground verification (`decide`) and Pi_2 p-simulation witness extraction.
@@ -45,8 +45,8 @@ rec def compile_pk_tree (pi : PureTree) : PureTree bounded_by pi :=
   | node l r cl cr => node(cr, cl)
   }
 
-theorem pk_tree_sim_sound (ax_ok : Two) (pi : PureTree) :
-  check_pk_tree(ax_ok, compile_pk_tree(pi)) = check_pk_tree(ax_ok, pi) [muIPV] := by {
+theorem [IPV] pk_tree_sim_sound (ax_ok : Two) (pi : PureTree) :
+  check_pk_tree(ax_ok, compile_pk_tree(pi)) = check_pk_tree(ax_ok, pi) := by {
   tree_ind pi {
     leaf =>
       rw compile_pk_tree_leaf
@@ -104,22 +104,22 @@ rec def compile_pk_to_frege (d : PKDag) : FregeDag bounded_by (d, d) :=
   | cons s ds rec => cons((fst(s), (snd(s), snd(s))), rec)
   }
 
-theorem band_idem (b : Two) : band(b, b) = b [muIPV] := by {
+theorem [IPV] band_idem (b : Two) : band(b, b) = b := by {
   cases b {
     ff => simp_eq
   | tt => simp_eq
   }
 }
 
-theorem step_compile_valid (env : W2) (s : PKStep) :
-  frege_step_valid(env, (fst(s), (snd(s), snd(s)))) = pk_step_valid(env, s) [muIPV] := by {
+theorem [IPV] step_compile_valid (env : W2) (s : PKStep) :
+  frege_step_valid(env, (fst(s), (snd(s), snd(s)))) = pk_step_valid(env, s) := by {
   simp
   rw band_idem(w2_nth(env, snd(s)))
   refl
 }
 
-theorem pk_to_frege_sound (env : W2) (d : PKDag) :
-  check_frege_dag(env, compile_pk_to_frege(d)) = check_pk_dag(env, d) [muIPV] := by {
+theorem [IPV] pk_to_frege_sound (env : W2) (d : PKDag) :
+  check_frege_dag(env, compile_pk_to_frege(d)) = check_pk_dag(env, d) := by {
   list_ind d {
     nil =>
       rw compile_pk_to_frege_nil
@@ -136,8 +136,8 @@ theorem pk_to_frege_sound (env : W2) (d : PKDag) :
   }
 }
 
-theorem pk_to_frege_len (d : PKDag) :
-  frege_len(compile_pk_to_frege(d)) = pk_len(d) [muIPV] := by {
+theorem [IPV] pk_to_frege_len (d : PKDag) :
+  frege_len(compile_pk_to_frege(d)) = pk_len(d) := by {
   list_ind d {
     nil =>
       rw compile_pk_to_frege_nil
@@ -154,19 +154,19 @@ theorem pk_to_frege_len (d : PKDag) :
 }
 
 // Concrete ground validation via `decide`.
-theorem pk_to_frege_ground_check :
+theorem [IPV] pk_to_frege_ground_check :
   check_pk_tree(tt, compile_pk_tree(node(leaf, leaf))) = tt /\
-  frege_step_valid(cons(tt, nil[Two]), (ff, (0, 0))) = tt [muIPV] := by {
+  frege_step_valid(cons(tt, nil[Two]), (ff, (0, 0))) = tt := by {
   decide
 }
 
-// Constructive [muIPV] Pi_2 p-simulation theorem:
+// Constructive [IPV] Pi_2 p-simulation theorem:
 // Produces a norm-bounded Hilbert-Frege derivation `f <=_norm (d, d)` preserving both
 // line-count and validity equivalence against the source PK derivation `d`.
-theorem pk_to_frege_p_simulation (env : W2) (d : PKDag) :
+theorem [IPV] pk_to_frege_p_simulation (env : W2) (d : PKDag) :
   exists (f : FregeDag <=_norm (d, d)),
     (check_pk_dag(env, d) = tt -> check_frege_dag(env, f) = tt) /\
-    (check_frege_dag(env, f) = check_pk_dag(env, d) /\ frege_len(f) = pk_len(d)) [muIPV] := by {
+    (check_frege_dag(env, f) = check_pk_dag(env, d) /\ frege_len(f) = pk_len(d)) := by {
   bexists compile_pk_to_frege(d) {
     exact compile_pk_to_frege_norm_le(d)
   } {

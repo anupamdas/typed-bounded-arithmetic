@@ -1,4 +1,4 @@
-// Standard library booleans (sort Two = One + One) in intuitionistic muIPV.
+// Standard library booleans (sort Two = One + One) in intuitionistic IPV.
 module std_bool
 
 def bnot (b : Two) : Two :=
@@ -25,11 +25,11 @@ def beq (a : Two) (b : Two) : Two :=
   | inr u => b
   }
 
-theorem ff_neq_tt : ff != tt [muIPV] := by {
+theorem [IPV] ff_neq_tt : ff != tt := by {
   exact ax_d3_disj((), ())
 }
 
-theorem tt_neq_ff : tt != ff [muIPV] := by {
+theorem [IPV] tt_neq_ff : tt != ff := by {
   intro h;
   have hsym : ff = tt := by {
     sym
@@ -40,7 +40,7 @@ theorem tt_neq_ff : tt != ff [muIPV] := by {
   }
 }
 
-theorem two_eq_ff_or_tt (b : Two) : b = ff \/ b = tt [muIPV] := by {
+theorem [IPV] two_eq_ff_or_tt (b : Two) : b = ff \/ b = tt := by {
   cases_sum b {
     inl u =>
       rw ax_d1_one(u)
@@ -53,7 +53,7 @@ theorem two_eq_ff_or_tt (b : Two) : b = ff \/ b = tt [muIPV] := by {
   }
 }
 
-theorem two_norm_eq_two (b : Two) : |b| = 2 [muIPV] := by {
+theorem [IPV] two_norm_eq_two (b : Two) : |b| = 2 := by {
   cases_sum b {
     inl u =>
       rw ax_d1_one(u)
@@ -64,7 +64,7 @@ theorem two_norm_eq_two (b : Two) : |b| = 2 [muIPV] := by {
   }
 }
 
-theorem bnot_involutive (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+theorem [IPV] bnot_involutive (b : Two) : bnot(bnot(b)) = b := by {
   cases_sum b {
     inl u =>
       rw ax_d1_one(u)
@@ -75,7 +75,7 @@ theorem bnot_involutive (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
   }
 }
 
-theorem band_comm (a : Two) (b : Two) : band(a, b) = band(b, a) [muIPV] := by {
+theorem [IPV] band_comm (a : Two) (b : Two) : band(a, b) = band(b, a) := by {
   cases_sum a {
     inl ua =>
       rw ax_d1_one(ua)
@@ -100,7 +100,7 @@ theorem band_comm (a : Two) (b : Two) : band(a, b) = band(b, a) [muIPV] := by {
   }
 }
 
-theorem bor_comm (a : Two) (b : Two) : bor(a, b) = bor(b, a) [muIPV] := by {
+theorem [IPV] bor_comm (a : Two) (b : Two) : bor(a, b) = bor(b, a) := by {
   cases_sum a {
     inl ua =>
       rw ax_d1_one(ua)
@@ -125,7 +125,7 @@ theorem bor_comm (a : Two) (b : Two) : bor(a, b) = bor(b, a) [muIPV] := by {
   }
 }
 
-theorem demorgan_band (a : Two) (b : Two) : bnot(band(a, b)) = bor(bnot(a), bnot(b)) [muIPV] := by {
+theorem [IPV] demorgan_band (a : Two) (b : Two) : bnot(band(a, b)) = bor(bnot(a), bnot(b)) := by {
   cases_sum a {
     inl ua =>
       rw ax_d1_one(ua)
@@ -136,7 +136,7 @@ theorem demorgan_band (a : Two) (b : Two) : bnot(band(a, b)) = bor(bnot(a), bnot
   }
 }
 
-theorem band_eq_tt_iff (a : Two) (b : Two) : band(a, b) = tt <-> (a = tt /\ b = tt) [muIPV] := by {
+theorem [IPV] band_eq_tt_iff (a : Two) (b : Two) : band(a, b) = tt <-> (a = tt /\ b = tt) := by {
   cases_sum a {
     inl ua =>
       rw ax_d1_one(ua)
@@ -185,7 +185,7 @@ theorem band_eq_tt_iff (a : Two) (b : Two) : band(a, b) = tt <-> (a = tt /\ b = 
   }
 }
 
-theorem bor_eq_tt_iff (a : Two) (b : Two) : bor(a, b) = tt <-> (a = tt \/ b = tt) [muIPV] := by {
+theorem [IPV] bor_eq_tt_iff (a : Two) (b : Two) : bor(a, b) = tt <-> (a = tt \/ b = tt) := by {
   cases_sum a {
     inl ua =>
       rw ax_d1_one(ua)
@@ -223,7 +223,7 @@ theorem bor_eq_tt_iff (a : Two) (b : Two) : bor(a, b) = tt <-> (a = tt \/ b = tt
   }
 }
 
-theorem beq_eq_tt_iff (a : Two) (b : Two) : beq(a, b) = tt <-> a = b [muIPV] := by {
+theorem [IPV] beq_eq_tt_iff (a : Two) (b : Two) : beq(a, b) = tt <-> a = b := by {
   cases_sum a {
     inl ua =>
       rw ax_d1_one(ua)

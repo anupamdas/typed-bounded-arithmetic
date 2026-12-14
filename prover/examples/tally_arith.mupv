@@ -1,4 +1,4 @@
-// Showcase Phase 2 surface library: tally-integer (N1) arithmetic in muIPV.
+// Showcase Phase 2 surface library: tally-integer (N1) arithmetic in IPV.
 module tally_arith
 
 def pred (n : N1) : N1 :=
@@ -7,11 +7,11 @@ def pred (n : N1) : N1 :=
   | inr m => m
   }
 
-theorem pred_succ (n : N1) : pred(succ(n)) = n [muIPV] := by {
+theorem [IPV] pred_succ (n : N1) : pred(succ(n)) = n := by {
   simp_eq
 }
 
-theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+theorem [IPV] add_n_zero (n : N1) : n + 0 = n := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih =>
@@ -21,7 +21,7 @@ theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
   }
 }
 
-theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
+theorem [IPV] add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) := by {
   n1_ind m {
     zero => simp_eq
   | succ k ih =>
@@ -31,7 +31,7 @@ theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
   }
 }
 
-theorem add_comm (m : N1) (n : N1) : m + n = n + m [muIPV] := by {
+theorem [IPV] add_comm (m : N1) (n : N1) : m + n = n + m := by {
   n1_ind m {
     zero =>
       simp
@@ -45,7 +45,7 @@ theorem add_comm (m : N1) (n : N1) : m + n = n + m [muIPV] := by {
   }
 }
 
-theorem add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) [muIPV] := by {
+theorem [IPV] add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) := by {
   n1_ind a {
     zero => simp_eq
   | succ k ih =>
@@ -55,7 +55,7 @@ theorem add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) [muIPV]
   }
 }
 
-theorem mul_n_zero (n : N1) : n * 0 = 0 [muIPV] := by {
+theorem [IPV] mul_n_zero (n : N1) : n * 0 = 0 := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih =>
@@ -64,6 +64,6 @@ theorem mul_n_zero (n : N1) : n * 0 = 0 [muIPV] := by {
   }
 }
 
-theorem concrete_eval_20 : (2 + 3) * 4 = 20 [muIPV] := by {
+theorem [IPV] concrete_eval_20 : (2 + 3) * 4 = 20 := by {
   simp_eq
 }

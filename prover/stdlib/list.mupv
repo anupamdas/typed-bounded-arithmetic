@@ -1,4 +1,4 @@
-// Standard library binary words / lists (sort W2 = List(Two)) in intuitionistic muIPV.
+// Standard library binary words / lists (sort W2 = List(Two)) in intuitionistic IPV.
 module std_list
 
 import std.bool
@@ -41,7 +41,7 @@ def w2_append (u : W2) (v : W2) : W2 := w2_append_at(u, v, u)
 def w2_flip (w : W2) : W2 :=
   map[A : Two => List(A)](w, b => bnot(b))
 
-theorem w2_tail_sub_cons (h : Two) (t : W2) : t <= cons(h, t) [muIPV] := by {
+theorem [IPV] w2_tail_sub_cons (h : Two) (t : W2) : t <= cons(h, t) := by {
   apply ax_s4(W2, t, inr[One, Two * W2]((h, t))) {
     right
     apply ax_s3_r(One, t, (h, t)) {
@@ -54,13 +54,13 @@ theorem w2_tail_sub_cons (h : Two) (t : W2) : t <= cons(h, t) [muIPV] := by {
   }
 }
 
-theorem w2_tail_norm_le (h : Two) (t : W2) : |t| <= |cons(h, t)| [muIPV] := by {
+theorem [IPV] w2_tail_norm_le (h : Two) (t : W2) : |t| <= |cons(h, t)| := by {
   apply ax_s5_norm_mono(t, cons(h, t)) {
     exact w2_tail_sub_cons(h, t)
   }
 }
 
-theorem w2_nil_norm_le (b : W2) : |nil[Two]| <= |b| [muIPV] := by {
+theorem [IPV] w2_nil_norm_le (b : W2) : |nil[Two]| <= |b| := by {
   list_ind b {
     nil => refl
   | cons h t ih =>
@@ -72,7 +72,7 @@ theorem w2_nil_norm_le (b : W2) : |nil[Two]| <= |b| [muIPV] := by {
   }
 }
 
-theorem w2_len_step_norm_le (b : Two) (t : W2) (n : N1) : |n| <= |t| -> succ(succ(|n|)) <= succ(succ(succ(|b| + |t|))) [muIPV] := by {
+theorem [IPV] w2_len_step_norm_le (b : Two) (t : W2) (n : N1) : |n| <= |t| -> succ(succ(|n|)) <= succ(succ(succ(|b| + |t|))) := by {
   intro h;
   rw two_norm_eq_two(b)
   simp
@@ -95,7 +95,7 @@ theorem w2_len_step_norm_le (b : Two) (t : W2) (n : N1) : |n| <= |t| -> succ(suc
   }
 }
 
-theorem w2_len_at_nil (b : W2) : w2_len_at(nil[Two], b) = 0 [muIPV] := by {
+theorem [IPV] w2_len_at_nil (b : W2) : w2_len_at(nil[Two], b) = 0 := by {
   unfold_iter {
     simp
     have hn : |nil[Two]| = 3 := by { simp_eq }
@@ -105,7 +105,7 @@ theorem w2_len_at_nil (b : W2) : w2_len_at(nil[Two], b) = 0 [muIPV] := by {
   simp_eq
 }
 
-theorem w2_len_at_norm_le (u : W2) (b : W2) : |u| <= |b| -> |w2_len_at(u, b)| <= |u| [muIPV] := by {
+theorem [IPV] w2_len_at_norm_le (u : W2) (b : W2) : |u| <= |b| -> |w2_len_at(u, b)| <= |u| := by {
   list_ind u {
     nil =>
       intro hb;
@@ -147,7 +147,7 @@ theorem w2_len_at_norm_le (u : W2) (b : W2) : |u| <= |b| -> |w2_len_at(u, b)| <=
   }
 }
 
-theorem w2_len_at_cons (h : Two) (t : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_len_at(cons(h, t), b) = succ(w2_len_at(t, b)) [muIPV] := by {
+theorem [IPV] w2_len_at_cons (h : Two) (t : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_len_at(cons(h, t), b) = succ(w2_len_at(t, b)) := by {
   intro hb;
   have htb : |t| <= |b| := by {
     trans_sub |cons(h, t)| {
@@ -171,7 +171,7 @@ theorem w2_len_at_cons (h : Two) (t : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_l
   simp_eq
 }
 
-theorem w2_len_at_irrelevance (u : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| <= |b2| -> w2_len_at(u, b1) = w2_len_at(u, b2) [muIPV] := by {
+theorem [IPV] w2_len_at_irrelevance (u : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| <= |b2| -> w2_len_at(u, b1) = w2_len_at(u, b2) := by {
   list_ind u {
     nil =>
       intro h1;
@@ -220,17 +220,17 @@ theorem w2_len_at_irrelevance (u : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| 
   }
 }
 
-theorem w2_len_norm_le (w : W2) : |w2_len(w)| <= |w| [muIPV] := by {
+theorem [IPV] w2_len_norm_le (w : W2) : |w2_len(w)| <= |w| := by {
   apply w2_len_at_norm_le(w, w) {
     refl
   }
 }
 
-theorem w2_len_nil : w2_len(nil[Two]) = 0 [muIPV] := by {
+theorem [IPV] w2_len_nil : w2_len(nil[Two]) = 0 := by {
   exact w2_len_at_nil(nil[Two])
 }
 
-theorem w2_len_cons (b : Two) (w : W2) : w2_len(cons(b, w)) = succ(w2_len(w)) [muIPV] := by {
+theorem [IPV] w2_len_cons (b : Two) (w : W2) : w2_len(cons(b, w)) = succ(w2_len(w)) := by {
   have hc : w2_len_at(cons(b, w), cons(b, w)) = succ(w2_len_at(w, cons(b, w))) := by {
     apply w2_len_at_cons(b, w, cons(b, w)) {
       refl
@@ -248,14 +248,14 @@ theorem w2_len_cons (b : Two) (w : W2) : w2_len(cons(b, w)) = succ(w2_len(w)) [m
   refl
 }
 
-theorem w2_cons_norm_indep (a : Two) (b : Two) (t : W2) : |cons(a, t)| = |cons(b, t)| [muIPV] := by {
+theorem [IPV] w2_cons_norm_indep (a : Two) (b : Two) (t : W2) : |cons(a, t)| = |cons(b, t)| := by {
   simp
   rw two_norm_eq_two(a)
   rw two_norm_eq_two(b)
   refl
 }
 
-theorem n1_sub_succ5_mono (b : N1) (a : N1) : a <= b -> succ(succ(succ(succ(succ(a))))) <= succ(succ(succ(succ(succ(b))))) [muIPV] := by {
+theorem [IPV] n1_sub_succ5_mono (b : N1) (a : N1) : a <= b -> succ(succ(succ(succ(succ(a))))) <= succ(succ(succ(succ(succ(b))))) := by {
   intro h;
   apply n1_sub_succ_mono(succ(succ(succ(succ(b)))), succ(succ(succ(succ(a))))) {
     apply n1_sub_succ_mono(succ(succ(succ(b))), succ(succ(succ(a)))) {
@@ -270,7 +270,7 @@ theorem n1_sub_succ5_mono (b : N1) (a : N1) : a <= b -> succ(succ(succ(succ(succ
   }
 }
 
-theorem w2_append_step_norm_le (b : Two) (t : W2) (v : W2) (r : W2) : |r| <= |t| + |v| -> succ(succ(succ(|b| + |r|))) <= succ(succ(succ((|b| + |t|) + |v|))) [muIPV] := by {
+theorem [IPV] w2_append_step_norm_le (b : Two) (t : W2) (v : W2) (r : W2) : |r| <= |t| + |v| -> succ(succ(succ(|b| + |r|))) <= succ(succ(succ((|b| + |t|) + |v|))) := by {
   intro h;
   rw add_assoc(|b|, |t|, |v|)
   apply n1_sub_succ_mono(succ(succ(|b| + (|t| + |v|))), succ(succ(|b| + |r|))) {
@@ -284,7 +284,7 @@ theorem w2_append_step_norm_le (b : Two) (t : W2) (v : W2) (r : W2) : |r| <= |t|
   }
 }
 
-theorem w2_append_at_nil (v : W2) (b : W2) : w2_append_at(nil[Two], v, b) = v [muIPV] := by {
+theorem [IPV] w2_append_at_nil (v : W2) (b : W2) : w2_append_at(nil[Two], v, b) = v := by {
   unfold_iter {
     simp
     trans_sub |b| + |v| {
@@ -296,7 +296,7 @@ theorem w2_append_at_nil (v : W2) (b : W2) : w2_append_at(nil[Two], v, b) = v [m
   simp_eq
 }
 
-theorem w2_append_at_norm_le (u : W2) (v : W2) (b : W2) : |u| <= |b| -> |w2_append_at(u, v, b)| <= |u| + |v| [muIPV] := by {
+theorem [IPV] w2_append_at_norm_le (u : W2) (v : W2) (b : W2) : |u| <= |b| -> |w2_append_at(u, v, b)| <= |u| + |v| := by {
   list_ind u {
     nil =>
       intro hb;
@@ -392,7 +392,7 @@ theorem w2_append_at_norm_le (u : W2) (v : W2) (b : W2) : |u| <= |b| -> |w2_appe
   }
 }
 
-theorem w2_append_at_cons (h : Two) (t : W2) (v : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_append_at(cons(h, t), v, b) = cons(h, w2_append_at(t, v, b)) [muIPV] := by {
+theorem [IPV] w2_append_at_cons (h : Two) (t : W2) (v : W2) (b : W2) : |cons(h, t)| <= |b| -> w2_append_at(cons(h, t), v, b) = cons(h, w2_append_at(t, v, b)) := by {
   intro hb;
   have htb : |t| <= |b| := by {
     trans_sub |cons(h, t)| {
@@ -474,7 +474,7 @@ theorem w2_append_at_cons (h : Two) (t : W2) (v : W2) (b : W2) : |cons(h, t)| <=
   }
 }
 
-theorem w2_append_at_irrelevance (u : W2) (v : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| <= |b2| -> w2_append_at(u, v, b1) = w2_append_at(u, v, b2) [muIPV] := by {
+theorem [IPV] w2_append_at_irrelevance (u : W2) (v : W2) (b1 : W2) (b2 : W2) : |u| <= |b1| -> |u| <= |b2| -> w2_append_at(u, v, b1) = w2_append_at(u, v, b2) := by {
   list_ind u {
     nil =>
       intro h1;
@@ -523,17 +523,17 @@ theorem w2_append_at_irrelevance (u : W2) (v : W2) (b1 : W2) (b2 : W2) : |u| <= 
   }
 }
 
-theorem w2_append_norm_le (u : W2) (v : W2) : |w2_append(u, v)| <= |u| + |v| [muIPV] := by {
+theorem [IPV] w2_append_norm_le (u : W2) (v : W2) : |w2_append(u, v)| <= |u| + |v| := by {
   apply w2_append_at_norm_le(u, v, u) {
     refl
   }
 }
 
-theorem w2_append_nil_l (v : W2) : w2_append(nil[Two], v) = v [muIPV] := by {
+theorem [IPV] w2_append_nil_l (v : W2) : w2_append(nil[Two], v) = v := by {
   exact w2_append_at_nil(v, nil[Two])
 }
 
-theorem w2_append_cons_l (b : Two) (u : W2) (v : W2) : w2_append(cons(b, u), v) = cons(b, w2_append(u, v)) [muIPV] := by {
+theorem [IPV] w2_append_cons_l (b : Two) (u : W2) (v : W2) : w2_append(cons(b, u), v) = cons(b, w2_append(u, v)) := by {
   have hc : w2_append_at(cons(b, u), v, cons(b, u)) = cons(b, w2_append_at(u, v, cons(b, u))) := by {
     apply w2_append_at_cons(b, u, v, cons(b, u)) {
       refl
@@ -551,7 +551,7 @@ theorem w2_append_cons_l (b : Two) (u : W2) (v : W2) : w2_append(cons(b, u), v) 
   refl
 }
 
-theorem w2_append_nil_r (u : W2) : w2_append(u, nil[Two]) = u [muIPV] := by {
+theorem [IPV] w2_append_nil_r (u : W2) : w2_append(u, nil[Two]) = u := by {
   list_ind u {
     nil => exact w2_append_nil_l(nil[Two])
   | cons h t ih =>
@@ -561,7 +561,7 @@ theorem w2_append_nil_r (u : W2) : w2_append(u, nil[Two]) = u [muIPV] := by {
   }
 }
 
-theorem w2_append_assoc (u : W2) (v : W2) (w : W2) : w2_append(w2_append(u, v), w) = w2_append(u, w2_append(v, w)) [muIPV] := by {
+theorem [IPV] w2_append_assoc (u : W2) (v : W2) (w : W2) : w2_append(w2_append(u, v), w) = w2_append(u, w2_append(v, w)) := by {
   list_ind u {
     nil =>
       rw w2_append_nil_l(v)
@@ -576,7 +576,7 @@ theorem w2_append_assoc (u : W2) (v : W2) (w : W2) : w2_append(w2_append(u, v), 
   }
 }
 
-theorem w2_len_append (u : W2) (v : W2) : w2_len(w2_append(u, v)) = w2_len(u) + w2_len(v) [muIPV] := by {
+theorem [IPV] w2_len_append (u : W2) (v : W2) : w2_len(w2_append(u, v)) = w2_len(u) + w2_len(v) := by {
   list_ind u {
     nil =>
       rw w2_append_nil_l(v)
@@ -592,7 +592,7 @@ theorem w2_len_append (u : W2) (v : W2) : w2_len(w2_append(u, v)) = w2_len(u) + 
   }
 }
 
-theorem w2_flip_involutive (w : W2) : w2_flip(w2_flip(w)) = w [muIPV] := by {
+theorem [IPV] w2_flip_involutive (w : W2) : w2_flip(w2_flip(w)) = w := by {
   list_ind w {
     nil => simp_eq
   | cons h t ih =>

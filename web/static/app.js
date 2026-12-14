@@ -6,12 +6,12 @@ import std.tally
 
 def toggle_twice (b : Two) : Two := bnot(bnot(b))
 
-theorem double_bnot (b : Two) : toggle_twice(b) = b [muIPV] := by {
+theorem [IPV] double_bnot (b : Two) : toggle_twice(b) = b := by {
   simp
   exact bnot_involutive(b)
 }
 
-theorem two_plus_three : (2 + 3) = 5 [muIPV] := by {
+theorem [IPV] two_plus_three : (2 + 3) = 5 := by {
   decide
 }
 `;
@@ -151,9 +151,9 @@ function escapeHtml(str) {
 const TOKEN_RE = new RegExp(
   [
     /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/.source, // 1: comment
-    /(\[(?:muIPV|muPV|muIS2\([0-9]+\)|muS2\([0-9]+\))\])/.source, // 2: footprint
+    /(\[(?:(?:mu)?(?:IPV|PV|IS[0-9]*2|S[0-9]*2|IS[0-9]+_2|S[0-9]+_2))\])/.source, // 2: footprint
     /(\?[A-Za-z_][A-Za-z0-9_]*|\?(?![A-Za-z0-9_]))/.source, // 3: goal hole
-    /(\b(?:module|import|as|type|rec|def|theorem|by|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|succ|default|absurd|emp)\b)/.source, // 4: keyword
+    /(\b(?:module|import|as|type|rec|def|theorem|lemma|by|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|succ|default|absurd|emp)\b)/.source, // 4: keyword
     /(\b(?:intro|bintro|have|rw|simp|simp_eq|n1_ring|n1_linarith|unfold_iter|sub_auto|contradiction|discriminate|decide|delta0_lem|by_cases|sym|refl|cong|trans|trans_sub|split|left|right|exfalso|bexists|apply|exact|assumption|trivial|cases|cases_sum|cases_and|cases_or|cases_exists|bcases_exists|by_lem|n1_ind|list_ind|tree_ind|sub_ind)\b)/.source, // 5: tactic
     /(\b(?:Zero|One|Two|N1|W2|PureTree|List|Rose|mu|tt|ff)\b)/.source, // 6: sort / bool constant
     /(\b[0-9]+\b)/.source, // 7: numeric
@@ -193,11 +193,15 @@ function highlightMupv(text) {
 }
 
 function footprintClass(fp) {
-  const s = (fp || "").toLowerCase();
-  if (s.includes("muipv") || s.includes("(intuitionistic, delta0)")) return "fp-ipv";
-  if (s.includes("muis2") || s.includes("intuitionistic")) return "fp-isi2";
-  if (s.includes("mus2")) return "fp-si2";
-  if (s.includes("mupv") || s.includes("classical")) return "fp-pv";
+  const s = (fp || "")
+    .replace(/^budget:\s*/i, "")
+    .replace(/^\[|\]$/g, "")
+    .trim()
+    .toLowerCase();
+  if (s === "ipv" || s === "muipv" || s.includes("(intuitionistic, delta0)")) return "fp-ipv";
+  if (s === "pv" || s === "mupv") return "fp-pv";
+  if (s.startsWith("is") || s.startsWith("muis") || s.includes("intuitionistic")) return "fp-isi2";
+  if (/^(mu)?s([0-9]*_?2|2)/.test(s) || s.includes("classical")) return "fp-si2";
   return "";
 }
 
@@ -313,7 +317,7 @@ const CATEGORIES = [
   { key: "tutorial", label: "Interactive Tutorial" },
   { key: "case_study", label: "Section 8 Case Studies" },
   { key: "showcase", label: "Foundational Showcases" },
-  { key: "stdlib", label: "[muIPV] Standard Library" },
+  { key: "stdlib", label: "[IPV] Standard Library" },
 ];
 
 function renderCorpusList() {
@@ -380,7 +384,7 @@ function renderGuideAndPresets() {
     els.guideSection.textContent = "Scratch";
     els.guideTitle.textContent = "Custom .mupv Scratch Module";
     els.guideFootprints.innerHTML = "";
-    els.guideFootprints.appendChild(makeBadgeEl("[muIPV]"));
+    els.guideFootprints.appendChild(makeBadgeEl("[IPV]"));
     els.guideSummary.textContent =
       "Write custom multi-sorted bounded arithmetic definitions, theorems, or goal holes (`?`). Imports from std.* (bool, tally, list, tree, delta0, prop, dyadic) are embedded directly in WASM.";
     els.btnFillHoles.classList.add("hidden");

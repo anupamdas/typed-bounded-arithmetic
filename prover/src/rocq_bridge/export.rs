@@ -565,8 +565,8 @@ pub fn export_module_to_rocq(
             "(* thm[{}]: {} (actual={}, exported={}) *)",
             idx,
             sanitize_comment(&entry.name),
-            chk.actual_footprint,
-            chk.exported_footprint
+            crate::surface::pretty::pretty_footprint(chk.actual_footprint),
+            crate::surface::pretty::pretty_footprint(chk.exported_footprint)
         );
         let _ = writeln!(
             out,

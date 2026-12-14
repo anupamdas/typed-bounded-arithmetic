@@ -172,6 +172,14 @@ pub(crate) fn kproof_ren(p: &KProof, vf: &dyn Fn(usize) -> usize, hf: &dyn Fn(us
     }
 }
 
+fn fm_quant_count(fm: &KFm) -> usize {
+    match fm {
+        KFm::Bot | KFm::Top | KFm::Eq(..) | KFm::Sub(..) => 0,
+        KFm::And(a, b) | KFm::Or(a, b) | KFm::Imp(a, b) => fm_quant_count(a) + fm_quant_count(b),
+        KFm::Forall(_, b) | KFm::Exists(_, b) => 1 + fm_quant_count(b),
+    }
+}
+
 /// Choose constructive `SubInd` (Delta0) or `ISi2Ind` (positive Sigma^{prec,+}_i) axiom.
 pub fn select_constructive_ind_axiom(
     tau: &Ty,
@@ -194,7 +202,7 @@ pub fn select_constructive_ind_axiom(
                 "induction formula is not Delta^sub_0, but theorem budget restricts induction to Delta^sub_0".to_string()
             )
         }
-        None => 8,
+        None => fm_quant_count(phi).max(8),
     };
     for i in 1..=max_tier {
         if is_sigma_prec_pos(i, phi) {
@@ -857,21 +865,21 @@ pub fn prove_pure_tree_ind(
     ))
 }
 
-/// Select general substructure induction axiom (supporting optional explicit classical/ISi2 tier).
-pub fn select_general_ind_axiom(
+/// Select general substructure induction axiom (supporting exact finite tiers as well as `[IS2]`/`[S2]` unions).
+pub fn select_general_ind_axiom_with_spec(
     tau: &Ty,
     u: &KTm,
     phi: &KFm,
-    hint_fp: Option<Footprint>,
-    max_fp: Option<Footprint>,
+    hint: Option<(Mode, Option<IndTier>)>,
+    max_budget: Option<(Mode, Option<IndTier>)>,
 ) -> Result<(Mode, KAxiom), String> {
-    let target_mode = hint_fp
-        .map(|f| f.mode)
+    let target_mode = hint
+        .map(|(m, _)| m)
         .or_else(|| {
             if is_delta0(phi) {
                 Some(Mode::Intuitionistic)
             } else {
-                max_fp.map(|f| f.mode)
+                max_budget.map(|(m, _)| m)
             }
         })
         .unwrap_or(Mode::Intuitionistic);
@@ -883,15 +891,15 @@ pub fn select_general_ind_axiom(
         ));
     }
 
-    let hint_or_budget = hint_fp.or(max_fp);
-    let tier = match hint_or_budget.map(|f| f.tier) {
-        Some(IndTier::Si2(i)) => i,
-        Some(IndTier::Delta0) => {
+    let max_search = fm_quant_count(phi).max(8);
+    let tier = match hint.or(max_budget) {
+        Some((_, Some(IndTier::Delta0 | IndTier::Si2(0)))) => {
             return Err(
                 "sub_ind formula is not Delta^sub_0 under Delta0 induction budget".to_string(),
             )
         }
-        None => 1,
+        Some((_, Some(IndTier::Si2(i)))) => i,
+        Some((_, None)) | None => max_search,
     };
     if target_mode == Mode::Intuitionistic {
         for i in 1..=tier {
@@ -914,6 +922,23 @@ pub fn select_general_ind_axiom(
         }
         Err("sub_ind (Classical) requires Delta^sub_0 or Sigma^prec_i formula".to_string())
     }
+}
+
+/// Select general substructure induction axiom (supporting optional explicit classical/ISi2 tier).
+pub fn select_general_ind_axiom(
+    tau: &Ty,
+    u: &KTm,
+    phi: &KFm,
+    hint_fp: Option<Footprint>,
+    max_fp: Option<Footprint>,
+) -> Result<(Mode, KAxiom), String> {
+    select_general_ind_axiom_with_spec(
+        tau,
+        u,
+        phi,
+        hint_fp.map(|f| (f.mode, Some(f.tier))),
+        max_fp.map(|f| (f.mode, Some(f.tier))),
+    )
 }
 
 /// Wrap user body proof (in `[x:tau] ++ ctx`, with `[ih, x <= shift(u)] ++ shift(Delta)`)

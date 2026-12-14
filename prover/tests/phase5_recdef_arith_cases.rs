@@ -233,47 +233,47 @@ rec def alt_step (n : N1) : Two :=
 rec def w2list_nonempty (xs : W2List) : Two :=
   on xs step (z => case z { inl u => ff | inr p => tt })
 
-theorem even_two_eval : is_even(succ(succ(0))) = tt [muIPV] := by {
+theorem [IPV] even_two_eval : is_even(succ(succ(0))) = tt := by {
   rw is_even_succ(succ(0))
   rw is_even_succ(0)
   rw is_even_zero
   simp_eq
 }
 
-theorem parity_w2_cons_eval (h : Two) (t : W2) :
-  parity_w2(in[W2](inr[One, Two * W2]((h, t)))) = case h { inl u => parity_w2(t) | inr u2 => bnot(parity_w2(t)) } [muIPV] := by {
+theorem [IPV] parity_w2_cons_eval (h : Two) (t : W2) :
+  parity_w2(in[W2](inr[One, Two * W2]((h, t)))) = case h { inl u => parity_w2(t) | inr u2 => bnot(parity_w2(t)) } := by {
   exact parity_w2_cons(h, t)
 }
 
-theorem tree_has_node_eval (l : PureTree) (r : PureTree) :
-  tree_has_node(node(l, r)) = tt [muIPV] := by {
+theorem [IPV] tree_has_node_eval (l : PureTree) (r : PureTree) :
+  tree_has_node(node(l, r)) = tt := by {
   exact tree_has_node_node(l, r)
 }
 
-theorem alt_step_zero_eval :
-  alt_step(0) = tt [muIPV] := by {
+theorem [IPV] alt_step_zero_eval :
+  alt_step(0) = tt := by {
   rw alt_step_unfold(inl[One, N1](()))
   simp_eq
 }
 
-theorem w2list_nonempty_cons_eval (w : W2) (rest : W2List) :
-  w2list_nonempty(in[W2List](inr[One, W2 * W2List]((w, rest)))) = tt [muIPV] := by {
+theorem [IPV] w2list_nonempty_cons_eval (w : W2) (rest : W2List) :
+  w2list_nonempty(in[W2List](inr[One, W2 * W2List]((w, rest)))) = tt := by {
   rw w2list_nonempty_unfold(inr[One, W2 * W2List]((w, rest)))
   simp_eq
 }
 
-theorem closed_map_id_prod (p : Two * Two) :
-  map[X : Two => Two * Two](p, y => y) = p [muIPV] := by {
+theorem [IPV] closed_map_id_prod (p : Two * Two) :
+  map[X : Two => Two * Two](p, y => y) = p := by {
   simp_eq
 }
 
-theorem closed_map_id_mu (w : W2) :
-  map[X : Two => W2](w, y => y) = w [muIPV] := by {
+theorem [IPV] closed_map_id_mu (w : W2) :
+  map[X : Two => W2](w, y => y) = w := by {
   simp_eq
 }
 
-theorem closed_map_id_sum (s : One + (Two * W2)) :
-  map[X : Two * W2 => One + (Two * W2)](s, p => p) = s [muIPV] := by {
+theorem [IPV] closed_map_id_sum (s : One + (Two * W2)) :
+  map[X : Two * W2 => One + (Two * W2)](s, p => p) = s := by {
   simp_eq
 }
 "#;
@@ -355,36 +355,36 @@ rec def tree_internal (t : PureTree) : N1 bounded_by t :=
 def raw_dbl_at (n : N1) (b : N1) : N1 :=
   iter[N1](n, z => case z { inl u => 0 | inr rec => rec + 2 }, b)
 
-theorem ring_square (a : N1) (b : N1) :
-  (a + b) * (a + b) = a * a + 2 * a * b + b * b [muIPV] := by {
+theorem [IPV] ring_square (a : N1) (b : N1) :
+  (a + b) * (a + b) = a * a + 2 * a * b + b * b := by {
   n1_ring
 }
 
-theorem ring_dist_foil (x : N1) (y : N1) :
-  (x + 1) * (y + 2) = x * y + 2 * x + y + 2 [muIPV] := by {
+theorem [IPV] ring_dist_foil (x : N1) (y : N1) :
+  (x + 1) * (y + 2) = x * y + 2 * x + y + 2 := by {
   n1_ring
 }
 
-theorem scale_step_ring (k : N1) (c : N1) :
-  scale_n1(succ(k), c) * 2 = 2 * scale_n1(k, c) + 2 * c [muIPV] := by {
+theorem [IPV] scale_step_ring (k : N1) (c : N1) :
+  scale_n1(succ(k), c) * 2 = 2 * scale_n1(k, c) + 2 * c := by {
   rw scale_n1_succ(k, c)
   n1_ring
 }
 
-theorem linarith_trans_mono (a : N1) (b : N1) (c : N1) :
-  a <= b -> |b| <= |c| -> |a + 1| <= |succ(c)| [muIPV] := by {
+theorem [IPV] linarith_trans_mono (a : N1) (b : N1) (c : N1) :
+  a <= b -> |b| <= |c| -> |a + 1| <= |succ(c)| := by {
   intro hab hbc;
   n1_linarith
 }
 
-theorem linarith_mul2_bound (n : N1) :
-  |mul2_sq_bound(n)| <= |n * succ(n) + 1| [muIPV] := by {
+theorem [IPV] linarith_mul2_bound (n : N1) :
+  |mul2_sq_bound(n)| <= |n * succ(n) + 1| := by {
   have h : |mul2_sq_bound(n)| <= |n * succ(n)| := by { exact mul2_sq_bound_norm_le(n) }
   n1_linarith
 }
 
-theorem raw_dbl_unfold_succ (k : N1) (b : N1) :
-  |raw_dbl_at(k, b) + 2| <= |b| -> raw_dbl_at(succ(k), b) = raw_dbl_at(k, b) + 2 [muIPV] := by {
+theorem [IPV] raw_dbl_unfold_succ (k : N1) (b : N1) :
+  |raw_dbl_at(k, b) + 2| <= |b| -> raw_dbl_at(succ(k), b) = raw_dbl_at(k, b) + 2 := by {
   intro hb;
   unfold_iter {
     n1_linarith
@@ -392,8 +392,8 @@ theorem raw_dbl_unfold_succ (k : N1) (b : N1) :
   simp_eq
 }
 
-theorem tree_mirror_involution_rec (t : PureTree) :
-  tree_mirror_rec(tree_mirror_rec(t)) = t [muIPV] := by {
+theorem [IPV] tree_mirror_involution_rec (t : PureTree) :
+  tree_mirror_rec(tree_mirror_rec(t)) = t := by {
   sub_ind t { (x, hbx, ihx) =>
     cases x as hx {
       leaf =>
@@ -454,15 +454,15 @@ import std.tally
 import std.list
 import std.tree
 
-theorem cases_two_and_eq (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+theorem [IPV] cases_two_and_eq (b : Two) : bnot(bnot(b)) = b := by {
   cases b as hb {
     ff => simp_eq
   | tt => simp_eq
   }
 }
 
-theorem cases_n1_test (n : N1) :
-  (n = 0) \/ (exists (k : N1 <= n), n = succ(k)) [muIPV] := by {
+theorem [IPV] cases_n1_test (n : N1) :
+  (n = 0) \/ (exists (k : N1 <= n), n = succ(k)) := by {
   cases n {
     0 => left; refl
   | succ k =>
@@ -475,8 +475,8 @@ theorem cases_n1_test (n : N1) :
   }
 }
 
-theorem cases_as_n1_hyp (n : N1) (m : N1) :
-  n = m -> (m = 0) \/ (exists (k : N1 <=_norm m), m = succ(k)) [muIPV] := by {
+theorem [IPV] cases_as_n1_hyp (n : N1) (m : N1) :
+  n = m -> (m = 0) \/ (exists (k : N1 <=_norm m), m = succ(k)) := by {
   intro hnm;
   cases n as hn {
     0 => left; rw <- hnm; exact hn
@@ -493,15 +493,15 @@ theorem cases_as_n1_hyp (n : N1) (m : N1) :
   }
 }
 
-theorem cases_list_test (w : W2) : w = w [muIPV] := by {
+theorem [IPV] cases_list_test (w : W2) : w = w := by {
   cases w as hw {
     nil => refl
   | cons h t => refl
   }
 }
 
-theorem cases_tree_test (t : PureTree) :
-  (t = leaf) \/ (exists (l : PureTree <= t), exists (r : PureTree <= t), t = node(l, r)) [muIPV] := by {
+theorem [IPV] cases_tree_test (t : PureTree) :
+  (t = leaf) \/ (exists (l : PureTree <= t), exists (r : PureTree <= t), t = node(l, r)) := by {
   cases t {
     leaf => left; refl
   | node l r =>
@@ -518,8 +518,8 @@ theorem cases_tree_test (t : PureTree) :
   }
 }
 
-theorem cases_prod_sum_mu (p : Two * N1) (s : Two + N1) (x : W2) :
-  (p = (fst(p), snd(p))) /\ ((s = s) /\ (x = in[W2](out(x)))) [muIPV] := by {
+theorem [IPV] cases_prod_sum_mu (p : Two * N1) (s : Two + N1) (x : W2) :
+  (p = (fst(p), snd(p))) /\ ((s = s) /\ (x = in[W2](out(x)))) := by {
   cases p as hp {
     (a, b) =>
       split {
@@ -836,7 +836,7 @@ rec def bad_nonmono (n : N1) : N1 bounded_by (case out(n) { inl u => 1 | inr k =
         // 4. False `n1_ring` goal must fail.
         let bad_ring = r#"
 module bad_ring_mod
-theorem bad_ring (x : N1) : x + 1 = x + 2 [muIPV] := by {
+theorem [IPV] bad_ring (x : N1) : x + 1 = x + 2 := by {
   n1_ring
 }
 "#;
@@ -845,7 +845,7 @@ theorem bad_ring (x : N1) : x + 1 = x + 2 [muIPV] := by {
         // 5. False `n1_linarith` goal must fail.
         let bad_linarith = r#"
 module bad_lin_mod
-theorem bad_lin (x : N1) (y : N1) : |x| <= |y| [muIPV] := by {
+theorem [IPV] bad_lin (x : N1) (y : N1) : |x| <= |y| := by {
   n1_linarith
 }
 "#;
@@ -854,7 +854,7 @@ theorem bad_lin (x : N1) (y : N1) : |x| <= |y| [muIPV] := by {
         // 6. Non-exhaustive / mismatched `cases` arms must fail.
         let bad_cases_incomplete = r#"
 module bad_cases_mod
-theorem bad_cases (b : Two) : b = b [muIPV] := by {
+theorem [IPV] bad_cases (b : Two) : b = b := by {
   cases b {
     ff => refl
   }
@@ -864,7 +864,7 @@ theorem bad_cases (b : Two) : b = b [muIPV] := by {
 
         let bad_cases_sort_mismatch = r#"
 module bad_cases_sort_mod
-theorem bad_cases_sort (b : Two) : b = b [muIPV] := by {
+theorem [IPV] bad_cases_sort (b : Two) : b = b := by {
   cases b {
     0 => refl
   | succ k => refl

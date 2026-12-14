@@ -1794,7 +1794,7 @@ fn interpret_axiom(
         } => {
             if *tier >= 2 {
                 return Err(format!(
-                    "tier {} induction exceeds polynomial-time muS^1_2 bound (tier <= 1 required)",
+                    "tier {} induction exceeds polynomial-time S12 bound (tier <= 1 required)",
                     tier
                 ));
             }
@@ -3148,7 +3148,8 @@ fn interpret_module_entries(
         if matches!(thm.actual_footprint.tier, IndTier::Si2(k) if k > 1) {
             return Err(format!(
                 "theorem `{}` uses {} induction (tier > 1), exceeding polynomial-time / constant-round extraction bounds",
-                thm.name, thm.actual_footprint
+                thm.name,
+                crate::surface::pretty::pretty_footprint(thm.actual_footprint)
             ));
         }
 
@@ -3341,8 +3342,9 @@ pub fn extract_pi2_witness(
         .ok_or_else(|| "theorem index out of bounds".to_string())?;
     if tier_rank(target.actual_footprint.tier) > 1 {
         return Err(format!(
-            "theorem `{}` uses {} induction (tier > 1), exceeding polynomial-time muS^1_2 bound",
-            target.name, target.actual_footprint
+            "theorem `{}` uses {} induction (tier > 1), exceeding polynomial-time S12 bound",
+            target.name,
+            crate::surface::pretty::pretty_footprint(target.actual_footprint)
         ));
     }
 
@@ -5985,8 +5987,9 @@ pub fn extract_kpt_protocol(
         .ok_or_else(|| "theorem index out of bounds".to_string())?;
     if target.actual_footprint.tier != IndTier::Delta0 {
         return Err(format!(
-            "KPT constant-round Student-Teacher extraction requires quantifier-free induction tier Delta0 (muIPV / muPV); theorem `{}` uses {}",
-            target.name, target.actual_footprint
+            "KPT constant-round Student-Teacher extraction requires quantifier-free induction tier Delta0 (IPV / PV); theorem `{}` uses {}",
+            target.name,
+            crate::surface::pretty::pretty_footprint(target.actual_footprint)
         ));
     }
 
