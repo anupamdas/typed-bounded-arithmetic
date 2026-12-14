@@ -6,7 +6,7 @@ pub mod lexer;
 pub mod parser;
 pub mod pretty;
 
-pub use ast::{SBoundKind, SDecl, SFm, SImport, SModule, SProof, STactic, STm, STy};
+pub use ast::{SBoundKind, SDecl, SFm, SImport, SModule, SProof, STactic, STheoryBudget, STm, STy};
 pub use elab::{
     collect_goal_holes, collect_goal_holes_file, default_stdlib_dir, elaborate_module,
     elaborate_mupv_with_resolver, embedded_stdlib_source, inspect_mupv_file, inspect_mupv_str,
@@ -17,4 +17,4 @@ pub use elab::{
 };
 pub use lexer::{Span, SurfaceError};
 pub use parser::{parse_surface_module, parse_surface_term};
-pub use pretty::{pretty_kfm, pretty_ktm, pretty_ty};
+pub use pretty::{pretty_footprint, pretty_kfm, pretty_ktm, pretty_ty};

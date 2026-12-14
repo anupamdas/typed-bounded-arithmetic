@@ -470,7 +470,7 @@ fn neg_translate_kaxiom(ctx: &[Ty], ax: &KAxiom) -> Result<CProof, String> {
         KAxiom::ISi2Ind(tier, tau, u, phi) | KAxiom::Si2Ind(tier, tau, u, phi) => {
             if *tier >= 2 {
                 return Err(format!(
-                    "Sigma^prec_{} induction (`{:?}`) exceeds polynomial-time muS^1_2 bound (tier <= 1 required)",
+                    "Sigma^prec_{} induction (`{:?}`) exceeds polynomial-time S12 bound (tier <= 1 required)",
                     tier, ax
                 ));
             }
@@ -706,7 +706,7 @@ fn direct_kaxiom(ctx: &[Ty], ax: &KAxiom) -> Result<CProof, String> {
         KAxiom::ISi2Ind(tier, tau, u, phi) => {
             if *tier >= 2 {
                 return Err(format!(
-                    "Sigma^{{prec,+}}_{} induction exceeds polynomial-time muIS^1_2 bound (tier <= 1 required)",
+                    "Sigma^{{prec,+}}_{} induction exceeds polynomial-time IS12 bound (tier <= 1 required)",
                     tier
                 ));
             }
@@ -752,7 +752,8 @@ pub fn translate_module_for_extraction(
             if i == target_idx {
                 return Err(format!(
                     "theorem `{}` uses {} induction (tier > 1), exceeding polynomial-time / constant-round extraction bounds",
-                    thm.name, thm.actual_footprint
+                    thm.name,
+                    crate::surface::pretty::pretty_footprint(thm.actual_footprint)
                 ));
             }
         }

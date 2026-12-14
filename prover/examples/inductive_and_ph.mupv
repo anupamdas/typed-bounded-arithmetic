@@ -1,5 +1,5 @@
 // Showcase Phase 2 surface library: multi-sorted types, functorial map,
-// positive Sigma^prec_1 induction (muIS2(1)), and classical LEM (muPV).
+// positive Sigma^prec_1 induction (IS12), and classical LEM (PV).
 module inductive_and_ph
 
 type EmptyMu := mu X. X
@@ -10,7 +10,7 @@ def bnot (b : Two) : Two :=
   | inr u => ff
   }
 
-theorem bnot_involutive (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+theorem [IPV] bnot_involutive (b : Two) : bnot(bnot(b)) = b := by {
   cases_sum b {
     inl u =>
       rw ax_d1_one(u)
@@ -21,20 +21,20 @@ theorem bnot_involutive (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
   }
 }
 
-theorem empty_mu_exfalso (e : EmptyMu) (n : N1) : n = 0 [muIPV] := by {
+theorem [IPV] empty_mu_exfalso (e : EmptyMu) (n : N1) : n = 0 := by {
   exfalso
   exact ax_d1_zero(emp_zero[EmptyMu](e))
 }
 
-theorem sub_refl_w2 (w : W2) : w <= w [muIPV] := by {
+theorem [IPV] sub_refl_w2 (w : W2) : w <= w := by {
   refl
 }
 
-theorem sub_ind_refl_n1 (n : N1) : n <= n [muIPV] := by {
+theorem [IPV] sub_ind_refl_n1 (n : N1) : n <= n := by {
   sub_ind n { (x, hbx, ih) => refl }
 }
 
-theorem map_id_w2 (w : W2) : map[A : Two => List(A)](w, b => b) = w [muIPV] := by {
+theorem [IPV] map_id_w2 (w : W2) : map[A : Two => List(A)](w, b => b) = w := by {
   list_ind w {
     nil => simp_eq
   | cons h t ih =>
@@ -44,7 +44,7 @@ theorem map_id_w2 (w : W2) : map[A : Two => List(A)](w, b => b) = w [muIPV] := b
   }
 }
 
-theorem sigma1_pos_self_witness (n : N1) : exists (m : N1 <=_norm n), m = n [muIS2(1)] := by {
+theorem [IS12] sigma1_pos_self_witness (n : N1) : exists (m : N1 <=_norm n), m = n := by {
   n1_ind n {
     zero =>
       bexists 0 { refl } { refl }
@@ -60,7 +60,7 @@ theorem sigma1_pos_self_witness (n : N1) : exists (m : N1 <=_norm n), m = n [muI
   }
 }
 
-theorem classical_zero_or_nonzero (n : N1) : n = 0 \/ n != 0 [muPV] := by {
+theorem [PV] classical_zero_or_nonzero (n : N1) : n = 0 \/ n != 0 := by {
   by_lem (n = 0) {
     h0 => left; exact h0
   | hneq => right; exact hneq

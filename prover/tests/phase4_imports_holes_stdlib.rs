@@ -159,7 +159,7 @@ type PairN := N1 * N1
 
 def helper_val : N1 := 1
 
-theorem a_one : helper_val = 1 [muIPV] := by {
+theorem [IPV] a_one : helper_val = 1 := by {
   simp_eq
 }
 "#;
@@ -171,7 +171,7 @@ import std.tally
 
 def b_flag : Two := tt
 
-theorem b_flag_tt : b_flag = tt [muIPV] := by {
+theorem [IPV] b_flag_tt : b_flag = tt := by {
   simp_eq
 }
 "#;
@@ -184,7 +184,7 @@ import mod_a
 // Shadows `mod_a.helper_val` locally in `mod_c`.
 def helper_val : N1 := 2
 
-theorem c_shadow_val : helper_val = 2 [muIPV] := by {
+theorem [IPV] c_shadow_val : helper_val = 2 := by {
   simp_eq
 }
 "#;
@@ -200,11 +200,11 @@ type DoubleN := MA.PairN
 
 def local_sum : N1 := MA.helper_val + C.helper_val
 
-theorem check_local_sum : local_sum = 3 [muIPV] := by {
+theorem [IPV] check_local_sum : local_sum = 3 := by {
   simp_eq
 }
 
-theorem check_qualified_lemmas (p : DoubleN) : (fst(p) = fst(p)) /\ (MA.helper_val + C.helper_val = 3) [muIPV] := by {
+theorem [IPV] check_qualified_lemmas (p : DoubleN) : (fst(p) = fst(p)) /\ (MA.helper_val + C.helper_val = 3) := by {
   split {
     refl
   } {
@@ -214,7 +214,7 @@ theorem check_qualified_lemmas (p : DoubleN) : (fst(p) = fst(p)) /\ (MA.helper_v
   }
 }
 
-theorem root_find_tt_witness (w : W2) : exists (flag : Two), (flag = tt -> exists (b : Two <= w), b = tt) /\ (flag = ff -> ~(exists (b : Two <= w), b = tt)) [muIPV] := by {
+theorem [IPV] root_find_tt_witness (w : W2) : exists (flag : Two), (flag = tt -> exists (b : Two <= w), b = tt) /\ (flag = ff -> ~(exists (b : Two <= w), b = tt)) := by {
   exact D.w2_find_tt_witness(w)
 }
 "#;
@@ -398,7 +398,7 @@ module hole_demo
 import std.bool
 import std.tally
 
-theorem multi_holes (n : N1) : n + 0 = n [muPV] := by {
+theorem [PV] multi_holes (n : N1) : n + 0 = n := by {
   n1_ind n {
     zero => ?base_hole
   | succ k ih =>
@@ -513,7 +513,7 @@ fn adversarial_import_cycles_ambiguity_and_footprint_leaks() {
 module m1
 type DupT := N1
 def dup_d : N1 := 1
-theorem dup_thm : 1 = 1 [muIPV] := by { refl }
+theorem [IPV] dup_thm : 1 = 1 := by { refl }
 "#
             .to_string(),
         );
@@ -523,22 +523,22 @@ theorem dup_thm : 1 = 1 [muIPV] := by { refl }
 module m2
 type DupT := Two
 def dup_d : Two := tt
-theorem dup_thm : tt = tt [muIPV] := by { refl }
+theorem [IPV] dup_thm : tt = tt := by { refl }
 "#
             .to_string(),
         );
         let amb_type_root = "module r1\nimport m1\nimport m2\ndef x (y : DupT) : DupT := y\n";
         let amb_term_root = "module r2\nimport m1\nimport m2\ndef x : N1 := dup_d\n";
-        let amb_thm_root = "module r3\nimport m1\nimport m2\ntheorem t : 1 = 1 [muIPV] := by { exact dup_thm }\n";
+        let amb_thm_root = "module r3\nimport m1\nimport m2\ntheorem [IPV] t : 1 = 1 := by { exact dup_thm }\n";
         let qual_ok_root = r#"
 module r_ok
 import m1
 import m2
 def x1 (y : m1.DupT) : m1.DupT := y
 def x2 (y : m2.DupT) : m2.DupT := y
-theorem t1 : m1.dup_d = 1 [muIPV] := by { simp_eq }
-theorem t2 : m2.dup_d = tt [muIPV] := by { simp_eq }
-theorem t3 : (1 = 1) /\ (tt = tt) [muIPV] := by {
+theorem [IPV] t1 : m1.dup_d = 1 := by { simp_eq }
+theorem [IPV] t2 : m2.dup_d = tt := by { simp_eq }
+theorem [IPV] t3 : (1 = 1) /\ (tt = tt) := by {
   split { exact m1.dup_thm } { exact m2.dup_thm }
 }
 "#;
@@ -591,7 +591,7 @@ theorem t3 : (1 = 1) /\ (tt = tt) [muIPV] := by {
             "lib_classical".to_string(),
             r#"
 module lib_classical
-theorem zero_or_nz (n : N1) : n = 0 \/ n != 0 [muPV] := by {
+theorem [PV] zero_or_nz (n : N1) : n = 0 \/ n != 0 := by {
   by_lem (n = 0) {
     h0 => left; exact h0
   | hnz => right; exact hnz
@@ -604,7 +604,7 @@ theorem zero_or_nz (n : N1) : n = 0 \/ n != 0 [muPV] := by {
             "lib_isi2".to_string(),
             r#"
 module lib_isi2
-theorem pos_self (n : N1) : exists (m : N1 <=_norm n), m = n [muIS2(1)] := by {
+theorem [IS12] pos_self (n : N1) : exists (m : N1 <=_norm n), m = n := by {
   n1_ind n {
     zero => bexists 0 { refl } { refl }
   | succ k ih =>
@@ -619,21 +619,21 @@ theorem pos_self (n : N1) : exists (m : N1 <=_norm n), m = n [muIS2(1)] := by {
         let leak_pv = r#"
 module leak_pv
 import lib_classical
-theorem bad (n : N1) : n = 0 \/ n != 0 [muIPV] := by {
+theorem [IPV] bad (n : N1) : n = 0 \/ n != 0 := by {
   exact lib_classical.zero_or_nz(n)
 }
 "#;
         let leak_isi2_in_ipv = r#"
 module leak_isi2_in_ipv
 import lib_isi2
-theorem bad (n : N1) : exists (m : N1 <=_norm n), m = n [muIPV] := by {
+theorem [IPV] bad (n : N1) : exists (m : N1 <=_norm n), m = n := by {
   exact lib_isi2.pos_self(n)
 }
 "#;
         let leak_isi2_in_pv = r#"
 module leak_isi2_in_pv
 import lib_isi2
-theorem bad (n : N1) : exists (m : N1 <=_norm n), m = n [muPV] := by {
+theorem [PV] bad (n : N1) : exists (m : N1 <=_norm n), m = n := by {
   exact lib_isi2.pos_self(n)
 }
 "#;

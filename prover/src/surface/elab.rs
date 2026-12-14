@@ -23,7 +23,7 @@ use crate::semantics::{cost_poly, format_mpoly_named, size_poly};
 use crate::surface::ast::*;
 use crate::surface::lexer::{Span, SurfaceError};
 use crate::surface::parser::{parse_surface_module, parse_surface_term};
-use crate::surface::pretty::{pretty_kfm, pretty_ty};
+use crate::surface::pretty::{pretty_footprint, pretty_kfm, pretty_ty};
 use crate::tactics::induct::{kproof_ren, select_constructive_ind_axiom};
 use crate::tactics::n1_arith::{
     finalize_bootstrap_module, is_bootstrap_sentinel, prove_n1_linarith_raw, prove_n1_ring_raw,
@@ -35,8 +35,8 @@ use crate::tactics::{
     ktm_uses_var, mu_free_bound_term, prove_cases_list, prove_cases_mu, prove_cases_n1,
     prove_cases_prod, prove_cases_pure_tree, prove_cases_sum, prove_cases_two, prove_cong,
     prove_delta0_lem, prove_ground_decide, prove_list_ind, prove_n1_ind, prove_pure_tree_ind,
-    prove_sub_ind, prove_sub_refl, reduce_term_eq, select_general_ind_axiom, RecDefKind,
-    RecDefSpec,
+    prove_sub_ind, prove_sub_refl, reduce_term_eq, select_general_ind_axiom_with_spec,
+    RecDefKind, RecDefSpec,
 };
 
 #[derive(Debug, Clone)]
@@ -46,7 +46,9 @@ pub struct GoalHole {
     pub label: Option<String>,
     pub theorem_name: String,
     pub budget: Option<Footprint>,
+    pub budget_theory: Option<STheoryBudget>,
     pub used_footprint: Footprint,
+    pub used_theory: STheoryBudget,
     pub context: Vec<(String, Ty)>,
     pub hypotheses: Vec<(String, KFm)>,
     pub goal: KFm,
@@ -80,6 +82,7 @@ struct ThmSig {
     ctx: Ctx,
     goal: KFm,
     exported_footprint: Footprint,
+    exported_theory: STheoryBudget,
 }
 
 fn axiom_footprint(ax: &KAxiom) -> Footprint {
@@ -867,8 +870,9 @@ struct ProofEnv<'a> {
     ambiguous_types: &'a HashSet<String>,
     ambiguous_terms: &'a HashSet<String>,
     ambiguous_thms: &'a HashSet<String>,
-    max_footprint: Option<Footprint>,
+    max_footprint: Option<STheoryBudget>,
     used_fp: &'a Cell<Footprint>,
+    used_theory: &'a Cell<STheoryBudget>,
     holes: &'a RefCell<Vec<GoalHole>>,
     ctx: Ctx,
     var_names: Vec<String>,
@@ -879,6 +883,21 @@ struct ProofEnv<'a> {
 impl<'a> ProofEnv<'a> {
     fn note_fp(&self, fp: Footprint) {
         self.used_fp.set(self.used_fp.get().join(fp));
+        self.used_theory
+            .set(self.used_theory.get().join(STheoryBudget::Exact(fp)));
+    }
+
+    fn note_theory(&self, th: STheoryBudget) {
+        self.used_theory.set(self.used_theory.get().join(th));
+        match th {
+            STheoryBudget::Exact(fp) => self.used_fp.set(self.used_fp.get().join(fp)),
+            STheoryBudget::IS2 | STheoryBudget::S2 => {
+                self.used_fp.set(self.used_fp.get().join(Footprint {
+                    mode: th.mode(),
+                    tier: IndTier::Delta0,
+                }));
+            }
+        }
     }
 
     fn record_hole(&self, sp: Span, label: Option<&str>, goal: &KFm) -> KProof {
@@ -892,10 +911,17 @@ impl<'a> ProofEnv<'a> {
             None => "unbounded".to_string(),
         };
         let used = self.used_fp.get();
+        let used_th = self.used_theory.get();
         let _ = writeln!(
             formatted,
             "{}:{}: hole `{}` in theorem `{}.{}` [budget: {}, used: {}]",
-            sp.line, sp.col, hole_lbl, self.module_name, self.theorem_name, budget_str, used
+            sp.line,
+            sp.col,
+            hole_lbl,
+            self.module_name,
+            self.theorem_name,
+            budget_str,
+            used_th.theory_name()
         );
         let _ = writeln!(formatted, "  context:");
         if self.ctx.is_empty() {
@@ -941,8 +967,10 @@ impl<'a> ProofEnv<'a> {
             span: sp,
             label: label.map(str::to_string),
             theorem_name: self.theorem_name.to_string(),
-            budget: self.max_footprint,
+            budget: self.max_footprint.and_then(|b| b.exact_footprint()),
+            budget_theory: self.max_footprint,
             used_footprint: used,
+            used_theory: used_th,
             context,
             hypotheses,
             goal: goal.clone(),
@@ -1101,6 +1129,7 @@ impl<'a> ProofEnv<'a> {
                     ));
                 }
                 self.note_fp(thm.exported_footprint);
+                self.note_theory(thm.exported_theory);
                 let mut elab_args = Vec::with_capacity(args.len());
                 for (arg_stm, param_ty) in args.iter().zip(thm.ctx.iter()) {
                     elab_args.push(self.elab_tm_check(arg_stm, param_ty)?);
@@ -2295,7 +2324,7 @@ impl<'a> ProofEnv<'a> {
                 if !is_delta0(&kphi) {
                     return Err(SurfaceError::new(
                         phi.span(),
-                        "`by_cases` requires a `Delta^sub_0` formula (Theorem 5.2); use `by_lem` under `[muPV]`/`[muS2(i)]` for non-Delta0 classical splits",
+                        "`by_cases` requires a `Delta^sub_0` formula (Theorem 5.2); use `by_lem` under `[PV]`/`[S12]`/`[S2]` for non-Delta0 classical splits",
                     ));
                 }
                 let p_lem = prove_delta0_lem(&self.ctx, &kphi)
@@ -2327,7 +2356,8 @@ impl<'a> ProofEnv<'a> {
                         "n1_ind: induction variable/term does not occur in goal",
                     ));
                 }
-                let ind_ax = select_constructive_ind_axiom(&n1, &u, &phi, self.max_footprint)
+                let ind_cap = self.max_footprint.and_then(|b| b.exact_footprint());
+                let ind_ax = select_constructive_ind_axiom(&n1, &u, &phi, ind_cap)
                     .map_err(|e| SurfaceError::new(sp, e))?;
                 self.note_fp(axiom_footprint(&ind_ax));
 
@@ -2340,15 +2370,8 @@ impl<'a> ProofEnv<'a> {
                 let succ_goal = kfm_subst0(&ktm_succ(KTm::Var(0)), &phi_lifted);
                 let p_step = env_ih.elab_tactic_seq(succ_tacs, &succ_goal)?;
 
-                prove_n1_ind(
-                    &self.ctx,
-                    &u,
-                    &phi,
-                    p_base,
-                    p_step,
-                    self.max_footprint,
-                )
-                .map_err(|e| SurfaceError::new(sp, e))
+                prove_n1_ind(&self.ctx, &u, &phi, p_base, p_step, ind_cap)
+                    .map_err(|e| SurfaceError::new(sp, e))
             }
             STactic::ListInd {
                 target,
@@ -2374,8 +2397,9 @@ impl<'a> ProofEnv<'a> {
                         "list_ind: induction variable/term does not occur in goal",
                     ));
                 }
+                let ind_cap = self.max_footprint.and_then(|b| b.exact_footprint());
                 let ind_ax =
-                    select_constructive_ind_axiom(&ty_list(&elem_ty), &u, &phi, self.max_footprint)
+                    select_constructive_ind_axiom(&ty_list(&elem_ty), &u, &phi, ind_cap)
                         .map_err(|e| SurfaceError::new(sp, e))?;
                 self.note_fp(axiom_footprint(&ind_ax));
 
@@ -2393,16 +2417,8 @@ impl<'a> ProofEnv<'a> {
                 let cons_goal = kfm_subst0(&ktm_cons(&elem_ty, KTm::Var(1), KTm::Var(0)), &phi_lift2);
                 let p_cons = env_ih.elab_tactic_seq(cons_tacs, &cons_goal)?;
 
-                prove_list_ind(
-                    &self.ctx,
-                    &elem_ty,
-                    &u,
-                    &phi,
-                    p_nil,
-                    p_cons,
-                    self.max_footprint,
-                )
-                .map_err(|e| SurfaceError::new(sp, e))
+                prove_list_ind(&self.ctx, &elem_ty, &u, &phi, p_nil, p_cons, ind_cap)
+                    .map_err(|e| SurfaceError::new(sp, e))
             }
             STactic::TreeInd {
                 target,
@@ -2430,8 +2446,9 @@ impl<'a> ProofEnv<'a> {
                         "tree_ind: induction variable/term does not occur in goal",
                     ));
                 }
+                let ind_cap = self.max_footprint.and_then(|b| b.exact_footprint());
                 let ind_ax =
-                    select_constructive_ind_axiom(&pt, &u, &phi, self.max_footprint)
+                    select_constructive_ind_axiom(&pt, &u, &phi, ind_cap)
                         .map_err(|e| SurfaceError::new(sp, e))?;
                 self.note_fp(axiom_footprint(&ind_ax));
 
@@ -2465,7 +2482,7 @@ impl<'a> ProofEnv<'a> {
                 let node_goal = kfm_subst0(&node_tm, &phi_lift2);
                 let p_node = env_ihr.elab_tactic_seq(node_tacs, &node_goal)?;
 
-                prove_pure_tree_ind(&self.ctx, &u, &phi, p_leaf, p_node, self.max_footprint)
+                prove_pure_tree_ind(&self.ctx, &u, &phi, p_leaf, p_node, ind_cap)
                     .map_err(|e| SurfaceError::new(sp, e))
             }
             STactic::SubInd {
@@ -2486,12 +2503,12 @@ impl<'a> ProofEnv<'a> {
                         "sub_ind: induction variable/term does not occur in goal",
                     ));
                 }
-                let (ind_mode, ind_ax) = select_general_ind_axiom(
+                let (ind_mode, ind_ax) = select_general_ind_axiom_with_spec(
                     &tau,
                     &u,
                     &phi,
-                    *hint,
-                    self.max_footprint,
+                    hint.map(|b| (b.mode(), b.max_ind_tier())),
+                    self.max_footprint.map(|b| (b.mode(), b.max_ind_tier())),
                 )
                 .map_err(|e| SurfaceError::new(sp, e))?;
                 self.note_fp(axiom_footprint(&ind_ax));
@@ -3556,6 +3573,7 @@ fn elaborate_single_parsed_module(
                             ctx: thm_ctx,
                             goal: thm_goal,
                             exported_footprint: Footprint::mu_ipv(),
+                            exported_theory: STheoryBudget::ipv(),
                         }
                     } else {
                         let actual_fp = infer_kproof_footprint(entry_fps, &entry.proof);
@@ -3565,7 +3583,9 @@ fn elaborate_single_parsed_module(
                                 *span,
                                 format!(
                                     "generated theorem `{}` requires footprint {}, exceeds budget {}",
-                                    thm_short, actual_fp, exported_fp
+                                    thm_short,
+                                    pretty_footprint(actual_fp),
+                                    pretty_footprint(exported_fp)
                                 ),
                             ));
                         }
@@ -3580,6 +3600,7 @@ fn elaborate_single_parsed_module(
                             ctx: thm_ctx,
                             goal: thm_goal,
                             exported_footprint: exported_fp,
+                            exported_theory: STheoryBudget::Exact(exported_fp),
                         }
                     };
                     link.ambiguous_thms.remove(&thm_short);
@@ -3617,6 +3638,7 @@ fn elaborate_single_parsed_module(
                     var_names.push(p_name.clone());
                 }
                 let used_fp = Cell::new(Footprint::mu_ipv());
+                let used_theory = Cell::new(STheoryBudget::ipv());
                 let thm_holes = RefCell::new(Vec::new());
                 let proof_env = ProofEnv {
                     module_name: &smod.name,
@@ -3629,6 +3651,7 @@ fn elaborate_single_parsed_module(
                     ambiguous_thms: &link.ambiguous_thms,
                     max_footprint: *max_footprint,
                     used_fp: &used_fp,
+                    used_theory: &used_theory,
                     holes: &thm_holes,
                     ctx: ctx.clone(),
                     var_names,
@@ -3647,7 +3670,10 @@ fn elaborate_single_parsed_module(
                         id: entries.len(),
                         ctx,
                         goal: kgoal,
-                        exported_footprint: max_footprint.unwrap_or_else(|| used_fp.get()),
+                        exported_footprint: max_footprint
+                            .and_then(|b| b.exact_footprint())
+                            .unwrap_or_else(|| used_fp.get()),
+                        exported_theory: max_footprint.unwrap_or_else(|| used_theory.get()),
                     }
                 } else {
                     let thm_id = entries.len();
@@ -3656,21 +3682,53 @@ fn elaborate_single_parsed_module(
                     } else {
                         format!("{}.{}", smod.name, name)
                     };
+                    let actual_fp = infer_kproof_footprint(entry_fps, &kproof);
+                    let required_theory = STheoryBudget::Exact(actual_fp).join(used_theory.get());
+                    let (k_max_fp, exported_fp, exported_theory) = match *max_footprint {
+                        None => {
+                            let k_max = match required_theory {
+                                STheoryBudget::Exact(_) => None,
+                                STheoryBudget::IS2 | STheoryBudget::S2 => Some(Footprint {
+                                    mode: required_theory.mode(),
+                                    tier: actual_fp.tier,
+                                }),
+                            };
+                            (k_max, k_max.unwrap_or(actual_fp), required_theory)
+                        }
+                        Some(budget) => {
+                            if !required_theory.le(budget) {
+                                return Err(SurfaceError::new(
+                                    *span,
+                                    format!(
+                                        "footprint budget exceeded: proof requires {}, budget allows {}",
+                                        required_theory, budget
+                                    ),
+                                ));
+                            }
+                            let k_max = match budget {
+                                STheoryBudget::Exact(fp) => Some(fp),
+                                STheoryBudget::IS2 | STheoryBudget::S2 => Some(Footprint {
+                                    mode: budget.mode(),
+                                    tier: actual_fp.tier,
+                                }),
+                            };
+                            (k_max, k_max.unwrap_or(actual_fp), budget)
+                        }
+                    };
                     let entry = KThmEntry {
                         name: entry_name.clone(),
                         ctx: ctx.clone(),
                         goal: kgoal.clone(),
-                        max_footprint: *max_footprint,
+                        max_footprint: k_max_fp,
                         proof: kproof,
                     };
-                    let actual_fp = infer_kproof_footprint(entry_fps, &entry.proof);
-                    let exported_fp = entry.max_footprint.unwrap_or(actual_fp);
                     if !actual_fp.le(exported_fp) {
                         return Err(SurfaceError::new(
                             *span,
                             format!(
                                 "footprint budget exceeded: proof requires {}, budget allows {}",
-                                actual_fp, exported_fp
+                                pretty_footprint(actual_fp),
+                                pretty_footprint(exported_fp)
                             ),
                         ));
                     }
@@ -3684,6 +3742,7 @@ fn elaborate_single_parsed_module(
                         ctx,
                         goal: kgoal,
                         exported_footprint: exported_fp,
+                        exported_theory,
                     }
                 };
                 link.ambiguous_thms.remove(name);
@@ -4217,8 +4276,10 @@ pub struct InspectedThm {
     pub goal: KFm,
     pub goal_pretty: String,
     pub declared_budget: Option<Footprint>,
+    pub declared_theory: Option<STheoryBudget>,
     pub actual_footprint: Option<Footprint>,
     pub exported_footprint: Footprint,
+    pub exported_theory: STheoryBudget,
     pub has_holes: bool,
     pub is_delta0_goal: bool,
     pub extractable_pi2: bool,
@@ -4530,9 +4591,11 @@ fn inspect_mupv_str_inner(
                         params: typed_params,
                         goal: tsig.goal.clone(),
                         goal_pretty: pretty_kfm(&param_names, &tsig.goal),
-                        declared_budget: *max_footprint,
+                        declared_budget: max_footprint.and_then(|b| b.exact_footprint()),
+                        declared_theory: *max_footprint,
                         actual_footprint: actual_fp,
                         exported_footprint: exported_fp,
+                        exported_theory: tsig.exported_theory,
                         has_holes,
                         is_delta0_goal: is_d0,
                         extractable_pi2: ext_pi2,

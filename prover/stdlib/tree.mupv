@@ -1,4 +1,4 @@
-// Standard library unlabelled binary trees (PureTree = mu X. 1 + X * X) in intuitionistic muIPV.
+// Standard library unlabelled binary trees (PureTree = mu X. 1 + X * X) in intuitionistic IPV.
 module std_tree
 
 import std.bool
@@ -33,7 +33,7 @@ def node_count (t : PureTree) : N1 := node_count_at(t, t)
 
 def leaf_count (t : PureTree) : N1 := succ(node_count(t))
 
-theorem node_left_sub_out (l : PureTree) (r : PureTree) : l <= out(node(l, r)) [muIPV] := by {
+theorem [IPV] node_left_sub_out (l : PureTree) (r : PureTree) : l <= out(node(l, r)) := by {
   simp
   apply ax_s3_r(One, l, (l, r)) {
     right
@@ -45,7 +45,7 @@ theorem node_left_sub_out (l : PureTree) (r : PureTree) : l <= out(node(l, r)) [
   }
 }
 
-theorem node_right_sub_out (l : PureTree) (r : PureTree) : r <= out(node(l, r)) [muIPV] := by {
+theorem [IPV] node_right_sub_out (l : PureTree) (r : PureTree) : r <= out(node(l, r)) := by {
   simp
   apply ax_s3_r(One, r, (l, r)) {
     right
@@ -56,7 +56,7 @@ theorem node_right_sub_out (l : PureTree) (r : PureTree) : r <= out(node(l, r)) 
   }
 }
 
-theorem node_left_sub (l : PureTree) (r : PureTree) : l <= node(l, r) [muIPV] := by {
+theorem [IPV] node_left_sub (l : PureTree) (r : PureTree) : l <= node(l, r) := by {
   apply ax_s4(PureTree, l, inr[One, PureTree * PureTree]((l, r))) {
     right
     apply ax_s3_r(One, l, (l, r)) {
@@ -70,7 +70,7 @@ theorem node_left_sub (l : PureTree) (r : PureTree) : l <= node(l, r) [muIPV] :=
   }
 }
 
-theorem node_right_sub (l : PureTree) (r : PureTree) : r <= node(l, r) [muIPV] := by {
+theorem [IPV] node_right_sub (l : PureTree) (r : PureTree) : r <= node(l, r) := by {
   apply ax_s4(PureTree, r, inr[One, PureTree * PureTree]((l, r))) {
     right
     apply ax_s3_r(One, r, (l, r)) {
@@ -83,19 +83,19 @@ theorem node_right_sub (l : PureTree) (r : PureTree) : r <= node(l, r) [muIPV] :
   }
 }
 
-theorem node_left_norm_le (l : PureTree) (r : PureTree) : |l| <= |node(l, r)| [muIPV] := by {
+theorem [IPV] node_left_norm_le (l : PureTree) (r : PureTree) : |l| <= |node(l, r)| := by {
   apply ax_s5_norm_mono(l, node(l, r)) {
     exact node_left_sub(l, r)
   }
 }
 
-theorem node_right_norm_le (l : PureTree) (r : PureTree) : |r| <= |node(l, r)| [muIPV] := by {
+theorem [IPV] node_right_norm_le (l : PureTree) (r : PureTree) : |r| <= |node(l, r)| := by {
   apply ax_s5_norm_mono(r, node(l, r)) {
     exact node_right_sub(l, r)
   }
 }
 
-theorem tree_cases (t : PureTree) : t = leaf \/ exists (p : (PureTree * PureTree) <= out(t)), t = node(fst(p), snd(p)) [muIPV] := by {
+theorem [IPV] tree_cases (t : PureTree) : t = leaf \/ exists (p : (PureTree * PureTree) <= out(t)), t = node(fst(p), snd(p)) := by {
   cases_or ax_d3_exhaust(out(t)) {
     hl =>
       bcases_exists hl { (u, hbu, heq) =>
@@ -120,7 +120,7 @@ theorem tree_cases (t : PureTree) : t = leaf \/ exists (p : (PureTree * PureTree
   }
 }
 
-theorem leaf_norm_le (b : PureTree) : |leaf| <= |b| [muIPV] := by {
+theorem [IPV] leaf_norm_le (b : PureTree) : |leaf| <= |b| := by {
   sub_ind b { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>
@@ -145,7 +145,7 @@ theorem leaf_norm_le (b : PureTree) : |leaf| <= |b| [muIPV] := by {
   }
 }
 
-theorem mirror_at_leaf (b : PureTree) : mirror_at(leaf, b) = leaf [muIPV] := by {
+theorem [IPV] mirror_at_leaf (b : PureTree) : mirror_at(leaf, b) = leaf := by {
   unfold_iter {
     simp
     have hl : |leaf| = 3 := by { simp_eq }
@@ -155,7 +155,7 @@ theorem mirror_at_leaf (b : PureTree) : mirror_at(leaf, b) = leaf [muIPV] := by 
   simp_eq
 }
 
-theorem mirror_at_norm (t : PureTree) (b : PureTree) : |t| <= |b| -> |mirror_at(t, b)| = |t| [muIPV] := by {
+theorem [IPV] mirror_at_norm (t : PureTree) (b : PureTree) : |t| <= |b| -> |mirror_at(t, b)| = |t| := by {
   sub_ind t { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>
@@ -226,7 +226,7 @@ theorem mirror_at_norm (t : PureTree) (b : PureTree) : |t| <= |b| -> |mirror_at(
   }
 }
 
-theorem mirror_at_node (l : PureTree) (r : PureTree) (b : PureTree) : |node(l, r)| <= |b| -> mirror_at(node(l, r), b) = node(mirror_at(r, b), mirror_at(l, b)) [muIPV] := by {
+theorem [IPV] mirror_at_node (l : PureTree) (r : PureTree) (b : PureTree) : |node(l, r)| <= |b| -> mirror_at(node(l, r), b) = node(mirror_at(r, b), mirror_at(l, b)) := by {
   intro hb;
   have hlb : |l| <= |b| := by {
     trans_sub |node(l, r)| {
@@ -266,7 +266,7 @@ theorem mirror_at_node (l : PureTree) (r : PureTree) (b : PureTree) : |node(l, r
   simp_eq
 }
 
-theorem mirror_at_irrelevance (t : PureTree) (b1 : PureTree) (b2 : PureTree) : |t| <= |b1| -> |t| <= |b2| -> mirror_at(t, b1) = mirror_at(t, b2) [muIPV] := by {
+theorem [IPV] mirror_at_irrelevance (t : PureTree) (b1 : PureTree) (b2 : PureTree) : |t| <= |b1| -> |t| <= |b2| -> mirror_at(t, b1) = mirror_at(t, b2) := by {
   sub_ind t { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>
@@ -357,17 +357,17 @@ theorem mirror_at_irrelevance (t : PureTree) (b1 : PureTree) (b2 : PureTree) : |
   }
 }
 
-theorem mirror_norm (t : PureTree) : |mirror(t)| = |t| [muIPV] := by {
+theorem [IPV] mirror_norm (t : PureTree) : |mirror(t)| = |t| := by {
   apply mirror_at_norm(t, t) {
     refl
   }
 }
 
-theorem mirror_leaf : mirror(leaf) = leaf [muIPV] := by {
+theorem [IPV] mirror_leaf : mirror(leaf) = leaf := by {
   exact mirror_at_leaf(leaf)
 }
 
-theorem mirror_node (l : PureTree) (r : PureTree) : mirror(node(l, r)) = node(mirror(r), mirror(l)) [muIPV] := by {
+theorem [IPV] mirror_node (l : PureTree) (r : PureTree) : mirror(node(l, r)) = node(mirror(r), mirror(l)) := by {
   have hm : mirror_at(node(l, r), node(l, r)) = node(mirror_at(r, node(l, r)), mirror_at(l, node(l, r))) := by {
     apply mirror_at_node(l, r, node(l, r)) {
       refl
@@ -393,7 +393,7 @@ theorem mirror_node (l : PureTree) (r : PureTree) : mirror(node(l, r)) = node(mi
   refl
 }
 
-theorem mirror_involutive (t : PureTree) : mirror(mirror(t)) = t [muIPV] := by {
+theorem [IPV] mirror_involutive (t : PureTree) : mirror(mirror(t)) = t := by {
   sub_ind t { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>
@@ -425,7 +425,7 @@ theorem mirror_involutive (t : PureTree) : mirror(mirror(t)) = t [muIPV] := by {
   }
 }
 
-theorem node_count_step_norm_le (l : PureTree) (r : PureTree) (nl : N1) (nr : N1) : |nl| <= |l| -> |nr| <= |r| -> succ(succ(|nl + nr|)) <= succ(succ(succ(|l| + |r|))) [muIPV] := by {
+theorem [IPV] node_count_step_norm_le (l : PureTree) (r : PureTree) (nl : N1) (nr : N1) : |nl| <= |l| -> |nr| <= |r| -> succ(succ(|nl + nr|)) <= succ(succ(succ(|l| + |r|))) := by {
   intro hnl;
   intro hnr;
   have h1 : |succ(nl + nr)| = succ(succ(|nl + nr|)) := by { simp_eq }
@@ -453,7 +453,7 @@ theorem node_count_step_norm_le (l : PureTree) (r : PureTree) (nl : N1) (nr : N1
   }
 }
 
-theorem node_count_at_leaf (b : PureTree) : node_count_at(leaf, b) = 0 [muIPV] := by {
+theorem [IPV] node_count_at_leaf (b : PureTree) : node_count_at(leaf, b) = 0 := by {
   unfold_iter {
     simp
     have hl : |leaf| = 3 := by { simp_eq }
@@ -463,7 +463,7 @@ theorem node_count_at_leaf (b : PureTree) : node_count_at(leaf, b) = 0 [muIPV] :
   simp_eq
 }
 
-theorem node_count_at_norm_le (t : PureTree) (b : PureTree) : |t| <= |b| -> |node_count_at(t, b)| <= |t| [muIPV] := by {
+theorem [IPV] node_count_at_norm_le (t : PureTree) (b : PureTree) : |t| <= |b| -> |node_count_at(t, b)| <= |t| := by {
   sub_ind t { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>
@@ -537,7 +537,7 @@ theorem node_count_at_norm_le (t : PureTree) (b : PureTree) : |t| <= |b| -> |nod
   }
 }
 
-theorem node_count_at_node (l : PureTree) (r : PureTree) (b : PureTree) : |node(l, r)| <= |b| -> node_count_at(node(l, r), b) = succ(node_count_at(l, b) + node_count_at(r, b)) [muIPV] := by {
+theorem [IPV] node_count_at_node (l : PureTree) (r : PureTree) (b : PureTree) : |node(l, r)| <= |b| -> node_count_at(node(l, r), b) = succ(node_count_at(l, b) + node_count_at(r, b)) := by {
   intro hb;
   have hlb : |l| <= |b| := by {
     trans_sub |node(l, r)| {
@@ -578,7 +578,7 @@ theorem node_count_at_node (l : PureTree) (r : PureTree) (b : PureTree) : |node(
   simp_eq
 }
 
-theorem node_count_at_irrelevance (t : PureTree) (b1 : PureTree) (b2 : PureTree) : |t| <= |b1| -> |t| <= |b2| -> node_count_at(t, b1) = node_count_at(t, b2) [muIPV] := by {
+theorem [IPV] node_count_at_irrelevance (t : PureTree) (b1 : PureTree) (b2 : PureTree) : |t| <= |b1| -> |t| <= |b2| -> node_count_at(t, b1) = node_count_at(t, b2) := by {
   sub_ind t { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>
@@ -669,17 +669,17 @@ theorem node_count_at_irrelevance (t : PureTree) (b1 : PureTree) (b2 : PureTree)
   }
 }
 
-theorem node_count_norm_le (t : PureTree) : |node_count(t)| <= |t| [muIPV] := by {
+theorem [IPV] node_count_norm_le (t : PureTree) : |node_count(t)| <= |t| := by {
   apply node_count_at_norm_le(t, t) {
     refl
   }
 }
 
-theorem node_count_leaf : node_count(leaf) = 0 [muIPV] := by {
+theorem [IPV] node_count_leaf : node_count(leaf) = 0 := by {
   exact node_count_at_leaf(leaf)
 }
 
-theorem node_count_node (l : PureTree) (r : PureTree) : node_count(node(l, r)) = succ(node_count(l) + node_count(r)) [muIPV] := by {
+theorem [IPV] node_count_node (l : PureTree) (r : PureTree) : node_count(node(l, r)) = succ(node_count(l) + node_count(r)) := by {
   have hn : node_count_at(node(l, r), node(l, r)) = succ(node_count_at(l, node(l, r)) + node_count_at(r, node(l, r))) := by {
     apply node_count_at_node(l, r, node(l, r)) {
       refl
@@ -705,7 +705,7 @@ theorem node_count_node (l : PureTree) (r : PureTree) : node_count(node(l, r)) =
   refl
 }
 
-theorem leaf_count_leaf : leaf_count(leaf) = 1 [muIPV] := by {
+theorem [IPV] leaf_count_leaf : leaf_count(leaf) = 1 := by {
   have hnl : node_count(leaf) = 0 := by {
     exact node_count_leaf
   }
@@ -714,14 +714,14 @@ theorem leaf_count_leaf : leaf_count(leaf) = 1 [muIPV] := by {
   refl
 }
 
-theorem leaf_count_node (l : PureTree) (r : PureTree) : leaf_count(node(l, r)) = leaf_count(l) + leaf_count(r) [muIPV] := by {
+theorem [IPV] leaf_count_node (l : PureTree) (r : PureTree) : leaf_count(node(l, r)) = leaf_count(l) + leaf_count(r) := by {
   simp
   rw node_count_node(l, r)
   rw add_succ_r(node_count(l), node_count(r))
   refl
 }
 
-theorem leaf_count_mirror (t : PureTree) : leaf_count(mirror(t)) = leaf_count(t) [muIPV] := by {
+theorem [IPV] leaf_count_mirror (t : PureTree) : leaf_count(mirror(t)) = leaf_count(t) := by {
   sub_ind t { (x, hbx, ih) =>
     cases_or tree_cases(x) {
       hl =>

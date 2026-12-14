@@ -18,7 +18,7 @@ pub use decide::prove_ground_decide;
 pub use delta0_lem::prove_delta0_lem;
 pub use induct::{
     prove_list_ind, prove_n1_ind, prove_pure_tree_ind, prove_sub_ind,
-    select_constructive_ind_axiom, select_general_ind_axiom,
+    select_constructive_ind_axiom, select_general_ind_axiom, select_general_ind_axiom_with_spec,
 };
 pub use n1_arith::{
     prove_mu_free_norm_upper_bound, prove_n1_linarith, prove_n1_ring, prove_remark_4_6_i1_guard,

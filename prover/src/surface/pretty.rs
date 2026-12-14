@@ -1,10 +1,21 @@
-//! Surface-syntax pretty-printer for Layer 1 `Ty`, `KTm`, and `KFm` values (used in `?` goal-hole diagnostics).
+//! Surface-syntax pretty-printer for Layer 1 `Ty`, `KTm`, `KFm`, and `Footprint` values.
 
+use crate::kernel::footprint::{norm_tier, Footprint, IndTier, Mode};
 use crate::kernel::formulas::{kfm_prec, kfm_strict_sub, KFm};
 use crate::kernel::terms::{ktm_ff, ktm_tt, uses_var, KTm};
 use crate::kernel::types::{
     f_list, f_n1, ty_list, ty_n1, ty_pure_tree, ty_rose, ty_subst0, ty_two, ty_w2, Ty,
 };
+
+/// Format a kernel `Footprint` using surface theory names (`IPV`, `PV`, `IS12`, `S12`, ...).
+pub fn pretty_footprint(fp: Footprint) -> String {
+    match (fp.mode, norm_tier(fp.tier)) {
+        (Mode::Intuitionistic, IndTier::Delta0) => "IPV".to_string(),
+        (Mode::Classical, IndTier::Delta0) => "PV".to_string(),
+        (Mode::Intuitionistic, IndTier::Si2(i)) => format!("IS{}2", i),
+        (Mode::Classical, IndTier::Si2(i)) => format!("S{}2", i),
+    }
+}
 
 fn match_list_elem(ty: &Ty) -> Option<Ty> {
     if let Ty::Mu(body) = ty {

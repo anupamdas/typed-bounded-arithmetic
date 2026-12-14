@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-use crate::surface::pretty::pretty_ty;
+use crate::surface::pretty::{pretty_footprint, pretty_ty};
 use crate::surface::{inspect_mupv_str, InspectReport};
 
 use super::json::{parse_json, JsonVal};
@@ -262,12 +262,16 @@ impl LspSession {
                     None => "?".to_string(),
                 };
                 let budget_str = hole
-                    .budget
-                    .map(|b| b.to_string())
+                    .budget_theory
+                    .map(|b| b.theory_name())
                     .unwrap_or_else(|| "(inferred)".to_string());
                 let md = format!(
                     "**Goal Hole** `{}` in `{}`\n\n- Budget: `{}`\n- Used so far: `{}`\n\n```text\n{}\n```",
-                    hname, hole.theorem_name, budget_str, hole.used_footprint, hole.formatted
+                    hname,
+                    hole.theorem_name,
+                    budget_str,
+                    hole.used_theory.theory_name(),
+                    hole.formatted
                 );
                 let c0 = hole.span.col.saturating_sub(1);
                 return JsonVal::obj(vec![
@@ -319,11 +323,11 @@ impl LspSession {
             if matches_word || t.span.line == target_line {
                 let actual_s = t
                     .actual_footprint
-                    .map(|fp| fp.to_string())
+                    .map(pretty_footprint)
                     .unwrap_or_else(|| "(unchecked due to hole/error)".to_string());
                 let budget_s = t
-                    .declared_budget
-                    .map(|fp| fp.to_string())
+                    .declared_theory
+                    .map(|fp| fp.theory_name())
                     .unwrap_or_else(|| "(inferred)".to_string());
                 let hole_note = if t.has_holes {
                     "\n- **Status**: contains open goal hole(s)"
@@ -331,12 +335,13 @@ impl LspSession {
                     ""
                 };
                 let md = format!(
-                    "```mupv\ntheorem {}{} : {}\n```\n\n- **Actual footprint**: `{}` (exported: `{}`, budget: `{}`)\n- **Delta^sub_0 goal**: `{}`\n- **Extractable**: Pi_2 witness = `{}`, KPT protocol = `{}`{}",
+                    "```mupv\ntheorem [{}] {}{} : {}\n```\n\n- **Actual footprint**: `{}` (exported: `{}`, budget: `{}`)\n- **Delta^sub_0 goal**: `{}`\n- **Extractable**: Pi_2 witness = `{}`, KPT protocol = `{}`{}",
+                    t.exported_theory.theory_name(),
                     t.name,
                     format_params_sig(&t.params),
                     t.goal_pretty,
                     actual_s,
-                    t.exported_footprint,
+                    t.exported_theory.theory_name(),
                     budget_s,
                     t.is_delta0_goal,
                     t.extractable_pi2,
@@ -416,7 +421,7 @@ impl LspSession {
                 ("name", JsonVal::Str(t.name.clone())),
                 (
                     "detail",
-                    JsonVal::Str(format!("[{}]", t.exported_footprint)),
+                    JsonVal::Str(format!("[{}]", t.exported_theory.theory_name())),
                 ),
                 ("kind", JsonVal::Int(6)),
                 ("range", rng.clone()),

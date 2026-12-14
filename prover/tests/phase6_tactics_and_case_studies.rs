@@ -346,8 +346,8 @@ import std.tree
 
 type ListN1 := List(N1)
 
-theorem tree_ind_node_count_mirror (t : PureTree) :
-  node_count(mirror(t)) = node_count(t) [muIPV] := by {
+theorem [IPV] tree_ind_node_count_mirror (t : PureTree) :
+  node_count(mirror(t)) = node_count(t) := by {
   tree_ind t {
     leaf =>
       rw mirror_leaf
@@ -363,8 +363,8 @@ theorem tree_ind_node_count_mirror (t : PureTree) :
   }
 }
 
-theorem sub_auto_nested (x : N1) (y : N1) (l : PureTree) (r : PureTree) :
-  x <= cons(y, cons(x, nil[N1])) /\ l <= (0, node(l, r)) [muIPV] := by {
+theorem [IPV] sub_auto_nested (x : N1) (y : N1) (l : PureTree) (r : PureTree) :
+  x <= cons(y, cons(x, nil[N1])) /\ l <= (0, node(l, r)) := by {
   split {
     sub_auto
   } {
@@ -372,58 +372,58 @@ theorem sub_auto_nested (x : N1) (y : N1) (l : PureTree) (r : PureTree) :
   }
 }
 
-theorem sub_auto_hyp_chain (a : PureTree) (b : PureTree) (c : N1) (l : PureTree) :
-  a <= b -> a <= (c, node(b, l)) [muIPV] := by {
+theorem [IPV] sub_auto_hyp_chain (a : PureTree) (b : PureTree) (c : N1) (l : PureTree) :
+  a <= b -> a <= (c, node(b, l)) := by {
   intro h;
   sub_auto
 }
 
-theorem contra_empty_zero (z : Zero) : 0 = 1 [muIPV] := by {
+theorem [IPV] contra_empty_zero (z : Zero) : 0 = 1 := by {
   contradiction
 }
 
-theorem contra_bool_clash : ff = tt -> 0 = 1 [muIPV] := by {
+theorem [IPV] contra_bool_clash : ff = tt -> 0 = 1 := by {
   intro h;
   discriminate
 }
 
-theorem contra_n1_ctor (n : N1) : ~(0 = succ(n)) [muIPV] := by {
+theorem [IPV] contra_n1_ctor (n : N1) : ~(0 = succ(n)) := by {
   discriminate
 }
 
-theorem contra_list_ctor (h : Two) (t : W2) : ~(nil[Two] = cons(h, t)) [muIPV] := by {
+theorem [IPV] contra_list_ctor (h : Two) (t : W2) : ~(nil[Two] = cons(h, t)) := by {
   discriminate
 }
 
-theorem contra_tree_ctor (l : PureTree) (r : PureTree) : ~(leaf = node(l, r)) [muIPV] := by {
+theorem [IPV] contra_tree_ctor (l : PureTree) (r : PureTree) : ~(leaf = node(l, r)) := by {
   discriminate
 }
 
-theorem contra_sub_impossible (n : N1) : succ(n) <= 0 -> n = 7 [muIPV] := by {
+theorem [IPV] contra_sub_impossible (n : N1) : succ(n) <= 0 -> n = 7 := by {
   intro h;
   contradiction
 }
 
-theorem contra_n1_linarith_gap (n : N1) : n + 2 <= n + 1 -> 0 = 1 [muIPV] := by {
+theorem [IPV] contra_n1_linarith_gap (n : N1) : n + 2 <= n + 1 -> 0 = 1 := by {
   intro h;
   contradiction
 }
 
-theorem decide_ground_eq_and_iter :
+theorem [IPV] decide_ground_eq_and_iter :
   (2 + 3) * 4 = 20 /\
   node_count(node(leaf, node(leaf, leaf))) = 2 /\
-  w2_len(cons(tt, cons(ff, nil[Two]))) = 2 [muIPV] := by {
+  w2_len(cons(tt, cons(ff, nil[Two]))) = 2 := by {
   decide
 }
 
-theorem decide_ground_sub_and_conn :
-  (leaf <= node(leaf, leaf) /\ ~(succ(1) <= 1)) /\ (1 <= 2 \/ 3 = 0) [muIPV] := by {
+theorem [IPV] decide_ground_sub_and_conn :
+  (leaf <= node(leaf, leaf) /\ ~(succ(1) <= 1)) /\ (1 <= 2 \/ 3 = 0) := by {
   decide
 }
 
-theorem decide_ground_bounded_quantifiers :
+theorem [IPV] decide_ground_bounded_quantifiers :
   (forall (x : N1 <= 3), x <= 4) /\
-  (exists (b : Two <= cons(ff, cons(tt, nil[Two]))), b = tt) [muIPV] := by {
+  (exists (b : Two <= cons(ff, cons(tt, nil[Two]))), b = tt) := by {
   decide
 }
 "#;
@@ -829,35 +829,35 @@ fn adversarial_tactic_and_tier_rejections() {
         let bad_cases: &[(&str, &str)] = &[
             (
                 "decide_non_delta0",
-                "module bad1\ntheorem t : (forall (x : N1), x = x) [muIPV] := by { decide }\n",
+                "module bad1\ntheorem [IPV] t : (forall (x : N1), x = x) := by { decide }\n",
             ),
             (
                 "decide_open_var",
-                "module bad2\ntheorem t (x : N1) : x = x [muIPV] := by { decide }\n",
+                "module bad2\ntheorem [IPV] t (x : N1) : x = x := by { decide }\n",
             ),
             (
                 "decide_false_ground",
-                "module bad3\ntheorem t : 2 + 2 = 5 [muIPV] := by { decide }\n",
+                "module bad3\ntheorem [IPV] t : 2 + 2 = 5 := by { decide }\n",
             ),
             (
                 "decide_oversized_bound",
-                "module bad4\ntheorem t : (forall (x : N1 <= 260), x <= 260) [muIPV] := by { decide }\n",
+                "module bad4\ntheorem [IPV] t : (forall (x : N1 <= 260), x <= 260) := by { decide }\n",
             ),
             (
                 "sub_auto_false",
-                "module bad5\ntheorem t (x : N1) : succ(x) <= x [muIPV] := by { sub_auto }\n",
+                "module bad5\ntheorem [IPV] t (x : N1) : succ(x) <= x := by { sub_auto }\n",
             ),
             (
                 "contradiction_consistent",
-                "module bad6\ntheorem t (x : N1) : x = 0 [muIPV] := by { contradiction }\n",
+                "module bad6\ntheorem [IPV] t (x : N1) : x = 0 := by { contradiction }\n",
             ),
             (
                 "discriminate_consistent",
-                "module bad7\ntheorem t (x : N1) : x = 0 [muIPV] := by { discriminate }\n",
+                "module bad7\ntheorem [IPV] t (x : N1) : x = 0 := by { discriminate }\n",
             ),
             (
                 "tree_ind_non_tree",
-                "module bad8\ntheorem t (x : N1) : x = x [muIPV] := by {\n  tree_ind x {\n    leaf => refl\n  | node l r ihl ihr => refl\n  }\n}\n",
+                "module bad8\ntheorem [IPV] t (x : N1) : x = x := by {\n  tree_ind x {\n    leaf => refl\n  | node l r ihl ihr => refl\n  }\n}\n",
             ),
         ];
 
@@ -869,13 +869,13 @@ fn adversarial_tactic_and_tier_rejections() {
             );
         }
 
-        // KPT extraction MUST reject [muIS2(1)] induction tier (`local_max_cut_search`).
+        // KPT extraction MUST reject [IS12] induction tier (`local_max_cut_search`).
         let lmc = cached_lmc();
         let lmc_idx = find_thm_idx(&lmc.checked, "local_max_cut_search");
         let kpt_err = extract_kpt_protocol(&lmc.checked, lmc_idx)
-            .expect_err("extract_kpt_protocol must reject [muIS2(1)] theorem");
+            .expect_err("extract_kpt_protocol must reject [IS12] theorem");
         assert!(
-            kpt_err.contains("Delta0") || kpt_err.contains("muIS^1_2"),
+            kpt_err.contains("Delta0") || kpt_err.contains("IS12"),
             "unexpected KPT tier rejection message: {}",
             kpt_err
         );

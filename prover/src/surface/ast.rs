@@ -1,7 +1,102 @@
 //! Surface AST for `.mupv` files (Layer 2).
 
-use crate::kernel::Footprint;
+use crate::kernel::footprint::{mode_join, mode_le, norm_tier, Footprint, IndTier, Mode};
 use crate::surface::lexer::Span;
+use crate::surface::pretty::pretty_footprint;
+
+/// Surface-level theory budget annotation (`[IPV]`, `[PV]`, `[IS12]`, `[S12]`, ..., `[IS2]`, `[S2]`).
+///
+/// By conservativity of the multi-sorted inductive calculus over classical/intuitionistic bounded
+/// arithmetic, surface tags omit the `\mu` prefix; `[IS2]` and `[S2]` represent the union theories
+/// $\bigcup_i \mathsf{IS}^i_2$ and $\bigcup_i \mathsf{S}^i_2$ over all finite induction tiers $i$.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum STheoryBudget {
+    /// Finite tier theory (`IPV`, `PV`, `IS12`, `S12`, `IS22`, `S22`, ...).
+    Exact(Footprint),
+    /// `IS2` = union of all `IS^i_2` (intuitionistic mode, arbitrary finite positive Sigma^{prec,+}_i induction).
+    IS2,
+    /// `S2` = union of all `S^i_2` (classical mode, arbitrary finite Sigma^prec_i induction).
+    S2,
+}
+
+impl STheoryBudget {
+    pub const fn ipv() -> Self {
+        Self::Exact(Footprint::mu_ipv())
+    }
+
+    pub const fn pv() -> Self {
+        Self::Exact(Footprint::mu_pv())
+    }
+
+    pub fn isi2(i: usize) -> Self {
+        Self::Exact(Footprint::mu_isi2(i))
+    }
+
+    pub fn si2(i: usize) -> Self {
+        Self::Exact(Footprint::mu_si2(i))
+    }
+
+    pub fn mode(self) -> Mode {
+        match self {
+            Self::Exact(fp) => fp.mode,
+            Self::IS2 => Mode::Intuitionistic,
+            Self::S2 => Mode::Classical,
+        }
+    }
+
+    pub const fn exact_footprint(self) -> Option<Footprint> {
+        match self {
+            Self::Exact(fp) => Some(fp),
+            Self::IS2 | Self::S2 => None,
+        }
+    }
+
+    pub fn max_ind_tier(self) -> Option<IndTier> {
+        match self {
+            Self::Exact(fp) => Some(norm_tier(fp.tier)),
+            Self::IS2 | Self::S2 => None,
+        }
+    }
+
+    pub fn join(self, other: Self) -> Self {
+        let m = mode_join(self.mode(), other.mode());
+        match (self, other) {
+            (Self::Exact(a), Self::Exact(b)) => Self::Exact(a.join(b)),
+            _ => {
+                if m == Mode::Intuitionistic {
+                    Self::IS2
+                } else {
+                    Self::S2
+                }
+            }
+        }
+    }
+
+    pub fn le(self, other: Self) -> bool {
+        if !mode_le(self.mode(), other.mode()) {
+            return false;
+        }
+        match (self, other) {
+            (Self::Exact(a), Self::Exact(b)) => a.le(b),
+            (_, Self::IS2 | Self::S2) => true,
+            (Self::IS2 | Self::S2, Self::Exact(_)) => false,
+        }
+    }
+
+    pub fn theory_name(self) -> String {
+        match self {
+            Self::Exact(fp) => pretty_footprint(fp),
+            Self::IS2 => "IS2".to_string(),
+            Self::S2 => "S2".to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for STheoryBudget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.theory_name())
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SImport {
@@ -78,7 +173,7 @@ pub enum SDecl {
         name: String,
         params: Vec<(String, STy)>,
         goal: SFm,
-        max_footprint: Option<Footprint>,
+        max_footprint: Option<STheoryBudget>,
         proof: SProof,
     },
 }
@@ -436,7 +531,7 @@ pub enum STactic {
     },
     SubInd {
         span: Span,
-        hint: Option<Footprint>,
+        hint: Option<STheoryBudget>,
         target: STm,
         x_var: String,
         bnd_hyp: String,

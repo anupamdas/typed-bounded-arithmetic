@@ -231,11 +231,11 @@ rec def flip_bits (w : W2) : W2 bounded_by w :=
   | cons h t rec => cons(bnot(h), rec)
   }
 
-theorem bnot_id (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+theorem [IPV] bnot_id (b : Two) : bnot(bnot(b)) = b := by {
   exact bnot_involutive(b)
 }
 
-theorem work_in_progress (b : Two) : band(b, tt) = b [muIPV] := by {
+theorem [IPV] work_in_progress (b : Two) : band(b, tt) = b := by {
   ?todo
 }
 "#;
@@ -244,7 +244,7 @@ theorem work_in_progress (b : Two) : band(b, tt) = b [muIPV] := by {
     let err_src = r#"module err_demo
 import std.bool
 
-theorem broken (b : Two) : bnot(b) = b [muIPV] := by {
+theorem [IPV] broken (b : Two) : bnot(b) = b := by {
   refl
 }
 "#;
@@ -491,11 +491,11 @@ rec def flip_len (w : W2) : N1 bounded_by w :=
   | cons h t rec => succ(rec)
   }
 
-theorem complete_bnot (b : Two) : bnot(bnot(b)) = b [muIPV] := by {
+theorem [IPV] complete_bnot (b : Two) : bnot(bnot(b)) = b := by {
   exact bnot_involutive(b)
 }
 
-theorem hole_thm (b : Two) : band(b, tt) = b [muIPV] := by {
+theorem [IPV] hole_thm (b : Two) : band(b, tt) = b := by {
   ?todo
 }
 ";
@@ -676,7 +676,7 @@ theorem hole_thm (b : Two) : band(b, tt) = b [muIPV] := by {
 module lsp_demo
 import std.bool
 
-theorem bad (b : Two) : bnot(b) = b [muIPV] := by {
+theorem [IPV] bad (b : Two) : bnot(b) = b := by {
   refl
 }
 ";
@@ -720,7 +720,7 @@ theorem bad (b : Two) : bnot(b) = b [muIPV] := by {
 module lsp_demo
 import std.bool
 
-theorem hole_thm (b : Two) : band(b, tt) = b [muIPV] := by {
+theorem [IPV] hole_thm (b : Two) : band(b, tt) = b := by {
   cases b {
     ff => simp_eq
   | tt => simp_eq

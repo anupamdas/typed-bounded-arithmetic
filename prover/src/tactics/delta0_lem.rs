@@ -3374,7 +3374,7 @@ pub fn prove_delta0_lem(ctx: &[Ty], phi: &KFm) -> Result<KProof, String> {
     }
     if !is_delta0(phi) {
         return Err(
-            "delta0_lem: formula is not Delta^sub_0 (unbounded or norm-bounded quantifiers require classical `by_lem` under [muPV]/[muS2(i)])".to_string(),
+            "delta0_lem: formula is not Delta^sub_0 (unbounded or norm-bounded quantifiers require classical `by_lem` under [PV]/[S12]/[S2])".to_string(),
         );
     }
 

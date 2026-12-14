@@ -469,7 +469,7 @@ fn adversarial_tier_and_goal_shape_rejections() {
         let src_tier2 = r#"
 module tier2_mod
 
-theorem isi2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) [muIS2(2)] := by {
+theorem [IS22] isi2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) := by {
   n1_ind n {
     zero =>
       bexists 0 { refl } { intro y hby; refl }
@@ -478,7 +478,7 @@ theorem isi2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm
   }
 }
 
-theorem si2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) [muS2(2)] := by {
+theorem [S22] si2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) := by {
   by_lem (n = 0) {
     h0 =>
       bexists n { refl } { intro y hby; refl }
@@ -497,7 +497,7 @@ theorem si2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm 
         let src_si2_2 = r#"
 module si2_tier2_mod
 
-theorem si2_explicit_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) [muS2(2)] := by {
+theorem [S22] si2_explicit_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) := by {
   n1_ind n {
     zero =>
       by_lem (n = 0) {

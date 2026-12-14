@@ -136,7 +136,7 @@ fn reject_surface_and_tactic_errors() {
     let err_unbound = parse_and_elaborate_mupv(
         r#"
 module bad_unbound
-theorem t (n : N1) : n = m [muIPV] := by { refl }
+theorem [IPV] t (n : N1) : n = m := by { refl }
 "#,
     )
     .expect_err("unbound variable `m` must be rejected");
@@ -147,7 +147,7 @@ theorem t (n : N1) : n = m [muIPV] := by { refl }
     let err_ty = parse_and_elaborate_mupv(
         r#"
 module bad_ty
-theorem t (n : N1) : n = tt [muIPV] := by { refl }
+theorem [IPV] t (n : N1) : n = tt := by { refl }
 "#,
     )
     .expect_err("comparing N1 and Two must fail sort inference");
@@ -157,7 +157,7 @@ theorem t (n : N1) : n = tt [muIPV] := by { refl }
     let err_rw = parse_and_elaborate_mupv(
         r#"
 module bad_rw
-theorem t (n : N1) : n = n [muIPV] := by {
+theorem [IPV] t (n : N1) : n = n := by {
   have h : 0 + 0 = 0 := by { simp_eq }
   rw h
   refl
@@ -175,7 +175,7 @@ theorem t (n : N1) : n = n [muIPV] := by {
     let err_lem = parse_and_elaborate_mupv(
         r#"
 module bad_lem
-theorem t (n : N1) : n = 0 \/ n != 0 [muIPV] := by {
+theorem [IPV] t (n : N1) : n = 0 \/ n != 0 := by {
   by_lem (n = 0) {
     h0 => left; exact h0
   | hneq => right; exact hneq
@@ -190,7 +190,7 @@ theorem t (n : N1) : n = 0 \/ n != 0 [muIPV] := by {
     let err_unbounded = parse_and_elaborate_mupv(
         r#"
 module bad_unbounded
-theorem t (n : N1) : exists (w : W2), n = n [muS2(1)] := by {
+theorem [S12] t (n : N1) : exists (w : W2), n = n := by {
   n1_ind n {
     zero => exists nil[Two]; refl
   | succ k ih => exists nil[Two]; refl
@@ -213,7 +213,7 @@ theorem t (n : N1) : exists (w : W2), n = n [muS2(1)] := by {
     let err_nonpos = parse_and_elaborate_mupv(
         r#"
 module bad_nonpos
-theorem t (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) [muIS2(1)] := by {
+theorem [IS12] t (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by {
   n1_ind n {
     zero => intro h; refl
   | succ k ih => intro h; refl
@@ -231,3 +231,186 @@ theorem t (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) [muIS2(1)] :=
         err_nonpos
     );
 }
+
+#[test]
+fn prefix_theory_tags_and_s2_hierarchy() {
+    use mupv_prover::surface::{inspect_mupv_str, STheoryBudget};
+
+    with_large_stack(|| {
+        // 1. Positive suite: [IPV], [PV], lemma [IS12], [S12], [IS22], [S22], [IS2], [S2], omitted tag.
+        let ok_src = r#"
+module theory_syntax_suite
+
+theorem [IPV] t_ipv (n : N1) : n = n := by { refl }
+
+theorem [PV] t_pv (n : N1) : n = 0 \/ n != 0 := by {
+  by_lem (n = 0) {
+    h0 => left; exact h0
+  | hnz => right; exact hnz
+  }
+}
+
+lemma [IS12] l_is12 (n : N1) : exists (m : N1 <=_norm n), m = n := by {
+  n1_ind n {
+    zero => bexists 0 { refl } { refl }
+  | succ k ih => bexists succ(k) { refl } { refl }
+  }
+}
+
+theorem [S12] t_s12 (n : N1) : exists (m : N1 <=_norm n), m = n := by {
+  exact l_is12(n)
+}
+
+theorem [IS22] t_is22 (n : N1) : exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x := by {
+  n1_ind n {
+    zero => bexists 0 { refl } { intro y hy; refl }
+  | succ k ih => bexists succ(k) { refl } { intro y hy; refl }
+  }
+}
+
+theorem [S22] t_s22 (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by {
+  sub_ind n { (x, hbx, ih) => intro h; refl }
+}
+
+theorem [IS2] t_is2_uses_tier1_and_tier2 (n : N1) :
+    (exists (x : N1 <=_norm n), forall (y : N1 <=_norm n), x = x) := by {
+  n1_ind n {
+    zero =>
+      have h1 : exists (m : N1 <=_norm 0), m = 0 := by { exact l_is12(0) }
+      bexists 0 { refl } { intro y hy; refl }
+  | succ k ih =>
+      bexists succ(k) { refl } { intro y hy; refl }
+  }
+}
+
+theorem [S2] t_s2_classical_tier2 (n : N1) :
+    ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by {
+  sub_ind n { (x, hbx, ih) =>
+    by_lem (x = 0) {
+      h0 => intro h; refl
+    | hnz => intro h; refl
+    }
+  }
+}
+
+theorem t_inferred (n : N1) : n = n := by { refl }
+"#;
+
+        let report = inspect_mupv_str("<theory_syntax_suite>", ok_src, &[]);
+        assert!(
+            report.errors.is_empty(),
+            "unexpected inspection errors: {:#?}",
+            report.errors
+        );
+        let find_thm = |nm: &str| {
+            report
+                .theorems
+                .iter()
+                .find(|t| t.name == nm)
+                .unwrap_or_else(|| panic!("missing theorem `{}`", nm))
+        };
+        assert_eq!(find_thm("t_ipv").exported_theory, STheoryBudget::ipv());
+        assert_eq!(find_thm("t_pv").exported_theory, STheoryBudget::pv());
+        assert_eq!(find_thm("l_is12").exported_theory, STheoryBudget::isi2(1));
+        assert_eq!(find_thm("t_s12").exported_theory, STheoryBudget::si2(1));
+        assert_eq!(find_thm("t_is22").exported_theory, STheoryBudget::isi2(2));
+        assert_eq!(find_thm("t_s22").exported_theory, STheoryBudget::si2(2));
+        assert_eq!(find_thm("t_is2_uses_tier1_and_tier2").exported_theory, STheoryBudget::IS2);
+        assert_eq!(
+            find_thm("t_is2_uses_tier1_and_tier2").actual_footprint,
+            Some(Footprint::mu_isi2(2))
+        );
+        assert_eq!(find_thm("t_s2_classical_tier2").exported_theory, STheoryBudget::S2);
+        assert_eq!(
+            find_thm("t_s2_classical_tier2").actual_footprint,
+            Some(Footprint::mu_si2(2))
+        );
+        assert_eq!(find_thm("t_inferred").declared_theory, None);
+        assert_eq!(find_thm("t_inferred").exported_theory, STheoryBudget::ipv());
+
+        let (_, _, checked) =
+            parse_and_elaborate_mupv(ok_src).expect("positive theory suite must check");
+        assert_eq!(checked.len(), 9);
+
+        // 2. [IS2] must reject classical `by_lem` and calls to `[PV]` or `[S2]` lemmas.
+        let is2_lem_err = parse_and_elaborate_mupv(
+            r#"
+module bad_is2_lem
+theorem [IS2] bad (n : N1) : n = 0 \/ n != 0 := by {
+  by_lem (n = 0) {
+    h0 => left; exact h0
+  | hnz => right; exact hnz
+  }
+}
+"#,
+        )
+        .expect_err("[IS2] must reject classical by_lem");
+        assert!(is2_lem_err.message.contains("budget") || is2_lem_err.message.contains("PV"));
+
+        let is2_calls_pv = parse_and_elaborate_mupv(
+            r#"
+module bad_is2_calls_pv
+lemma [PV] cl (n : N1) : n = 0 \/ n != 0 := by {
+  by_lem (n = 0) { h0 => left; exact h0 | hnz => right; exact hnz }
+}
+theorem [IS2] bad (n : N1) : n = 0 \/ n != 0 := by { exact cl(n) }
+"#,
+        )
+        .expect_err("[IS2] must reject calling a [PV] lemma");
+        assert!(is2_calls_pv.message.contains("budget"));
+
+        let is2_calls_s2 = parse_and_elaborate_mupv(
+            r#"
+module bad_is2_calls_s2
+lemma [S2] cs2 : 0 = 0 := by { refl }
+theorem [IS2] bad : 0 = 0 := by { exact cs2 }
+"#,
+        )
+        .expect_err("[IS2] must reject calling an [S2] lemma");
+        assert!(is2_calls_s2.message.contains("budget"));
+
+        // 3. Finite-tier budgets must reject calling union-tier `[S2]` or `[IS2]` lemmas.
+        for bad_caller in [
+            "module b1\nlemma [S2] ls2 : 0 = 0 := by { refl }\ntheorem [S12] t : 0 = 0 := by { exact ls2 }\n",
+            "module b2\nlemma [S2] ls2 : 0 = 0 := by { refl }\ntheorem [PV] t : 0 = 0 := by { exact ls2 }\n",
+            "module b3\nlemma [IS2] lis2 : 0 = 0 := by { refl }\ntheorem [IS12] t : 0 = 0 := by { exact lis2 }\n",
+            "module b4\nlemma [IS2] lis2 : 0 = 0 := by { refl }\ntheorem [IPV] t : 0 = 0 := by { exact lis2 }\n",
+        ] {
+            let err = parse_and_elaborate_mupv(bad_caller)
+                .expect_err("finite tier must reject calling union [S2]/[IS2] lemma");
+            assert!(
+                err.message.contains("budget") || err.message.contains("S2") || err.message.contains("IS2"),
+                "unexpected union-leak error: {}",
+                err
+            );
+        }
+
+        // 4. Reject trailing theory tag placement `theorem t : 0 = 0 [IPV] := ...`.
+        let err_trailing = parse_and_elaborate_mupv(
+            "module bad_trail\ntheorem t : 0 = 0 [IPV] := by { refl }\n",
+        )
+        .expect_err("trailing [IPV] after goal must be rejected");
+        assert!(
+            err_trailing.message.contains("immediately after `theorem` or `lemma`"),
+            "unexpected trailing tag error: {}",
+            err_trailing
+        );
+
+        // 5. Reject deprecated parenthesized forms `[S2(1)]`, `[IS2(1)]`, `[muS2(1)]`.
+        for (src, needle) in [
+            ("module bad_p1\ntheorem [S2(1)] t : 0 = 0 := by { refl }\n", "[S12]"),
+            ("module bad_p2\ntheorem [IS2(1)] t : 0 = 0 := by { refl }\n", "[IS12]"),
+            ("module bad_p3\ntheorem [muS2(1)] t : 0 = 0 := by { refl }\n", "[S12]"),
+        ] {
+            let err = parse_and_elaborate_mupv(src)
+                .expect_err("parenthesized S2(1)/IS2(1) must be rejected");
+            assert!(
+                err.message.contains(needle),
+                "expected guidance mentioning `{}`, got: {}",
+                needle,
+                err
+            );
+        }
+    });
+}
+

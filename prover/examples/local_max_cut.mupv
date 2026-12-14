@@ -1,8 +1,8 @@
-// Section 8 Case Study IV: Weighted Graph Local Max-Cut in [muIS2(1)].
+// Section 8 Case Study IV: Weighted Graph Local Max-Cut in [IS12].
 // Formalizes Edge := N1 * N1, Graph := List(Edge), edge_count & cut_weight via `rec def`,
-// norm-preserving 1-flip moves `flip0`/`flip1`, [muIPV] upper bound `cut_weight(c, g) <= edge_count(g)`,
-// an existential [muIPV] improvement step lemma `best_neighbor_exists`, and constructive
-// [muIS2(1)] Sigma^prec,+_1 hill-climbing (`n1_ind`) to a 1-flip local optimum.
+// norm-preserving 1-flip moves `flip0`/`flip1`, [IPV] upper bound `cut_weight(c, g) <= edge_count(g)`,
+// an existential [IPV] improvement step lemma `best_neighbor_exists`, and constructive
+// [IS12] Sigma^prec,+_1 hill-climbing (`n1_ind`) to a 1-flip local optimum.
 module local_max_cut
 
 import std.bool
@@ -69,7 +69,7 @@ def is_local_opt (g : Graph) (c : W2) : Two :=
     bnot(n1_leb(succ(cut_weight(c, g)), cut_weight(flip1(c), g)))
   )
 
-theorem flip0_norm (c : W2) : |flip0(c)| = |c| [muIPV] := by {
+theorem [IPV] flip0_norm (c : W2) : |flip0(c)| = |c| := by {
   cases c {
     nil => simp_eq
   | cons h t =>
@@ -80,7 +80,7 @@ theorem flip0_norm (c : W2) : |flip0(c)| = |c| [muIPV] := by {
   }
 }
 
-theorem flip1_norm (c : W2) : |flip1(c)| = |c| [muIPV] := by {
+theorem [IPV] flip1_norm (c : W2) : |flip1(c)| = |c| := by {
   cases c {
     nil => simp_eq
   | cons h t =>
@@ -90,10 +90,10 @@ theorem flip1_norm (c : W2) : |flip1(c)| = |c| [muIPV] := by {
   }
 }
 
-// Constructive [muIPV] existential neighborhood step (avoids macro duplication in induction).
-theorem best_neighbor_exists (g : Graph) (c : W2) :
+// Constructive [IPV] existential neighborhood step (avoids macro duplication in induction).
+theorem [IPV] best_neighbor_exists (g : Graph) (c : W2) :
   exists (c_next : W2 <=_norm c),
-    is_local_opt(g, c) = tt \/ succ(cut_weight(c, g)) <= cut_weight(c_next, g) [muIPV] := by {
+    is_local_opt(g, c) = tt \/ succ(cut_weight(c, g)) <= cut_weight(c_next, g) := by {
   cases n1_leb(succ(cut_weight(c, g)), cut_weight(flip0(c), g)) as h0 {
     ff =>
       cases n1_leb(succ(cut_weight(c, g)), cut_weight(flip1(c), g)) as h1 {
@@ -132,7 +132,7 @@ theorem best_neighbor_exists (g : Graph) (c : W2) :
   }
 }
 
-theorem cut_weight_le_edges (c : W2) (g : Graph) : cut_weight(c, g) <= edge_count(g) [muIPV] := by {
+theorem [IPV] cut_weight_le_edges (c : W2) (g : Graph) : cut_weight(c, g) <= edge_count(g) := by {
   list_ind g {
     nil =>
       rw cut_weight_nil(c)
@@ -159,17 +159,17 @@ theorem cut_weight_le_edges (c : W2) (g : Graph) : cut_weight(c, g) <= edge_coun
 }
 
 // Concrete ground cut-weight evaluation check via `decide`.
-theorem local_max_cut_ground_check :
+theorem [IPV] local_max_cut_ground_check :
   cut_weight(cons(ff, nil[Two]), nil[Edge]) = 0 /\
-  edge_in_cut(cons(ff, cons(tt, nil[Two])), (0, 1)) = tt [muIPV] := by {
+  edge_in_cut(cons(ff, cons(tt, nil[Two])), (0, 1)) = tt := by {
   decide
 }
 
-// Constructive [muIS2(1)] Sigma^prec,+_1 invariant:
+// Constructive [IS12] Sigma^prec,+_1 invariant:
 // Within `k` improvement rounds, reach either a 1-flip local optimum or cut weight >= `k`.
-theorem local_max_cut_climb (g : Graph) (c0 : W2) (k : N1) :
+theorem [IS12] local_max_cut_climb (g : Graph) (c0 : W2) (k : N1) :
   exists (c : W2 <=_norm c0),
-    is_local_opt(g, c) = tt \/ k <= cut_weight(c, g) [muIS2(1)] := by {
+    is_local_opt(g, c) = tt \/ k <= cut_weight(c, g) := by {
   n1_ind k {
     zero =>
       bexists c0 {
@@ -222,9 +222,9 @@ theorem local_max_cut_climb (g : Graph) (c0 : W2) (k : N1) :
   }
 }
 
-// Main [muIS2(1)] Pi_2 Local Max-Cut search theorem (extractable via Dialectica).
-theorem local_max_cut_search (g : Graph) (c0 : W2) :
-  exists (c : W2 <=_norm c0), is_local_opt(g, c) = tt [muIS2(1)] := by {
+// Main [IS12] Pi_2 Local Max-Cut search theorem (extractable via Dialectica).
+theorem [IS12] local_max_cut_search (g : Graph) (c0 : W2) :
+  exists (c : W2 <=_norm c0), is_local_opt(g, c) = tt := by {
   bcases_exists local_max_cut_climb(g, c0, succ(edge_count(g))) { (c, hbc, hdisj) =>
     bexists c {
       exact hbc

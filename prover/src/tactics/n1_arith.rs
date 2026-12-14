@@ -27,7 +27,7 @@ def pred (n : N1) : N1 :=
   | inr m => m
   }
 
-theorem succ_neq_zero (n : N1) : succ(n) != 0 [muIPV] := by {
+theorem [IPV] succ_neq_zero (n : N1) : succ(n) != 0 := by {
   intro h;
   have hsym : 0 = succ(n) := by { sym; exact h }
   have hdis : inl[One, N1](()) = inr[One, N1](n) := by {
@@ -38,61 +38,61 @@ theorem succ_neq_zero (n : N1) : succ(n) != 0 [muIPV] := by {
   apply ax_d3_disj((), n) { exact hdis }
 }
 
-theorem succ_inj (a : N1) (b : N1) : succ(a) = succ(b) -> a = b [muIPV] := by {
+theorem [IPV] succ_inj (a : N1) (b : N1) : succ(a) = succ(b) -> a = b := by {
   intro h;
   trans pred(succ(a)) { simp_eq } {
     trans pred(succ(b)) { cong (x => pred(x)) h } { simp_eq }
   }
 }
 
-theorem add_zero_l (n : N1) : 0 + n = n [muIPV] := by { simp_eq }
+theorem [IPV] add_zero_l (n : N1) : 0 + n = n := by { simp_eq }
 
-theorem add_n_zero (n : N1) : n + 0 = n [muIPV] := by {
+theorem [IPV] add_n_zero (n : N1) : n + 0 = n := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih => simp; rw ih; refl
   }
 }
 
-theorem add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) [muIPV] := by {
+theorem [IPV] add_succ_r (m : N1) (n : N1) : m + succ(n) = succ(m + n) := by {
   n1_ind m {
     zero => simp_eq
   | succ k ih => simp; rw ih; refl
   }
 }
 
-theorem add_succ_l (m : N1) (n : N1) : succ(m) + n = succ(m + n) [muIPV] := by { simp_eq }
+theorem [IPV] add_succ_l (m : N1) (n : N1) : succ(m) + n = succ(m + n) := by { simp_eq }
 
-theorem add_comm (m : N1) (n : N1) : m + n = n + m [muIPV] := by {
+theorem [IPV] add_comm (m : N1) (n : N1) : m + n = n + m := by {
   n1_ind m {
     zero => simp; rw add_n_zero(n); refl
   | succ k ih => simp; rw ih; rw add_succ_r(n, k); refl
   }
 }
 
-theorem add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) [muIPV] := by {
+theorem [IPV] add_assoc (a : N1) (b : N1) (c : N1) : (a + b) + c = a + (b + c) := by {
   n1_ind a {
     zero => simp_eq
   | succ k ih => simp; rw ih; refl
   }
 }
 
-theorem mul_zero_l (n : N1) : 0 * n = 0 [muIPV] := by { simp_eq }
+theorem [IPV] mul_zero_l (n : N1) : 0 * n = 0 := by { simp_eq }
 
-theorem mul_n_zero (n : N1) : n * 0 = 0 [muIPV] := by {
+theorem [IPV] mul_n_zero (n : N1) : n * 0 = 0 := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih => simp; exact ih
   }
 }
 
-theorem mul_one_l (n : N1) : 1 * n = n [muIPV] := by {
+theorem [IPV] mul_one_l (n : N1) : 1 * n = n := by {
   simp
   rw add_n_zero(n)
   refl
 }
 
-theorem mul_succ_r (m : N1) (n : N1) : m * succ(n) = (m * n) + m [muIPV] := by {
+theorem [IPV] mul_succ_r (m : N1) (n : N1) : m * succ(n) = (m * n) + m := by {
   n1_ind m {
     zero => simp_eq
   | succ k ih =>
@@ -104,7 +104,7 @@ theorem mul_succ_r (m : N1) (n : N1) : m * succ(n) = (m * n) + m [muIPV] := by {
   }
 }
 
-theorem mul_comm (m : N1) (n : N1) : m * n = n * m [muIPV] := by {
+theorem [IPV] mul_comm (m : N1) (n : N1) : m * n = n * m := by {
   n1_ind m {
     zero => simp; sym; exact mul_n_zero(n)
   | succ k ih =>
@@ -116,7 +116,7 @@ theorem mul_comm (m : N1) (n : N1) : m * n = n * m [muIPV] := by {
   }
 }
 
-theorem mul_distrib_l (a : N1) (b : N1) (c : N1) : a * (b + c) = (a * b) + (a * c) [muIPV] := by {
+theorem [IPV] mul_distrib_l (a : N1) (b : N1) (c : N1) : a * (b + c) = (a * b) + (a * c) := by {
   n1_ind a {
     zero => simp_eq
   | succ k ih =>
@@ -135,7 +135,7 @@ theorem mul_distrib_l (a : N1) (b : N1) (c : N1) : a * (b + c) = (a * b) + (a * 
   }
 }
 
-theorem mul_distrib_r (a : N1) (b : N1) (c : N1) : (a + b) * c = (a * c) + (b * c) [muIPV] := by {
+theorem [IPV] mul_distrib_r (a : N1) (b : N1) (c : N1) : (a + b) * c = (a * c) + (b * c) := by {
   rw mul_comm(a + b, c)
   rw mul_distrib_l(c, a, b)
   rw mul_comm(c, a)
@@ -143,7 +143,7 @@ theorem mul_distrib_r (a : N1) (b : N1) (c : N1) : (a + b) * c = (a * c) + (b * 
   refl
 }
 
-theorem mul_assoc (a : N1) (b : N1) (c : N1) : (a * b) * c = a * (b * c) [muIPV] := by {
+theorem [IPV] mul_assoc (a : N1) (b : N1) (c : N1) : (a * b) * c = a * (b * c) := by {
   n1_ind a {
     zero => simp_eq
   | succ k ih =>
@@ -154,14 +154,14 @@ theorem mul_assoc (a : N1) (b : N1) (c : N1) : (a * b) * c = a * (b * c) [muIPV]
   }
 }
 
-theorem n1_le_succ (x : N1) : x <= succ(x) [muIPV] := by {
+theorem [IPV] n1_le_succ (x : N1) : x <= succ(x) := by {
   apply ax_s4(N1, x, inr[One, N1](x)) {
     right
     apply ax_s3_r(One, x, x) { right; refl }
   }
 }
 
-theorem n1_le_zero (n : N1) : 0 <= n [muIPV] := by {
+theorem [IPV] n1_le_zero (n : N1) : 0 <= n := by {
   n1_ind n {
     zero => refl
   | succ k ih =>
@@ -169,7 +169,7 @@ theorem n1_le_zero (n : N1) : 0 <= n [muIPV] := by {
   }
 }
 
-theorem n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 [muIPV] := by {
+theorem [IPV] n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 := by {
   intro h;
   have hdisj : a = 0 \/ a <= inl[One, N1](()) := by {
     apply ax_s4(N1, a, inl[One, N1](())) { exact h }
@@ -191,7 +191,7 @@ theorem n1_zero_sub_elim (a : N1) : a <= 0 -> a = 0 [muIPV] := by {
   }
 }
 
-theorem n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <= b [muIPV] := by {
+theorem [IPV] n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <= b := by {
   intro h;
   have h1 : a = succ(b) \/ a <= inr[One, N1](b) := by {
     apply ax_s4(N1, a, inr[One, N1](b)) { exact h }
@@ -209,7 +209,7 @@ theorem n1_sub_succ_elim (a : N1) (b : N1) : a <= succ(b) -> a = succ(b) \/ a <=
   }
 }
 
-theorem n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) [muIPV] := by {
+theorem [IPV] n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) := by {
   n1_ind b {
     zero =>
       intro h;
@@ -229,7 +229,7 @@ theorem n1_sub_succ_mono (b : N1) (a : N1) : a <= b -> succ(a) <= succ(b) [muIPV
   }
 }
 
-theorem succ_le_succ_inv (x : N1) (y : N1) : succ(x) <= succ(y) -> x <= y [muIPV] := by {
+theorem [IPV] succ_le_succ_inv (x : N1) (y : N1) : succ(x) <= succ(y) -> x <= y := by {
   intro h;
   have hdisj : succ(x) = succ(y) \/ succ(x) <= y := by {
     apply n1_sub_succ_elim(succ(x), y) { exact h }
@@ -244,7 +244,7 @@ theorem succ_le_succ_inv (x : N1) (y : N1) : succ(x) <= succ(y) -> x <= y [muIPV
   }
 }
 
-theorem n1_not_succ_le_self (k : N1) : ~(succ(k) <= k) [muIPV] := by {
+theorem [IPV] n1_not_succ_le_self (k : N1) : ~(succ(k) <= k) := by {
   n1_ind k {
     zero =>
       intro h;
@@ -267,7 +267,7 @@ theorem n1_not_succ_le_self (k : N1) : ~(succ(k) <= k) [muIPV] := by {
   }
 }
 
-theorem n1_le_antisym (b : N1) (a : N1) : a <= b -> b <= a -> a = b [muIPV] := by {
+theorem [IPV] n1_le_antisym (b : N1) (a : N1) : a <= b -> b <= a -> a = b := by {
   n1_ind b {
     zero => intro hab; intro hba; apply n1_zero_sub_elim(a) { exact hab }
   | succ k ih =>
@@ -284,7 +284,7 @@ theorem n1_le_antisym (b : N1) (a : N1) : a <= b -> b <= a -> a = b [muIPV] := b
   }
 }
 
-theorem le_add_r (a : N1) (b : N1) : a <= a + b [muIPV] := by {
+theorem [IPV] le_add_r (a : N1) (b : N1) : a <= a + b := by {
   n1_ind b {
     zero => rw add_n_zero(a); refl
   | succ k ih =>
@@ -293,12 +293,12 @@ theorem le_add_r (a : N1) (b : N1) : a <= a + b [muIPV] := by {
   }
 }
 
-theorem le_add_l (a : N1) (b : N1) : b <= a + b [muIPV] := by {
+theorem [IPV] le_add_l (a : N1) (b : N1) : b <= a + b := by {
   rw add_comm(a, b)
   exact le_add_r(b, a)
 }
 
-theorem add_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c + a <= c + b [muIPV] := by {
+theorem [IPV] add_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c + a <= c + b := by {
   n1_ind c {
     zero => intro h; simp; exact h
   | succ k ih =>
@@ -309,14 +309,14 @@ theorem add_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c + a <= c + b [muI
   }
 }
 
-theorem add_le_mono_r (c : N1) (a : N1) (b : N1) : a <= b -> a + c <= b + c [muIPV] := by {
+theorem [IPV] add_le_mono_r (c : N1) (a : N1) (b : N1) : a <= b -> a + c <= b + c := by {
   intro h;
   rw add_comm(a, c)
   rw add_comm(b, c)
   apply add_le_mono_l(c, a, b) { exact h }
 }
 
-theorem add_le_mono (a : N1) (b : N1) (c : N1) (d : N1) : a <= b -> c <= d -> a + c <= b + d [muIPV] := by {
+theorem [IPV] add_le_mono (a : N1) (b : N1) (c : N1) (d : N1) : a <= b -> c <= d -> a + c <= b + d := by {
   intro hab; intro hcd;
   trans_sub a + d {
     apply add_le_mono_l(a, c, d) { exact hcd }
@@ -325,7 +325,7 @@ theorem add_le_mono (a : N1) (b : N1) (c : N1) (d : N1) : a <= b -> c <= d -> a 
   }
 }
 
-theorem add_le_cancel_l (c : N1) (a : N1) (b : N1) : c + a <= c + b -> a <= b [muIPV] := by {
+theorem [IPV] add_le_cancel_l (c : N1) (a : N1) (b : N1) : c + a <= c + b -> a <= b := by {
   n1_ind c {
     zero =>
       intro h;
@@ -349,7 +349,7 @@ theorem add_le_cancel_l (c : N1) (a : N1) (b : N1) : c + a <= c + b -> a <= b [m
   }
 }
 
-theorem n1_eq_or_succ_le (a : N1) (b : N1) : a <= b -> a = b \/ succ(a) <= b [muIPV] := by {
+theorem [IPV] n1_eq_or_succ_le (a : N1) (b : N1) : a <= b -> a = b \/ succ(a) <= b := by {
   n1_ind b {
     zero =>
       intro h;
@@ -375,7 +375,7 @@ theorem n1_eq_or_succ_le (a : N1) (b : N1) : a <= b -> a = b \/ succ(a) <= b [mu
   }
 }
 
-theorem n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a [muIPV] := by {
+theorem [IPV] n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a := by {
   n1_ind b {
     zero => right; exact n1_le_zero(a)
   | succ k ih =>
@@ -400,7 +400,7 @@ theorem n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a [muIPV] := by {
   }
 }
 
-theorem mul_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c * a <= c * b [muIPV] := by {
+theorem [IPV] mul_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c * a <= c * b := by {
   n1_ind c {
     zero => intro h; simp; refl
   | succ k ih =>
@@ -409,7 +409,7 @@ theorem mul_le_mono_l (c : N1) (a : N1) (b : N1) : a <= b -> c * a <= c * b [muI
   }
 }
 
-theorem mul_pos_le_cancel_l (m : N1) (a : N1) (b : N1) : succ(m) * a <= succ(m) * b -> a <= b [muIPV] := by {
+theorem [IPV] mul_pos_le_cancel_l (m : N1) (a : N1) (b : N1) : succ(m) * a <= succ(m) * b -> a <= b := by {
   intro h;
   have htot : a <= b \/ b <= a := by { exact n1_le_total(a, b) }
   cases_or htot {
@@ -445,7 +445,7 @@ theorem mul_pos_le_cancel_l (m : N1) (a : N1) (b : N1) : succ(m) * a <= succ(m) 
   }
 }
 
-theorem n1_strict_lt_succ_le (a : N1) (b : N1) : a < b -> succ(a) <= b [muIPV] := by {
+theorem [IPV] n1_strict_lt_succ_le (a : N1) (b : N1) : a < b -> succ(a) <= b := by {
   intro h;
   cases_and h { (hle, hneq) =>
     have hdisj : a = b \/ succ(a) <= b := by {
@@ -458,7 +458,7 @@ theorem n1_strict_lt_succ_le (a : N1) (b : N1) : a < b -> succ(a) <= b [muIPV] :
   }
 }
 
-theorem succ_le_zero_bot (k : N1) : succ(k) <= 0 -> bot [muIPV] := by {
+theorem [IPV] succ_le_zero_bot (k : N1) : succ(k) <= 0 -> bot := by {
   intro h;
   have heq : succ(k) = 0 := by {
     apply n1_zero_sub_elim(succ(k)) { exact h }
@@ -466,14 +466,14 @@ theorem succ_le_zero_bot (k : N1) : succ(k) <= 0 -> bot [muIPV] := by {
   apply succ_neq_zero(k) { exact heq }
 }
 
-theorem norm_add_eq (a : N1) (b : N1) : succ(succ(succ(|a + b|))) = |a| + |b| [muIPV] := by {
+theorem [IPV] norm_add_eq (a : N1) (b : N1) : succ(succ(succ(|a + b|))) = |a| + |b| := by {
   n1_ind a {
     zero => simp_eq
   | succ k ih => simp; rw ih; refl
   }
 }
 
-theorem norm_n1_eq (n : N1) : |n| = (n + n) + 3 [muIPV] := by {
+theorem [IPV] norm_n1_eq (n : N1) : |n| = (n + n) + 3 := by {
   n1_ind n {
     zero => simp_eq
   | succ k ih =>

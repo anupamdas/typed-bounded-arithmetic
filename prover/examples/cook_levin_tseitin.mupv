@@ -1,4 +1,4 @@
-// Section 8 Case Study I: Constructive Cook-Levin & Tseitin Compilation in [muIPV].
+// Section 8 Case Study I: Constructive Cook-Levin & Tseitin Compilation in [IPV].
 // Exercises PureTree NAND-formula evaluation (`rec def`), structural `tree_ind`,
 // `sub_auto`, `contradiction`/`discriminate`, `decide`, and Pi_2 unsat-clause witnessing.
 module cook_levin_tseitin
@@ -11,7 +11,7 @@ import std.prop
 
 def nand (a : Two) (b : Two) : Two := bnot(band(a, b))
 
-theorem nand_comm (a : Two) (b : Two) : nand(a, b) = nand(b, a) [muIPV] := by {
+theorem [IPV] nand_comm (a : Two) (b : Two) : nand(a, b) = nand(b, a) := by {
   rw band_comm(a, b)
   refl
 }
@@ -24,8 +24,8 @@ rec def eval_nand_tree (env : W2) (t : PureTree) : Two :=
   }
 
 // Structural mirror symmetry of NAND tree evaluation via `tree_ind`.
-theorem nand_tree_mirror_invariant (env : W2) (t : PureTree) :
-  eval_nand_tree(env, mirror(t)) = eval_nand_tree(env, t) [muIPV] := by {
+theorem [IPV] nand_tree_mirror_invariant (env : W2) (t : PureTree) :
+  eval_nand_tree(env, mirror(t)) = eval_nand_tree(env, t) := by {
   tree_ind t {
     leaf =>
       rw mirror_leaf
@@ -41,8 +41,8 @@ theorem nand_tree_mirror_invariant (env : W2) (t : PureTree) :
 }
 
 // Concrete ground verification via the constructive Delta^sub_0 `decide` procedure.
-theorem nand_tree_ground_eval :
-  eval_nand_tree(cons(tt, nil[Two]), node(leaf, node(leaf, leaf))) = tt [muIPV] := by {
+theorem [IPV] nand_tree_ground_eval :
+  eval_nand_tree(cons(tt, nil[Two]), node(leaf, node(leaf, leaf))) = tt := by {
   decide
 }
 
@@ -51,23 +51,23 @@ def tseitin_nand_clauses (w : N1) (z : N1) (x : N1) (y : N1) : CNF3 :=
   cnf3_append(tseitin_and_clauses(z, x, y), tseitin_not_clauses(w, z))
 
 // Ground clause membership verified via `sub_auto`.
-theorem tseitin_not_contains_clause0 (y : N1) (x : N1) :
-  ((y, tt), ((x, tt), (x, tt))) <= tseitin_not_clauses(y, x) [muIPV] := by {
+theorem [IPV] tseitin_not_contains_clause0 (y : N1) (x : N1) :
+  ((y, tt), ((x, tt), (x, tt))) <= tseitin_not_clauses(y, x) := by {
   sub_auto
 }
 
 // Contradiction / discrimination sanity lemma on gate shapes.
-theorem gate_leaf_neq_node (l : PureTree) (r : PureTree) :
-  ~(leaf = node(l, r)) [muIPV] := by {
+theorem [IPV] gate_leaf_neq_node (l : PureTree) (r : PureTree) :
+  ~(leaf = node(l, r)) := by {
   intro h;
   discriminate
 }
 
-// Soundness of Tseitin NAND gate clauses in intuitionistic [muIPV].
-theorem tseitin_nand_sound (env : W2) (w : N1) (z : N1) (x : N1) (y : N1) :
+// Soundness of Tseitin NAND gate clauses in intuitionistic [IPV].
+theorem [IPV] tseitin_nand_sound (env : W2) (w : N1) (z : N1) (x : N1) (y : N1) :
   eval_cnf3(env, tseitin_nand_clauses(w, z, x, y)) = tt ->
   (w2_nth(env, z) = band(w2_nth(env, x), w2_nth(env, y)) /\
-   w2_nth(env, w) = nand(w2_nth(env, x), w2_nth(env, y))) [muIPV] := by {
+   w2_nth(env, w) = nand(w2_nth(env, x), w2_nth(env, y))) := by {
   intro hcnf;
   have hband :
     band(
@@ -118,12 +118,12 @@ theorem tseitin_nand_sound (env : W2) (w : N1) (z : N1) (x : N1) (y : N1) :
 // For every assignment `env` and NAND gate wires `(w, z, x, y)`, either the Tseitin clauses hold
 // (forcing wire `w` to compute `nand(env[x], env[y])`) or we constructively extract a falsified
 // 3-CNF clause `c <= tseitin_nand_clauses(w, z, x, y)` witnessing the violated gate invariant.
-theorem cook_levin_tseitin_witness (env : W2) (w : N1) (z : N1) (x : N1) (y : N1) :
+theorem [IPV] cook_levin_tseitin_witness (env : W2) (w : N1) (z : N1) (x : N1) (y : N1) :
   exists (c : Clause3),
     (eval_cnf3(env, tseitin_nand_clauses(w, z, x, y)) = tt ->
       w2_nth(env, w) = nand(w2_nth(env, x), w2_nth(env, y))) /\
     (eval_cnf3(env, tseitin_nand_clauses(w, z, x, y)) = ff ->
-      (c <= tseitin_nand_clauses(w, z, x, y) /\ eval_clause3(env, c) = ff)) [muIPV] := by {
+      (c <= tseitin_nand_clauses(w, z, x, y) /\ eval_clause3(env, c) = ff)) := by {
   cases_exists cnf3_unsat_clause_witness(env, tseitin_nand_clauses(w, z, x, y)) { (c, hfalse) =>
     exists c
     split {
