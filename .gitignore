@@ -18,7 +18,6 @@
 *.synctex.gz
 *.toc
 *.vrb
-paper/main.pdf
 
 # Rocq / Coq build artifacts
 *.vo

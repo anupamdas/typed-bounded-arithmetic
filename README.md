@@ -45,6 +45,7 @@ Quick-launch presets directly in the hosted workbench:
 ## Repository Layout
 
 - `paper/main.tex` — Standalone LaTeX manuscript (*Polynomially Bounded Arithmetic over Positive Inductive Types: Substructure Induction, Conservativity, and Feasible Constructivity*).
+- `paper/main.pdf` — Pre-compiled PDF of the manuscript (regenerate with `make paper`).
 - `paper/references.bib` — Companion BibTeX database (`paper/main.tex` also embeds a self-contained `thebibliography` block for direct `pdflatex` compilation).
 - `rocq/` — Constructive, axiom-free Rocq/Coq deep embedding and metatheory of Sections 2–7, Appendix A, and the executable certificate checker (`-Q theories MuPV`):
   - `rocq/theories/Types.v` — Positive inductive type syntax (`ty`), parallel renaming/substitution (`ty_ren`, `ty_subst`, `unfold_mu`, `ty_inst`), canonical sorts (Example 2.3), and polynomial-time sort inhabitation decision procedure (`inhab_ty`, `is_inhabited`, Lemma 2.4(a)).
