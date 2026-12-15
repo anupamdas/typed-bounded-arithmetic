@@ -1,9 +1,9 @@
-use mupv_prover::format::parse_module;
-use mupv_prover::kernel::{
+use polly_prover::format::parse_module;
+use polly_prover::kernel::{
     emp_ktm, f_list, f_n1, kfm_bexists_prec, kfm_not, ktm_nat, ktm_shift, ktm_zero_n1, sub_ind_fm,
     ty_n1, ty_two, unfold_mu, Footprint, KAxiom, KFm, KProof, KThmEntry, KTm, Mode, Ty,
 };
-use mupv_prover::rocq_bridge::{
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
 };
 
@@ -199,7 +199,7 @@ fn roundtrip_multi_theory_certificate_with_coqc() {
             )),
         },
         KThmEntry {
-            name: "lem_mupv".to_string(),
+            name: "lem_polly".to_string(),
             ctx: vec![n1.clone()],
             goal: KFm::Or(
                 Box::new(KFm::Eq(n1.clone(), KTm::Var(0), ktm_zero_n1())),

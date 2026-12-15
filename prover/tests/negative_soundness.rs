@@ -1,4 +1,4 @@
-use mupv_prover::kernel::{
+use polly_prover::kernel::{
     check_kaxiom, check_module, infer_ktype, is_delta0, is_sigma_prec, is_sigma_prec_pos,
     kfm_bforall_prec, ktm_nat, ktm_succ, sub_ind_fm, ty_n1, ty_w2, Footprint, KAxiom, KFm,
     KProof, KThmEntry, KTm, Mode, Ty,
@@ -42,12 +42,12 @@ fn reject_empty_sort_trap() {
 #[test]
 fn reject_unconditional_i1_without_guard() {
     // KAx_I1 returns `(|cand| <= |b|) -> iter = cand`, NOT `iter = cand` directly
-    let f = mupv_prover::kernel::f_n1();
+    let f = polly_prover::kernel::f_n1();
     let v = KTm::Inl(Ty::One, ty_n1(), Box::new(KTm::Unit));
     let n1 = ty_n1();
     let big_step = ktm_succ(ktm_nat(1));
     let small_b = ktm_nat(0);
-    let cand = mupv_prover::kernel::iter_step_cand(&f, &n1, &v, &big_step, &small_b);
+    let cand = polly_prover::kernel::iter_step_cand(&f, &n1, &v, &big_step, &small_b);
 
     let unguarded_goal = KFm::Eq(
         n1.clone(),
@@ -164,7 +164,7 @@ fn reject_footprint_budget_violations() {
     // 4. Calling a muPV lemma inside a muIPV-budgeted theorem
     let mod_entries = vec![
         KThmEntry {
-            name: "lem_in_mupv".to_string(),
+            name: "lem_in_polly".to_string(),
             ctx: vec![n1.clone()],
             goal: lem_goal.clone(),
             max_footprint: Some(Footprint::mu_pv()),

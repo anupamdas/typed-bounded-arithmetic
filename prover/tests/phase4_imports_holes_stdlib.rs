@@ -4,18 +4,18 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mupv_prover::extract::{
+use polly_prover::extract::{
     eval_htm, extract_pi2_witness, extract_program_code, ExtractionMode, HVal, TargetLang,
 };
-use mupv_prover::format::{parse_module, print_module};
-use mupv_prover::kernel::{check_module, Footprint};
-use mupv_prover::rocq_bridge::{
+use polly_prover::format::{parse_module, print_module};
+use polly_prover::kernel::{check_module, Footprint};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
 };
-use mupv_prover::semantics::{eval_delta0_fm, Val};
-use mupv_prover::surface::{
-    collect_goal_holes, collect_goal_holes_file, default_stdlib_dir, elaborate_mupv_with_resolver,
-    load_and_elaborate_mupv_file, parse_and_elaborate_mupv,
+use polly_prover::semantics::{eval_delta0_fm, Val};
+use polly_prover::surface::{
+    collect_goal_holes, collect_goal_holes_file, default_stdlib_dir, elaborate_polly_with_resolver,
+    load_and_elaborate_polly_file, parse_and_elaborate_polly,
 };
 
 static TMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -23,7 +23,7 @@ static TMP_ID: AtomicU64 = AtomicU64::new(0);
 fn unique_tmp_dir(tag: &str) -> PathBuf {
     let n = TMP_ID.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "mupv_phase4_{}_{}_{}",
+        "polly_phase4_{}_{}_{}",
         tag,
         std::process::id(),
         n
@@ -76,16 +76,16 @@ fn stdlib_all_muipv_sexpr_and_live_coqc() {
         );
 
         let files = [
-            "bool.mupv",
-            "tally.mupv",
-            "list.mupv",
-            "tree.mupv",
-            "delta0.mupv",
+            "bool.polly",
+            "tally.polly",
+            "list.polly",
+            "tree.polly",
+            "delta0.polly",
         ];
 
         for file in &files {
             let path = std_dir.join(file);
-            let prog = load_and_elaborate_mupv_file(&path, &[])
+            let prog = load_and_elaborate_polly_file(&path, &[])
                 .unwrap_or_else(|e| panic!("failed to load stdlib `{}`: {}", file, e));
             assert!(
                 !prog.checked.is_empty(),
@@ -124,10 +124,10 @@ fn stdlib_all_muipv_sexpr_and_live_coqc() {
             }
         }
 
-        // Live coqc certificate check on both top-of-DAG stdlib roots (`delta0.mupv` and `tree.mupv`).
+        // Live coqc certificate check on both top-of-DAG stdlib roots (`delta0.polly` and `tree.polly`).
         let theories = default_rocq_theories_dir();
-        for root_file in &["delta0.mupv", "tree.mupv"] {
-            let prog = load_and_elaborate_mupv_file(&std_dir.join(root_file), &[])
+        for root_file in &["delta0.polly", "tree.polly"] {
+            let prog = load_and_elaborate_polly_file(&std_dir.join(root_file), &[])
                 .unwrap_or_else(|e| panic!("load `{}` for coqc: {}", root_file, e));
             let rocq_src = export_module_to_rocq(&prog.root_module, &prog.entries)
                 .unwrap_or_else(|e| panic!("export `{}` to Rocq: {}", root_file, e));
@@ -219,13 +219,13 @@ theorem [IPV] root_find_tt_witness (w : W2) : exists (flag : Two), (flag = tt ->
 }
 "#;
 
-        fs::write(inc_dir.join("mod_a.mupv"), mod_a).expect("write mod_a");
-        fs::write(inc_dir.join("mod_b.mupv"), mod_b).expect("write mod_b");
-        fs::write(inc_dir.join("mod_c.mupv"), mod_c).expect("write mod_c");
-        let root_path = tmp_dir.join("root_app.mupv");
+        fs::write(inc_dir.join("mod_a.polly"), mod_a).expect("write mod_a");
+        fs::write(inc_dir.join("mod_b.polly"), mod_b).expect("write mod_b");
+        fs::write(inc_dir.join("mod_c.polly"), mod_c).expect("write mod_c");
+        let root_path = tmp_dir.join("root_app.polly");
         fs::write(&root_path, root_src).expect("write root_app");
 
-        let prog = load_and_elaborate_mupv_file(&root_path, std::slice::from_ref(&inc_dir))
+        let prog = load_and_elaborate_polly_file(&root_path, std::slice::from_ref(&inc_dir))
             .expect("load multi-module root_app via -I");
         assert_eq!(prog.root_module, "root_app");
 
@@ -444,7 +444,7 @@ theorem [PV] multi_holes (n : N1) : n + 0 = n := by {
         assert!(holes[3].formatted.contains("hole `?`"));
 
         // Elaboration MUST hard-reject modules containing any `?` hole and never emit a certificate.
-        let err = parse_and_elaborate_mupv(src)
+        let err = parse_and_elaborate_polly(src)
             .expect_err("module with `?` holes must be hard-rejected by elaborator");
         assert!(err.message.contains("base_hole"));
         assert!(err.message.contains("h_sub"));
@@ -453,11 +453,11 @@ theorem [PV] multi_holes (n : N1) : n + 0 = n := by {
 
         // Disk loader inspection & hard rejection parity.
         let tmp_dir = unique_tmp_dir("holes_disk");
-        let path = tmp_dir.join("hole_demo.mupv");
-        fs::write(&path, src).expect("write hole_demo.mupv");
+        let path = tmp_dir.join("hole_demo.polly");
+        fs::write(&path, src).expect("write hole_demo.polly");
         let file_holes = collect_goal_holes_file(&path, &[]).expect("collect_goal_holes_file");
         assert_eq!(file_holes.len(), 4);
-        assert!(load_and_elaborate_mupv_file(&path, &[]).is_err());
+        assert!(load_and_elaborate_polly_file(&path, &[]).is_err());
 
         let _ = fs::remove_dir_all(&tmp_dir);
     });
@@ -479,7 +479,7 @@ fn adversarial_import_cycles_ambiguity_and_footprint_leaks() {
                 .map(|s| (key.clone(), s.clone()))
                 .ok_or_else(|| format!("missing {}", key))
         };
-        let err_self = elaborate_mupv_with_resolver("self_mod", &self_mods["self_mod"], &mut self_res)
+        let err_self = elaborate_polly_with_resolver("self_mod", &self_mods["self_mod"], &mut self_res)
             .expect_err("self-import must be rejected");
         assert!(
             err_self.contains("cyclic import"),
@@ -497,7 +497,7 @@ fn adversarial_import_cycles_ambiguity_and_footprint_leaks() {
                 .map(|s| (key.clone(), s.clone()))
                 .ok_or_else(|| format!("missing {}", key))
         };
-        let err_cyc = elaborate_mupv_with_resolver("a", &cyc_mods["a"], &mut cyc_res)
+        let err_cyc = elaborate_polly_with_resolver("a", &cyc_mods["a"], &mut cyc_res)
             .expect_err("mutual cycle a <-> b must be rejected");
         assert!(
             err_cyc.contains("cyclic import"),
@@ -554,7 +554,7 @@ theorem [IPV] t3 : (1 = 1) /\ (tt = tt) := by {
                     .map(|s| (key.clone(), s.clone()))
                     .ok_or_else(|| format!("missing {}", key))
             };
-            let err = elaborate_mupv_with_resolver(label, src, &mut amb_res)
+            let err = elaborate_polly_with_resolver(label, src, &mut amb_res)
                 .expect_err("ambiguous unqualified reference must be rejected");
             assert!(
                 err.contains("ambiguous reference"),
@@ -571,13 +571,13 @@ theorem [IPV] t3 : (1 = 1) /\ (tt = tt) := by {
                     .map(|s| (key.clone(), s.clone()))
                     .ok_or_else(|| format!("missing {}", key))
             };
-            elaborate_mupv_with_resolver("r_ok", qual_ok_root, &mut amb_res)
+            elaborate_polly_with_resolver("r_ok", qual_ok_root, &mut amb_res)
                 .expect("qualified references m1.* / m2.* must disambiguate cleanly");
         }
 
         // 3. Misplaced `import` after a declaration is rejected.
         let misplaced = "module bad_imp\ndef zero_val : N1 := 0\nimport std.bool\n";
-        let err_misplaced = parse_and_elaborate_mupv(misplaced)
+        let err_misplaced = parse_and_elaborate_polly(misplaced)
             .expect_err("import after def must be rejected by parser");
         assert!(
             err_misplaced.message.contains("import"),
@@ -649,7 +649,7 @@ theorem [PV] bad (n : N1) : exists (m : N1 <=_norm n), m = n := by {
                     .map(|s| (key.clone(), s.clone()))
                     .ok_or_else(|| format!("missing {}", key))
             };
-            let err = elaborate_mupv_with_resolver(label, src, &mut fp_res)
+            let err = elaborate_polly_with_resolver(label, src, &mut fp_res)
                 .expect_err("cross-module footprint leak must be rejected");
             assert!(
                 err.contains("footprint") || err.contains("budget") || err.contains("kernel"),

@@ -11,14 +11,14 @@ use crate::kernel::{
     ktm_ren, ktm_shift, ktm_subst0, ktm_succ, ktm_zero_n1, ty_n1, Footprint, KAxiom, KFm, KProof,
     KThmEntry, KTm, Ty,
 };
-use crate::surface::parse_and_elaborate_mupv;
+use crate::surface::parse_and_elaborate_polly;
 use crate::tactics::simplify::{
     abstract_term_in_fm, is_mu_free, mu_free_bound_term, mu_free_max_norm, prove_cong,
     prove_fixed_mu_free_norm_eq, reduce_term_eq,
 };
 use crate::tactics::sub_refl::prove_sub_refl;
 
-const BOOTSTRAP_N1_MUPV: &str = r#"
+const BOOTSTRAP_N1_POLLY: &str = r#"
 module bootstrap_n1
 
 def pred (n : N1) : N1 :=
@@ -940,14 +940,14 @@ fn bootstrap_n1() -> &'static BootstrapCache {
         #[cfg(not(target_arch = "wasm32"))]
         let (_, entries, checked) = std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
-            .spawn(|| parse_and_elaborate_mupv(BOOTSTRAP_N1_MUPV))
+            .spawn(|| parse_and_elaborate_polly(BOOTSTRAP_N1_POLLY))
             .expect("spawn bootstrap_n1 thread")
             .join()
             .expect("bootstrap_n1 thread panicked")
-            .expect("BOOTSTRAP_N1_MUPV must elaborate cleanly");
+            .expect("BOOTSTRAP_N1_POLLY must elaborate cleanly");
         #[cfg(target_arch = "wasm32")]
-        let (_, entries, checked) = parse_and_elaborate_mupv(BOOTSTRAP_N1_MUPV)
-            .expect("BOOTSTRAP_N1_MUPV must elaborate cleanly");
+        let (_, entries, checked) = parse_and_elaborate_polly(BOOTSTRAP_N1_POLLY)
+            .expect("BOOTSTRAP_N1_POLLY must elaborate cleanly");
         let mut by_name = BTreeMap::new();
         let mut by_id = Vec::with_capacity(entries.len());
         for (id, (entry, chk)) in entries.iter().zip(checked.iter()).enumerate() {

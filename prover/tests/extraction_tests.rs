@@ -1,20 +1,20 @@
 use std::collections::HashMap;
 use std::process::Command;
 
-use mupv_prover::extract::{
+use polly_prover::extract::{
     check_cproof_entry, eval_htm, eval_kpt_tree, extract_kpt_protocol, extract_module_code,
     extract_pi2_witness, translate_single_thm, ExtractionMode, HVal, Pi2ExtractionResult,
     TargetLang, VarId,
 };
-use mupv_prover::kernel::{
+use polly_prover::kernel::{
     check_module, ktm_zero_n1, ty_n1, CheckedThm, Ctx, Footprint, KAxiom, KFm, KProof, KThmEntry,
     KTm, Mode,
 };
-use mupv_prover::rocq_bridge::{
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
 };
-use mupv_prover::semantics::{eval_delta0_fm, nat_to_tally, tally_to_nat, Val};
-use mupv_prover::surface::parse_and_elaborate_mupv;
+use polly_prover::semantics::{eval_delta0_fm, nat_to_tally, tally_to_nat, Val};
+use polly_prover::surface::parse_and_elaborate_polly;
 
 fn with_extraction_stack<F, T>(f: F) -> T
 where
@@ -74,18 +74,18 @@ fn eval_pi2_base(res: &Pi2ExtractionResult, args: &[Val]) -> Val {
 fn neg_trans_self_checks_all_examples() {
     with_extraction_stack(|| {
         let examples: &[(&str, &str)] = &[
-            ("tally_arith", include_str!("../examples/tally_arith.mupv")),
+            ("tally_arith", include_str!("../examples/tally_arith.polly")),
             (
                 "inductive_and_ph",
-                include_str!("../examples/inductive_and_ph.mupv"),
+                include_str!("../examples/inductive_and_ph.polly"),
             ),
             (
                 "extraction_showcase",
-                include_str!("../examples/extraction_showcase.mupv"),
+                include_str!("../examples/extraction_showcase.polly"),
             ),
         ];
         for &(mod_label, src) in examples {
-            let (_mod_name, _entries, checked) = parse_and_elaborate_mupv(src)
+            let (_mod_name, _entries, checked) = parse_and_elaborate_polly(src)
                 .unwrap_or_else(|e| panic!("failed to elaborate {}: {}", mod_label, e));
             let orig_env: Vec<(Ctx, KFm)> = checked
                 .iter()
@@ -129,9 +129,9 @@ fn neg_trans_self_checks_all_examples() {
 #[test]
 fn pi2_witnesses_satisfy_standard_model_matrix() {
     with_extraction_stack(|| {
-        let src = include_str!("../examples/extraction_showcase.mupv");
+        let src = include_str!("../examples/extraction_showcase.polly");
         let (_mod_name, _entries, checked) =
-            parse_and_elaborate_mupv(src).expect("extraction_showcase.mupv must elaborate");
+            parse_and_elaborate_polly(src).expect("extraction_showcase.polly must elaborate");
 
         // 1. Constructive muIPV theorems under both direct Dialectica and forced \neg\neg-translation.
         for force_nn in [false, true] {
@@ -234,9 +234,9 @@ fn pi2_witnesses_satisfy_standard_model_matrix() {
 #[test]
 fn kpt_drinker_w2_defeats_adversarial_teacher() {
     with_extraction_stack(|| {
-        let src = include_str!("../examples/extraction_showcase.mupv");
+        let src = include_str!("../examples/extraction_showcase.polly");
         let (_mod_name, _entries, checked) =
-            parse_and_elaborate_mupv(src).expect("extraction_showcase.mupv must elaborate");
+            parse_and_elaborate_polly(src).expect("extraction_showcase.polly must elaborate");
         let kpt_idx = find_thm_idx(&checked, "kpt_drinker_w2");
         let kpt = extract_kpt_protocol(&checked, kpt_idx).expect("extract kpt_drinker_w2");
 
@@ -299,9 +299,9 @@ fn kpt_drinker_w2_defeats_adversarial_teacher() {
 #[test]
 fn live_coqc_rustc_and_python3_roundtrip() {
     with_extraction_stack(|| {
-        let src = include_str!("../examples/extraction_showcase.mupv");
+        let src = include_str!("../examples/extraction_showcase.polly");
         let (mod_name, entries, checked) =
-            parse_and_elaborate_mupv(src).expect("extraction_showcase.mupv must elaborate");
+            parse_and_elaborate_polly(src).expect("extraction_showcase.polly must elaborate");
 
         // 1. Live Rocq `coqc` verification of Layer 1 certificate.
         let rocq_src =
@@ -315,7 +315,7 @@ fn live_coqc_rustc_and_python3_roundtrip() {
         );
 
         let pid = std::process::id();
-        let tmp_dir = std::env::temp_dir().join(format!("mupv_extract_test_{}", pid));
+        let tmp_dir = std::env::temp_dir().join(format!("polly_extract_test_{}", pid));
         std::fs::create_dir_all(&tmp_dir).expect("create temp test dir");
 
         // 2. Live `rustc --edition 2021 -D warnings` compilation + execution.
@@ -488,7 +488,7 @@ theorem [S22] si2_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (y : N1 <=
 }
 "#;
         let (_m2, _e2, checked2) =
-            parse_and_elaborate_mupv(src_tier2).expect("tier-2 module must check in Layer 1");
+            parse_and_elaborate_polly(src_tier2).expect("tier-2 module must check in Layer 1");
         let idx_isi2_2 = find_thm_idx(&checked2, "isi2_tier2");
         assert!(extract_pi2_witness(&checked2, idx_isi2_2, false).is_err());
         assert!(extract_kpt_protocol(&checked2, idx_isi2_2).is_err());
@@ -509,7 +509,7 @@ theorem [S22] si2_explicit_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (
   }
 }
 "#;
-        let (_ms2, _es2, checked_si2_2) = parse_and_elaborate_mupv(src_si2_2)
+        let (_ms2, _es2, checked_si2_2) = parse_and_elaborate_polly(src_si2_2)
             .expect("explicit Si2(2) module must check in Layer 1");
         let idx_si2_2 = find_thm_idx(&checked_si2_2, "si2_explicit_tier2");
         assert_eq!(checked_si2_2[idx_si2_2].actual_footprint, Footprint::mu_si2(2));
@@ -577,9 +577,9 @@ theorem [S22] si2_explicit_tier2 (n : N1) : (exists (x : N1 <=_norm n), forall (
         }
 
         // 2. muIS2(1) and muS2(1) induction-tier theorems must be rejected by KPT protocol extraction.
-        let src_showcase = include_str!("../examples/extraction_showcase.mupv");
+        let src_showcase = include_str!("../examples/extraction_showcase.polly");
         let (_ms, entries_s, checked_s) =
-            parse_and_elaborate_mupv(src_showcase).expect("showcase must elaborate");
+            parse_and_elaborate_polly(src_showcase).expect("showcase must elaborate");
         let idx_muis2_1 = find_thm_idx(&checked_s, "double_norm_witness");
         let err_kpt_is12 = extract_kpt_protocol(&checked_s, idx_muis2_1)
             .expect_err("muIS2(1) must be rejected by KPT extraction");

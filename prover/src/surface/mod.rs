@@ -1,4 +1,4 @@
-//! Layer 2: Human-readable `.mupv` surface syntax, parser, and bidirectional elaborator.
+//! Layer 2: Human-readable `.polly` surface syntax, parser, and bidirectional elaborator.
 
 pub mod ast;
 pub mod elab;
@@ -9,9 +9,9 @@ pub mod pretty;
 pub use ast::{SBoundKind, SDecl, SFm, SImport, SModule, SProof, STactic, STheoryBudget, STm, STy};
 pub use elab::{
     collect_goal_holes, collect_goal_holes_file, default_stdlib_dir, elaborate_module,
-    elaborate_mupv_with_resolver, embedded_stdlib_source, inspect_mupv_file, inspect_mupv_str,
-    load_and_elaborate_mupv_file, load_and_elaborate_mupv_str, parse_and_elaborate_expr,
-    parse_and_elaborate_expr_in_file, parse_and_elaborate_expr_in_str, parse_and_elaborate_mupv,
+    elaborate_polly_with_resolver, embedded_stdlib_source, inspect_polly_file, inspect_polly_str,
+    load_and_elaborate_polly_file, load_and_elaborate_polly_str, parse_and_elaborate_expr,
+    parse_and_elaborate_expr_in_file, parse_and_elaborate_expr_in_str, parse_and_elaborate_polly,
     GoalHole, InspectDiagnostic, InspectReport, InspectedDef, InspectedThm, InspectedTypeDef,
     LoadedProgram,
 };

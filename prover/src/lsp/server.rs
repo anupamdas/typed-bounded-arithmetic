@@ -1,11 +1,11 @@
-//! Zero-dependency LSP 3.17 server (`Content-Length` stdio JSON-RPC 2.0) for `.mupv`.
+//! Zero-dependency LSP 3.17 server (`Content-Length` stdio JSON-RPC 2.0) for `.polly`.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
 use crate::surface::pretty::{pretty_footprint, pretty_ty};
-use crate::surface::{inspect_mupv_str, InspectReport};
+use crate::surface::{inspect_polly_str, InspectReport};
 
 use super::json::{parse_json, JsonVal};
 
@@ -185,7 +185,7 @@ impl LspSession {
             diags.push(JsonVal::obj(vec![
                 ("range", lsp_range(l0, c0, l0, c0 + 1)),
                 ("severity", JsonVal::Int(1)),
-                ("source", JsonVal::Str("mupv".to_string())),
+                ("source", JsonVal::Str("polly".to_string())),
                 ("message", JsonVal::Str(err.message.clone())),
             ]));
         }
@@ -196,7 +196,7 @@ impl LspSession {
             diags.push(JsonVal::obj(vec![
                 ("range", lsp_range(l0, c0, l0, c0 + tok_len)),
                 ("severity", JsonVal::Int(3)),
-                ("source", JsonVal::Str("mupv".to_string())),
+                ("source", JsonVal::Str("polly".to_string())),
                 ("message", JsonVal::Str(hole.formatted.clone())),
             ]));
         }
@@ -237,7 +237,7 @@ impl LspSession {
 
     fn update_doc(&mut self, uri: &str, text: String) -> String {
         let key = Self::path_key_for_uri(uri);
-        let report = inspect_mupv_str(&key, &text, &self.include_dirs);
+        let report = inspect_polly_str(&key, &text, &self.include_dirs);
         let note = self.diagnostics_notification(uri, &report);
         self.docs
             .insert(uri.to_string(), DocumentState { text, report });
@@ -299,7 +299,7 @@ impl LspSession {
             if matches_word || d.span.line == target_line {
                 let kw = if d.is_rec_def { "rec def" } else { "def" };
                 let md = format!(
-                    "```mupv\n{} {}{} : {}\n```\n\n- **Theorem 2.11 size bound**: `{}`\n- **Theorem 2.11 work cost**: `{}`",
+                    "```polly\n{} {}{} : {}\n```\n\n- **Theorem 2.11 size bound**: `{}`\n- **Theorem 2.11 work cost**: `{}`",
                     kw,
                     d.name,
                     format_params_sig(&d.params),
@@ -335,7 +335,7 @@ impl LspSession {
                     ""
                 };
                 let md = format!(
-                    "```mupv\ntheorem [{}] {}{} : {}\n```\n\n- **Actual footprint**: `{}` (exported: `{}`, budget: `{}`)\n- **Delta^sub_0 goal**: `{}`\n- **Extractable**: Pi_2 witness = `{}`, KPT protocol = `{}`{}",
+                    "```polly\ntheorem [{}] {}{} : {}\n```\n\n- **Actual footprint**: `{}` (exported: `{}`, budget: `{}`)\n- **Delta^sub_0 goal**: `{}`\n- **Extractable**: Pi_2 witness = `{}`, KPT protocol = `{}`{}",
                     t.exported_theory.theory_name(),
                     t.name,
                     format_params_sig(&t.params),
@@ -367,7 +367,7 @@ impl LspSession {
                 } else {
                     format!("({})", td.params.join(", "))
                 };
-                let md = format!("```mupv\ntype {}{} := {}\n```", td.name, ps, td.body_pretty);
+                let md = format!("```polly\ntype {}{} := {}\n```", td.name, ps, td.body_pretty);
                 return JsonVal::obj(vec![(
                     "contents",
                     JsonVal::obj(vec![
@@ -488,7 +488,7 @@ impl LspSession {
                     (
                         "serverInfo",
                         JsonVal::obj(vec![
-                            ("name", JsonVal::Str("mupv-lsp".to_string())),
+                            ("name", JsonVal::Str("polly-lsp".to_string())),
                             ("version", JsonVal::Str("0.1.0".to_string())),
                         ]),
                     ),
@@ -637,21 +637,21 @@ pub fn run_stdio_lsp(include_dirs: Vec<PathBuf>) -> i32 {
                 return if session.shutdown_requested { 0 } else { 0 };
             }
             Err(e) => {
-                eprintln!("mupv lsp transport error: {}", e);
+                eprintln!("polly lsp transport error: {}", e);
                 return 1;
             }
         };
         let parsed = match parse_json(&raw) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("mupv lsp invalid JSON: {}", e);
+                eprintln!("polly lsp invalid JSON: {}", e);
                 continue;
             }
         };
         let replies = session.handle_message(&parsed);
         for out in replies {
             if let Err(e) = write_lsp_message(&mut writer, &out) {
-                eprintln!("mupv lsp write error: {}", e);
+                eprintln!("polly lsp write error: {}", e);
                 return 1;
             }
         }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate web/dist/corpus.json deterministically from prover/examples/*.mupv and prover/stdlib/*.mupv."""
+"""Generate web/dist/corpus.json deterministically from prover/examples/*.polly and prover/stdlib/*.polly."""
 
 import json
 from pathlib import Path
@@ -114,7 +114,7 @@ def build_corpus() -> dict:
                 "Inspect the typed sequents (Gamma; Delta |- goal), click \"Fill Proof Holes\" "
                 "to complete the [IPV] proof, and extract a polynomial-time Pi_2 witness."
             ),
-            "filename": "interactive_hole_tutorial.mupv",
+            "filename": "interactive_hole_tutorial.polly",
             "source": TUTORIAL_SOURCE,
             "solved_source": TUTORIAL_SOLVED,
             "sample_exprs": [
@@ -138,8 +138,8 @@ def build_corpus() -> dict:
                 "tree mirror invariance (tree_ind), subterm clause membership (sub_auto), ground checking (decide), "
                 "Tseitin 3-CNF soundness, and Pi_2 unsatisfiable-clause witness extraction."
             ),
-            "filename": "cook_levin_tseitin.mupv",
-            "source": read_text(EXAMPLES_DIR / "cook_levin_tseitin.mupv"),
+            "filename": "cook_levin_tseitin.polly",
+            "source": read_text(EXAMPLES_DIR / "cook_levin_tseitin.polly"),
             "sample_exprs": [
                 {
                     "label": "eval_nand_tree(env=[1], node(leaf, node(leaf, leaf)))",
@@ -169,8 +169,8 @@ def build_corpus() -> dict:
                 "Combines constructive [IPV] Cook–Krajicek local self-reducibility discrepancy checking (local_sr_err) "
                 "and explicit Pi_2 clause-witness extraction with a classical [PV] 2-round KPT Student–Teacher SAT-advice protocol."
             ),
-            "filename": "karp_lipton_kpt.mupv",
-            "source": read_text(EXAMPLES_DIR / "karp_lipton_kpt.mupv"),
+            "filename": "karp_lipton_kpt.polly",
+            "source": read_text(EXAMPLES_DIR / "karp_lipton_kpt.polly"),
             "sample_exprs": [
                 {
                     "label": "cand_sat_step(nil, [0])",
@@ -201,8 +201,8 @@ def build_corpus() -> dict:
                 "and compiles bounded PKDag derivations into FregeDag derivations via bounded rec def + list_ind, "
                 "yielding a norm-bounded Pi_2 polynomial-time p-simulation witness."
             ),
-            "filename": "p_simulation_pk_frege.mupv",
-            "source": read_text(EXAMPLES_DIR / "p_simulation_pk_frege.mupv"),
+            "filename": "p_simulation_pk_frege.polly",
+            "source": read_text(EXAMPLES_DIR / "p_simulation_pk_frege.polly"),
             "sample_exprs": [
                 {
                     "label": "check_pk_tree(tt, compile_pk_tree(node(leaf, leaf)))",
@@ -232,8 +232,8 @@ def build_corpus() -> dict:
                 "norm-preserving 1-flip moves, an existential [IPV] best-neighbor step, and Sigma^prec,+_1 N1 induction "
                 "up to succ(edge_count(g)) to extract a polynomial-time hill-climbing optimizer."
             ),
-            "filename": "local_max_cut.mupv",
-            "source": read_text(EXAMPLES_DIR / "local_max_cut.mupv"),
+            "filename": "local_max_cut.polly",
+            "source": read_text(EXAMPLES_DIR / "local_max_cut.polly"),
             "sample_exprs": [
                 {
                     "label": "cut_weight([0, 1], [(0, 1)])",
@@ -264,8 +264,8 @@ def build_corpus() -> dict:
                 "to formalize dyadic-weighted Max-Cut trajectories (flip_schedule), constructive Tier-2 [IS22] "
                 "bitwidth optimality, and classical Tier-2 [S22] local-opt-or-dominating-cut dichotomy."
             ),
-            "filename": "dyadic_local_search.mupv",
-            "source": read_text(EXAMPLES_DIR / "dyadic_local_search.mupv"),
+            "filename": "dyadic_local_search.polly",
+            "source": read_text(EXAMPLES_DIR / "dyadic_local_search.polly"),
             "sample_exprs": [
                 {
                     "label": "wedge_in_cut([0, 1], ((0, 1), [1]))",
@@ -297,8 +297,8 @@ def build_corpus() -> dict:
                 "[IS12] doubling witness, classical [PV] ¬¬-translated flag and 2-round Drinker KPT protocol, "
                 "and classical [S12] integer halving witness."
             ),
-            "filename": "extraction_showcase.mupv",
-            "source": read_text(EXAMPLES_DIR / "extraction_showcase.mupv"),
+            "filename": "extraction_showcase.polly",
+            "source": read_text(EXAMPLES_DIR / "extraction_showcase.polly"),
             "sample_exprs": [
                 {"label": "bnot(tt)", "expr": "bnot(tt)"},
                 {"label": "pred_n1(4)", "expr": "pred_n1(4)"},
@@ -320,8 +320,8 @@ def build_corpus() -> dict:
                 "Concise tour of initial-algebra sorts (Two, N1, W2, EmptyMu), functorial map, "
                 "strict/erased substructure proofs, positive [IS12] induction, and classical [PV] LEM."
             ),
-            "filename": "inductive_and_ph.mupv",
-            "source": read_text(EXAMPLES_DIR / "inductive_and_ph.mupv"),
+            "filename": "inductive_and_ph.polly",
+            "source": read_text(EXAMPLES_DIR / "inductive_and_ph.polly"),
             "sample_exprs": [
                 {"label": "bnot(ff)", "expr": "bnot(ff)"},
             ],
@@ -339,8 +339,8 @@ def build_corpus() -> dict:
                 "Pure [IPV] unary tally arithmetic proving commutativity, associativity, "
                 "and predecessor identities by structural N1 induction."
             ),
-            "filename": "tally_arith.mupv",
-            "source": read_text(EXAMPLES_DIR / "tally_arith.mupv"),
+            "filename": "tally_arith.polly",
+            "source": read_text(EXAMPLES_DIR / "tally_arith.polly"),
             "sample_exprs": [
                 {"label": "(2 + 3) * 4", "expr": "(2 + 3) * 4"},
                 {"label": "pred(succ(7))", "expr": "pred(succ(7))"},
@@ -357,8 +357,8 @@ def build_corpus() -> dict:
             "title": "std.bool — Booleans (Two)",
             "footprints": ["[IPV]"],
             "summary": "Booleans Two = 1 + 1 with bnot, band, bor, beq, De Morgan, and equational iff lemmas.",
-            "filename": "bool.mupv",
-            "source": read_text(STDLIB_DIR / "bool.mupv"),
+            "filename": "bool.polly",
+            "source": read_text(STDLIB_DIR / "bool.polly"),
             "sample_exprs": [
                 {"label": "band(tt, bnot(ff))", "expr": "band(tt, bnot(ff))"},
                 {"label": "beq(tt, ff)", "expr": "beq(tt, ff)"},
@@ -372,8 +372,8 @@ def build_corpus() -> dict:
             "title": "std.tally — Tally Naturals (N1)",
             "footprints": ["[IPV]"],
             "summary": "Tally arithmetic, monus, boolean comparison n1_leb/n1_eqb, and ring/order lemmas in [IPV].",
-            "filename": "tally.mupv",
-            "source": read_text(STDLIB_DIR / "tally.mupv"),
+            "filename": "tally.polly",
+            "source": read_text(STDLIB_DIR / "tally.polly"),
             "sample_exprs": [
                 {"label": "monus(7, 3)", "expr": "monus(7, 3)"},
                 {"label": "n1_leb(4, 9)", "expr": "n1_leb(4, 9)"},
@@ -387,8 +387,8 @@ def build_corpus() -> dict:
             "title": "std.list — Binary Strings & Lists (W2)",
             "footprints": ["[IPV]"],
             "summary": "Binary words W2 = List(Two) with bounded iteration length/append/flip and irrelevance theorems.",
-            "filename": "list.mupv",
-            "source": read_text(STDLIB_DIR / "list.mupv"),
+            "filename": "list.polly",
+            "source": read_text(STDLIB_DIR / "list.polly"),
             "sample_exprs": [
                 {"label": "w2_len([1, 0, 1])", "expr": "w2_len(cons(tt, cons(ff, cons(tt, nil[Two]))))"},
                 {"label": "w2_flip([1, 0, 1])", "expr": "w2_flip(cons(tt, cons(ff, cons(tt, nil[Two]))))"},
@@ -402,8 +402,8 @@ def build_corpus() -> dict:
             "title": "std.tree — Pure Binary Trees (PureTree)",
             "footprints": ["[IPV]"],
             "summary": "PureTree with bounded mirror, node_count, leaf_count, and irrelevance lemmas.",
-            "filename": "tree.mupv",
-            "source": read_text(STDLIB_DIR / "tree.mupv"),
+            "filename": "tree.polly",
+            "source": read_text(STDLIB_DIR / "tree.polly"),
             "sample_exprs": [
                 {"label": "node_count(node(leaf, node(leaf, leaf)))", "expr": "node_count(node(leaf, node(leaf, leaf)))"},
                 {"label": "leaf_count(mirror(node(leaf, leaf)))", "expr": "leaf_count(mirror(node(leaf, leaf)))"},
@@ -417,8 +417,8 @@ def build_corpus() -> dict:
             "title": "std.delta0 — Constructive Witnessing",
             "footprints": ["[IPV]"],
             "summary": "Constructive [IPV] Pi_2 witnessing over W2 (w2_first_tt_witness) and Two.",
-            "filename": "delta0.mupv",
-            "source": read_text(STDLIB_DIR / "delta0.mupv"),
+            "filename": "delta0.polly",
+            "source": read_text(STDLIB_DIR / "delta0.polly"),
             "sample_exprs": [
                 {"label": "w2_has_tt([0, 0, 1])", "expr": "w2_has_tt(cons(ff, cons(ff, cons(tt, nil[Two]))))"},
             ],
@@ -433,8 +433,8 @@ def build_corpus() -> dict:
             "title": "std.prop — 3-CNF & Tseitin Gadgets",
             "footprints": ["[IPV]"],
             "summary": "3-CNF evaluator, Tseitin AND/NOT gadgets, soundness, and unsatisfiable-clause witness extraction.",
-            "filename": "prop.mupv",
-            "source": read_text(STDLIB_DIR / "prop.mupv"),
+            "filename": "prop.polly",
+            "source": read_text(STDLIB_DIR / "prop.polly"),
             "sample_exprs": [
                 {"label": "eval_cnf3([1, 1], tseitin_not_clauses(1, 0))", "expr": "eval_cnf3(cons(tt, cons(tt, nil[Two])), tseitin_not_clauses(1, 0))"},
                 {"label": "eval_cnf3([1, 0], tseitin_not_clauses(1, 0))", "expr": "eval_cnf3(cons(tt, cons(ff, nil[Two])), tseitin_not_clauses(1, 0))"},
@@ -450,8 +450,8 @@ def build_corpus() -> dict:
             "title": "std.dyadic — Dyadic Binary Numerals",
             "footprints": ["[IPV]"],
             "summary": "MSB-first dyadic binary numerals with carry-ripple dyadic_succ, single-pass shortlex comparator dyadic_lt, totality, and strict totality.",
-            "filename": "dyadic.mupv",
-            "source": read_text(STDLIB_DIR / "dyadic.mupv"),
+            "filename": "dyadic.polly",
+            "source": read_text(STDLIB_DIR / "dyadic.polly"),
             "sample_exprs": [
                 {"label": "dyadic_succ([1, 1])", "expr": "dyadic_succ(cons(tt, cons(tt, nil[Two])))"},
                 {"label": "dyadic_lt([0, 1], [1, 0])", "expr": "dyadic_lt(cons(ff, cons(tt, nil[Two])), cons(tt, cons(ff, nil[Two])))"},
@@ -465,7 +465,7 @@ def build_corpus() -> dict:
 
     return {
         "schema_version": 1,
-        "title": "muPV Typed Bounded Arithmetic Corpus",
+        "title": "Polly Typed Bounded Arithmetic Corpus",
         "entries": entries,
     }
 

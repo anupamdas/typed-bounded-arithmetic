@@ -1,19 +1,19 @@
-//! WebAssembly C-ABI JSON bridge for `mupv-prover` (zero external crates).
+//! WebAssembly C-ABI JSON bridge for `polly-prover` (zero external crates).
 
 use std::sync::{Mutex, OnceLock};
 
-use mupv_prover::extract::{extract_program_code, ExtractionMode, TargetLang};
-use mupv_prover::format::print_module;
-use mupv_prover::kernel::{ty_n1, ty_two, ty_w2, Ty};
-use mupv_prover::lsp::{parse_json, JsonVal, LspSession};
-use mupv_prover::rocq_bridge::{export_module_to_rocq, slice_module_by_names};
-use mupv_prover::semantics::{
+use polly_prover::extract::{extract_program_code, ExtractionMode, TargetLang};
+use polly_prover::format::print_module;
+use polly_prover::kernel::{ty_n1, ty_two, ty_w2, Ty};
+use polly_prover::lsp::{parse_json, JsonVal, LspSession};
+use polly_prover::rocq_bridge::{export_module_to_rocq, slice_module_by_names};
+use polly_prover::semantics::{
     cost_poly, eval_cost, eval_ktm, format_mpoly_named, size_poly, tally_to_nat, val_size,
     val_to_bool, Val,
 };
-use mupv_prover::surface::pretty::{pretty_kfm, pretty_ty};
-use mupv_prover::surface::{
-    inspect_mupv_str, load_and_elaborate_mupv_str, parse_and_elaborate_expr_in_str,
+use polly_prover::surface::pretty::{pretty_kfm, pretty_ty};
+use polly_prover::surface::{
+    inspect_polly_str, load_and_elaborate_polly_str, parse_and_elaborate_expr_in_str,
     InspectReport, LoadedProgram,
 };
 
@@ -79,7 +79,7 @@ impl WasmSession {
                         "textDocument",
                         JsonVal::obj(vec![
                             ("uri", JsonVal::Str(uri.to_string())),
-                            ("languageId", JsonVal::Str("mupv".to_string())),
+                            ("languageId", JsonVal::Str("polly".to_string())),
                             ("version", JsonVal::Int(1)),
                             ("text", JsonVal::Str(text.to_string())),
                         ]),
@@ -98,7 +98,7 @@ impl WasmSession {
             .as_ref()
             .is_some_and(|(cached_src, _)| cached_src == source);
         if !hit {
-            let prog = load_and_elaborate_mupv_str("<studio>", source, &[])?;
+            let prog = load_and_elaborate_polly_str("<studio>", source, &[])?;
             self.last_loaded = Some((source.to_string(), prog));
         }
         Ok(&self.last_loaded.as_ref().expect("cached loaded program").1)
@@ -113,7 +113,7 @@ impl WasmSession {
             if self.last_loaded.as_ref().is_some_and(|(s, _)| s != source) {
                 self.last_loaded = None;
             }
-            let report = inspect_mupv_str("<studio>", source, &[]);
+            let report = inspect_polly_str("<studio>", source, &[]);
             self.last_inspect = Some((source.to_string(), report));
         }
         &self.last_inspect.as_ref().expect("cached inspect report").1
@@ -132,7 +132,7 @@ fn result_buf() -> &'static Mutex<Vec<u8>> {
 }
 
 #[no_mangle]
-pub extern "C" fn mupv_alloc(len: usize) -> *mut u8 {
+pub extern "C" fn polly_alloc(len: usize) -> *mut u8 {
     let cap = len.max(1);
     let mut buf = Vec::<u8>::with_capacity(cap);
     let ptr = buf.as_mut_ptr();
@@ -141,9 +141,9 @@ pub extern "C" fn mupv_alloc(len: usize) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` must have been allocated by `mupv_alloc(len)` and not yet deallocated.
+/// `ptr` must have been allocated by `polly_alloc(len)` and not yet deallocated.
 #[no_mangle]
-pub unsafe extern "C" fn mupv_dealloc(ptr: *mut u8, len: usize) {
+pub unsafe extern "C" fn polly_dealloc(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
         let cap = len.max(1);
         drop(Vec::from_raw_parts(ptr, 0, cap));
@@ -151,13 +151,13 @@ pub unsafe extern "C" fn mupv_dealloc(ptr: *mut u8, len: usize) {
 }
 
 #[no_mangle]
-pub extern "C" fn mupv_result_ptr() -> *const u8 {
+pub extern "C" fn polly_result_ptr() -> *const u8 {
     let guard = result_buf().lock().expect("result lock");
     guard.as_ptr()
 }
 
 #[no_mangle]
-pub extern "C" fn mupv_result_len() -> usize {
+pub extern "C" fn polly_result_len() -> usize {
     let guard = result_buf().lock().expect("result lock");
     guard.len()
 }
@@ -255,7 +255,7 @@ fn format_inspect_json(report: &InspectReport) -> String {
                     "actual_footprint",
                     t.actual_footprint
                         .map(|fp| {
-                            JsonVal::Str(mupv_prover::surface::pretty::pretty_footprint(fp))
+                            JsonVal::Str(polly_prover::surface::pretty::pretty_footprint(fp))
                         })
                         .unwrap_or(JsonVal::Null),
                 ),
@@ -436,7 +436,7 @@ fn dispatch(req_str: &str) -> String {
     match op {
         "ping" => JsonVal::obj(vec![
             ("ok", JsonVal::Bool(true)),
-            ("engine", JsonVal::Str("mupv-prover-wasm".to_string())),
+            ("engine", JsonVal::Str("polly-prover-wasm".to_string())),
             ("version", JsonVal::Str("0.1.0".to_string())),
         ])
         .to_json_string(),
@@ -459,7 +459,7 @@ fn dispatch(req_str: &str) -> String {
             let uri = req
                 .get("uri")
                 .and_then(|v| v.as_str())
-                .unwrap_or("file:///studio.mupv");
+                .unwrap_or("file:///studio.polly");
             let line = match req.get("line").and_then(|v| v.as_usize()) {
                 Some(l) => l,
                 None => return err_json("missing `line`"),
@@ -660,7 +660,7 @@ fn dispatch(req_str: &str) -> String {
 /// # Safety
 /// `req_ptr` must point to `req_len` readable UTF-8 bytes allocated in linear memory.
 #[no_mangle]
-pub unsafe extern "C" fn mupv_call(req_ptr: *const u8, req_len: usize) -> usize {
+pub unsafe extern "C" fn polly_call(req_ptr: *const u8, req_len: usize) -> usize {
     let slice = if req_ptr.is_null() || req_len == 0 {
         &[][..]
     } else {

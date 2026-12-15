@@ -1,43 +1,43 @@
-//! CLI entrypoint `mupv` for kernel checking, Rocq export, evaluation, and polynomial bounds.
+//! CLI entrypoint `polly` for kernel checking, Rocq export, evaluation, and polynomial bounds.
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
 
-use mupv_prover::extract::{extract_program_code, ExtractionMode, TargetLang};
-use mupv_prover::format::{
+use polly_prover::extract::{extract_program_code, ExtractionMode, TargetLang};
+use polly_prover::format::{
     format_check_report_json, parse_ktm, parse_module, parse_sexpr, parse_ty_list, print_kfm,
     print_module,
 };
-use mupv_prover::kernel::{check_module, infer_ktype, is_delta0, wf_ctx, KTm, Ty};
-use mupv_prover::lsp::{run_stdio_lsp, JsonVal};
-use mupv_prover::rocq_bridge::{
+use polly_prover::kernel::{check_module, infer_ktype, is_delta0, wf_ctx, KTm, Ty};
+use polly_prover::lsp::{run_stdio_lsp, JsonVal};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, slice_module_by_names, verify_with_coqc,
 };
-use mupv_prover::semantics::{
+use polly_prover::semantics::{
     cost_poly, eval_cost, eval_delta0_fm, eval_ktm, eval_mpoly, format_mpoly_named, size_poly,
     tally_to_nat, val_size,
 };
-use mupv_prover::surface::pretty::{pretty_kfm, pretty_ty};
-use mupv_prover::surface::{
-    inspect_mupv_file, load_and_elaborate_mupv_file, parse_and_elaborate_expr,
+use polly_prover::surface::pretty::{pretty_kfm, pretty_ty};
+use polly_prover::surface::{
+    inspect_polly_file, load_and_elaborate_polly_file, parse_and_elaborate_expr,
     parse_and_elaborate_expr_in_file, LoadedProgram,
 };
 
 fn usage() -> &'static str {
     "\
-mupv - Multi-Sorted Bounded Arithmetic Prover (Kernel, Surface, LSP & Rocq Bridge)
+polly - Multi-Sorted Bounded Arithmetic Prover (Kernel, Surface, LSP & Rocq Bridge)
 
 USAGE:
-  mupv check <file.(mupv|sexpr)> [-I <dir>]... [--report-json]
-  mupv inspect <file.mupv> [-I <dir>]... [--json]
-  mupv elaborate <file.mupv> [-I <dir>]... [-o <out.sexpr>]
-  mupv export-rocq <file.(mupv|sexpr)> [-I <dir>]... [--theorem <name>]... [-o <out.v>] [--verify] [--rocq-theories <dir>]
-  mupv extract <file.(mupv|sexpr)> [-I <dir>]... [--theorem <name>] [--mode (auto|witness|kpt)] [--target (rust|python|ocaml|lisp|haskell|ir)] [--force-neg-trans] [-o <out_file>]
-  mupv eval (<file.(mupv|sexpr)> [--expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"]
-  mupv bounds (<file.(mupv|sexpr)> [--def <name> | --expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"] [--json]
-  mupv lsp [-I <dir>]...
+  polly check <file.(polly|sexpr)> [-I <dir>]... [--report-json]
+  polly inspect <file.polly> [-I <dir>]... [--json]
+  polly elaborate <file.polly> [-I <dir>]... [-o <out.sexpr>]
+  polly export-rocq <file.(polly|sexpr)> [-I <dir>]... [--theorem <name>]... [-o <out.v>] [--verify] [--rocq-theories <dir>]
+  polly extract <file.(polly|sexpr)> [-I <dir>]... [--theorem <name>] [--mode (auto|witness|kpt)] [--target (rust|python|ocaml|lisp|haskell|ir)] [--force-neg-trans] [-o <out_file>]
+  polly eval (<file.(polly|sexpr)> [--expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"]
+  polly bounds (<file.(polly|sexpr)> [--def <name> | --expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"] [--json]
+  polly lsp [-I <dir>]...
 "
 }
 
@@ -49,13 +49,13 @@ fn die(msg: &str) -> ! {
 fn load_program_from_file(path: &str, search_dirs: &[PathBuf]) -> Result<LoadedProgram, String> {
     let p = Path::new(path);
     let src = fs::read_to_string(p).map_err(|e| format!("read `{}`: {}", path, e))?;
-    if path.ends_with(".mupv") {
+    if path.ends_with(".polly") {
         let p_owned = p.to_path_buf();
         let dirs_owned = search_dirs.to_vec();
         std::thread::scope(|s| {
             std::thread::Builder::new()
                 .stack_size(64 * 1024 * 1024)
-                .spawn_scoped(s, || load_and_elaborate_mupv_file(&p_owned, &dirs_owned))
+                .spawn_scoped(s, || load_and_elaborate_polly_file(&p_owned, &dirs_owned))
                 .expect("spawn elaboration thread")
                 .join()
                 .expect("elaboration thread panicked")
@@ -83,7 +83,7 @@ fn load_program_from_file(path: &str, search_dirs: &[PathBuf]) -> Result<LoadedP
         std::thread::scope(|s| {
             std::thread::Builder::new()
                 .stack_size(64 * 1024 * 1024)
-                .spawn_scoped(s, || load_and_elaborate_mupv_file(&p_owned, &dirs_owned))
+                .spawn_scoped(s, || load_and_elaborate_polly_file(&p_owned, &dirs_owned))
                 .expect("spawn elaboration thread")
                 .join()
                 .expect("elaboration thread panicked")
@@ -127,7 +127,7 @@ fn cmd_check(args: &[String]) {
         }
         i += 1;
     }
-    let path = file.unwrap_or_else(|| die("missing <file.(mupv|sexpr)> for `check`"));
+    let path = file.unwrap_or_else(|| die("missing <file.(polly|sexpr)> for `check`"));
     let prog = load_program_from_file(path, &include_dirs).unwrap_or_else(|e| die(&e));
 
     if report_json {
@@ -147,8 +147,8 @@ fn cmd_check(args: &[String]) {
                 idx,
                 thm.name,
                 print_kfm(&thm.goal),
-                mupv_prover::surface::pretty::pretty_footprint(thm.actual_footprint),
-                mupv_prover::surface::pretty::pretty_footprint(thm.exported_footprint)
+                polly_prover::surface::pretty::pretty_footprint(thm.actual_footprint),
+                polly_prover::surface::pretty::pretty_footprint(thm.exported_footprint)
             );
         }
     }
@@ -186,13 +186,13 @@ fn cmd_elaborate(args: &[String]) {
         i += 1;
     }
 
-    let path = file.unwrap_or_else(|| die("missing <file.mupv> for `elaborate`"));
+    let path = file.unwrap_or_else(|| die("missing <file.polly> for `elaborate`"));
     let p_owned = PathBuf::from(path);
     let dirs_owned = include_dirs;
     let prog = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
-            .spawn_scoped(s, || load_and_elaborate_mupv_file(&p_owned, &dirs_owned))
+            .spawn_scoped(s, || load_and_elaborate_polly_file(&p_owned, &dirs_owned))
             .expect("spawn elaboration thread")
             .join()
             .expect("elaboration thread panicked")
@@ -259,7 +259,7 @@ fn cmd_export_rocq(args: &[String]) {
         i += 1;
     }
 
-    let path = file.unwrap_or_else(|| die("missing <file.(mupv|sexpr)> for `export-rocq`"));
+    let path = file.unwrap_or_else(|| die("missing <file.(polly|sexpr)> for `export-rocq`"));
     let prog = load_program_from_file(path, &include_dirs).unwrap_or_else(|e| die(&e));
     let sliced_owned;
     let export_entries = if theorems.is_empty() {
@@ -353,8 +353,8 @@ fn cmd_eval(args: &[String]) {
             die("`eval --expr` evaluates closed terms in an empty environment");
         }
         let (tm, ty) = if let Some(path) = file {
-            if !path.ends_with(".mupv") {
-                die("`eval <file> --expr <term>` requires a `.mupv` module file");
+            if !path.ends_with(".polly") {
+                die("`eval <file> --expr <term>` requires a `.polly` module file");
             }
             parse_and_elaborate_expr_in_file(Path::new(path), &include_dirs, &[], expr_src)
                 .unwrap_or_else(|e| die(&e))
@@ -377,9 +377,9 @@ fn cmd_eval(args: &[String]) {
         return;
     }
 
-    let path = file.unwrap_or_else(|| die("provide either <file.(mupv|sexpr)> or --expr <term>"));
+    let path = file.unwrap_or_else(|| die("provide either <file.(polly|sexpr)> or --expr <term>"));
     let src = fs::read_to_string(path).unwrap_or_else(|e| die(&format!("read `{}`: {}", path, e)));
-    if path.ends_with(".mupv") {
+    if path.ends_with(".polly") {
         let prog = load_program_from_file(path, &include_dirs).unwrap_or_else(|e| die(&e));
         println!("evaluating closed Delta^sub_0 theorems in module `{}`:", prog.root_module);
         for thm in &prog.checked {
@@ -459,8 +459,8 @@ fn cmd_inspect(args: &[String]) {
         }
         i += 1;
     }
-    let path = file.unwrap_or_else(|| die("missing <file.mupv> for `inspect`"));
-    let report = inspect_mupv_file(Path::new(path), &include_dirs).unwrap_or_else(|e| die(&e));
+    let path = file.unwrap_or_else(|| die("missing <file.polly> for `inspect`"));
+    let report = inspect_polly_file(Path::new(path), &include_dirs).unwrap_or_else(|e| die(&e));
 
     if as_json {
         let type_defs_json = report
@@ -538,7 +538,7 @@ fn cmd_inspect(args: &[String]) {
                         "actual_footprint",
                         t.actual_footprint
                             .map(|fp| {
-                                JsonVal::Str(mupv_prover::surface::pretty::pretty_footprint(fp))
+                                JsonVal::Str(polly_prover::surface::pretty::pretty_footprint(fp))
                             })
                             .unwrap_or(JsonVal::Null),
                     ),
@@ -766,7 +766,7 @@ fn cmd_bounds(args: &[String]) {
     };
 
     if let Some(path) = file {
-        if path.ends_with(".mupv") {
+        if path.ends_with(".polly") {
             if let Some(expr_src) = expr {
                 let (tm, ty) =
                     parse_and_elaborate_expr_in_file(Path::new(path), &include_dirs, &ctx, expr_src)
@@ -810,10 +810,10 @@ fn cmd_bounds(args: &[String]) {
             }
 
             if !ctx.is_empty() {
-                die("`--ctx` cannot be used without `--expr` when inspecting `.mupv` definitions");
+                die("`--ctx` cannot be used without `--expr` when inspecting `.polly` definitions");
             }
             let report =
-                inspect_mupv_file(Path::new(path), &include_dirs).unwrap_or_else(|e| die(&e));
+                inspect_polly_file(Path::new(path), &include_dirs).unwrap_or_else(|e| die(&e));
             if !report.errors.is_empty() {
                 let msgs: Vec<String> = report
                     .errors
@@ -893,13 +893,13 @@ fn cmd_bounds(args: &[String]) {
     }
 
     if def_name.is_some() {
-        die("`--def` requires a `.mupv` file path");
+        die("`--def` requires a `.polly` file path");
     }
 
     let tm_src = if let Some(expr_src) = expr {
         expr_src.to_string()
     } else {
-        let path = file.unwrap_or_else(|| die("provide <file.(mupv|sexpr)> or --expr <term>"));
+        let path = file.unwrap_or_else(|| die("provide <file.(polly|sexpr)> or --expr <term>"));
         fs::read_to_string(path).unwrap_or_else(|e| die(&format!("read `{}`: {}", path, e)))
     };
 
@@ -1021,7 +1021,7 @@ fn cmd_extract(args: &[String]) {
         i += 1;
     }
 
-    let path = file.unwrap_or_else(|| die("missing <file.(mupv|sexpr)> for `extract`"));
+    let path = file.unwrap_or_else(|| die("missing <file.(polly|sexpr)> for `extract`"));
     let prog = load_program_from_file(path, &include_dirs).unwrap_or_else(|e| die(&e));
 
     let rendered = std::thread::scope(|s| {
@@ -1105,10 +1105,10 @@ fn cli_main() {
 
 fn main() {
     let handle = std::thread::Builder::new()
-        .name("mupv-main".to_string())
+        .name("polly-main".to_string())
         .stack_size(64 * 1024 * 1024)
         .spawn(cli_main)
-        .expect("failed to spawn mupv main thread");
+        .expect("failed to spawn polly main thread");
     if let Err(payload) = handle.join() {
         std::panic::resume_unwind(payload);
     }

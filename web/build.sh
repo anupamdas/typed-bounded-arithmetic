@@ -21,7 +21,7 @@ cp "$WEB_DIR/static/styles.css" "$DIST_DIR/"
 cp "$WEB_DIR/static/app.js" "$DIST_DIR/"
 cp "$WEB_DIR/static/layout.js" "$DIST_DIR/"
 cp "$WEB_DIR/static/worker.js" "$DIST_DIR/"
-cp "$WASM_CRATE/target/wasm32-unknown-unknown/release/mupv_wasm.wasm" "$DIST_DIR/mupv_wasm.wasm"
+cp "$WASM_CRATE/target/wasm32-unknown-unknown/release/polly_wasm.wasm" "$DIST_DIR/polly_wasm.wasm"
 touch "$DIST_DIR/.nojekyll"
 
 python3 "$WEB_DIR/gen_corpus.py"

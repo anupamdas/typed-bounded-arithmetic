@@ -1,4 +1,4 @@
-//! Bidirectional type/term/formula/tactic elaborator from `.mupv` AST down to
+//! Bidirectional type/term/formula/tactic elaborator from `.polly` AST down to
 //! verified Layer 1 `KThmEntry` certificates (`prover::kernel::check_module`).
 
 use std::cell::{Cell, RefCell};
@@ -3871,22 +3871,22 @@ fn load_and_link_recursive(
     Ok((smod.name, exported, if is_root { root_start_idx } else { dep_id }))
 }
 
-/// Return bundled `.mupv` source for a standard library module stem
+/// Return bundled `.polly` source for a standard library module stem
 /// (`bool`, `tally`, `list`, `tree`, `delta0`, `prop`, `dyadic`).
 pub fn embedded_stdlib_source(stem: &str) -> Option<&'static str> {
     match stem {
-        "bool" => Some(include_str!("../../stdlib/bool.mupv")),
-        "tally" => Some(include_str!("../../stdlib/tally.mupv")),
-        "list" => Some(include_str!("../../stdlib/list.mupv")),
-        "tree" => Some(include_str!("../../stdlib/tree.mupv")),
-        "delta0" => Some(include_str!("../../stdlib/delta0.mupv")),
-        "prop" => Some(include_str!("../../stdlib/prop.mupv")),
-        "dyadic" => Some(include_str!("../../stdlib/dyadic.mupv")),
+        "bool" => Some(include_str!("../../stdlib/bool.polly")),
+        "tally" => Some(include_str!("../../stdlib/tally.polly")),
+        "list" => Some(include_str!("../../stdlib/list.polly")),
+        "tree" => Some(include_str!("../../stdlib/tree.polly")),
+        "delta0" => Some(include_str!("../../stdlib/delta0.polly")),
+        "prop" => Some(include_str!("../../stdlib/prop.polly")),
+        "dyadic" => Some(include_str!("../../stdlib/dyadic.polly")),
         _ => None,
     }
 }
 
-fn resolve_mupv_import(
+fn resolve_polly_import(
     importer_key: &str,
     path_segs: &[String],
     search_dirs: &[PathBuf],
@@ -3902,7 +3902,7 @@ fn resolve_mupv_import(
             for s in path_segs {
                 p.push(s);
             }
-            p.set_extension("mupv");
+            p.set_extension("polly");
             candidates.push(p);
         }
     }
@@ -3912,14 +3912,14 @@ fn resolve_mupv_import(
         for s in path_segs {
             p.push(s);
         }
-        p.set_extension("mupv");
+        p.set_extension("polly");
         candidates.push(p);
         if is_std && path_segs.len() > 1 {
             let mut p2 = dir.clone();
             for s in &path_segs[1..] {
                 p2.push(s);
             }
-            p2.set_extension("mupv");
+            p2.set_extension("polly");
             candidates.push(p2);
         }
     }
@@ -3929,14 +3929,14 @@ fn resolve_mupv_import(
         for s in &path_segs[1..] {
             p.push(s);
         }
-        p.set_extension("mupv");
+        p.set_extension("polly");
         candidates.push(p);
     }
     let mut p_fallback = std_dir;
     for s in path_segs {
         p_fallback.push(s);
     }
-    p_fallback.set_extension("mupv");
+    p_fallback.set_extension("polly");
     candidates.push(p_fallback);
 
     for cand in &candidates {
@@ -3956,7 +3956,7 @@ fn resolve_mupv_import(
     };
     if let Some(stem) = embedded_stem {
         if let Some(src) = embedded_stdlib_source(stem) {
-            return Ok((format!("<embedded:std/{}.mupv>", stem), src.to_string()));
+            return Ok((format!("<embedded:std/{}.polly>", stem), src.to_string()));
         }
     }
     let searched: Vec<String> = candidates
@@ -3970,8 +3970,8 @@ fn resolve_mupv_import(
     ))
 }
 
-/// Elaborate a multi-file `.mupv` program using a custom import resolver.
-pub fn elaborate_mupv_with_resolver(
+/// Elaborate a multi-file `.polly` program using a custom import resolver.
+pub fn elaborate_polly_with_resolver(
     root_key: &str,
     root_src: &str,
     resolve: &mut dyn FnMut(&str, &[String]) -> Result<(String, String), String>,
@@ -4008,20 +4008,20 @@ pub fn elaborate_mupv_with_resolver(
     })
 }
 
-/// Load a `.mupv` module string, resolving `import`s via `search_dirs` or embedded stdlib, and check it.
-pub fn load_and_elaborate_mupv_str(
+/// Load a `.polly` module string, resolving `import`s via `search_dirs` or embedded stdlib, and check it.
+pub fn load_and_elaborate_polly_str(
     root_key: &str,
     root_src: &str,
     search_dirs: &[PathBuf],
 ) -> Result<LoadedProgram, String> {
     let mut resolver = |importer_key: &str, segs: &[String]| {
-        resolve_mupv_import(importer_key, segs, search_dirs)
+        resolve_polly_import(importer_key, segs, search_dirs)
     };
-    elaborate_mupv_with_resolver(root_key, root_src, &mut resolver)
+    elaborate_polly_with_resolver(root_key, root_src, &mut resolver)
 }
 
-/// Load a `.mupv` file from disk, resolving all transitive `import`s and checking the linked program.
-pub fn load_and_elaborate_mupv_file(
+/// Load a `.polly` file from disk, resolving all transitive `import`s and checking the linked program.
+pub fn load_and_elaborate_polly_file(
     path: &Path,
     search_dirs: &[PathBuf],
 ) -> Result<LoadedProgram, String> {
@@ -4030,10 +4030,10 @@ pub fn load_and_elaborate_mupv_file(
     let root_src = fs::read_to_string(&canon)
         .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
     let root_key = canon.to_string_lossy().into_owned();
-    load_and_elaborate_mupv_str(&root_key, &root_src, search_dirs)
+    load_and_elaborate_polly_str(&root_key, &root_src, search_dirs)
 }
 
-/// Elaborate a `.mupv` surface AST into Layer 1 `KThmEntry`s and verify via `kernel::check_module`.
+/// Elaborate a `.polly` surface AST into Layer 1 `KThmEntry`s and verify via `kernel::check_module`.
 pub fn elaborate_module(
     smod: &SModule,
 ) -> Result<(String, Vec<KThmEntry>, Vec<CheckedThm>), SurfaceError> {
@@ -4048,7 +4048,7 @@ pub fn elaborate_module(
     let mut link = LinkEnv::default();
     if !smod.imports.is_empty() {
         let mut resolver = |importer_key: &str, segs: &[String]| {
-            resolve_mupv_import(importer_key, segs, &[])
+            resolve_polly_import(importer_key, segs, &[])
         };
         for imp in &smod.imports {
             let (dep_key, dep_src) = resolver("<memory>", &imp.path)
@@ -4117,15 +4117,15 @@ fn run_check_module_with_stack(
     }
 }
 
-/// Parse and elaborate a complete `.mupv` module string.
-pub fn parse_and_elaborate_mupv(
+/// Parse and elaborate a complete `.polly` module string.
+pub fn parse_and_elaborate_polly(
     input: &str,
 ) -> Result<(String, Vec<KThmEntry>, Vec<CheckedThm>), SurfaceError> {
     let smod = parse_surface_module(input)?;
     elaborate_module(&smod)
 }
 
-/// Collect all `?` / `?label` goal holes from a `.mupv` module string (resolving `std.*` imports).
+/// Collect all `?` / `?label` goal holes from a `.polly` module string (resolving `std.*` imports).
 pub fn collect_goal_holes(input: &str) -> Result<Vec<GoalHole>, SurfaceError> {
     let smod = parse_surface_module(input)?;
     let mut visiting = Vec::new();
@@ -4139,7 +4139,7 @@ pub fn collect_goal_holes(input: &str) -> Result<Vec<GoalHole>, SurfaceError> {
     let mut link = LinkEnv::default();
     if !smod.imports.is_empty() {
         let mut resolver = |importer_key: &str, segs: &[String]| {
-            resolve_mupv_import(importer_key, segs, &[])
+            resolve_polly_import(importer_key, segs, &[])
         };
         for imp in &smod.imports {
             let (dep_key, dep_src) = resolver("<memory>", &imp.path)
@@ -4187,7 +4187,7 @@ pub fn collect_goal_holes(input: &str) -> Result<Vec<GoalHole>, SurfaceError> {
     Ok(holes)
 }
 
-/// Collect all `?` / `?label` goal holes from a `.mupv` file and any transitive imports.
+/// Collect all `?` / `?label` goal holes from a `.polly` file and any transitive imports.
 pub fn collect_goal_holes_file(
     path: &Path,
     search_dirs: &[PathBuf],
@@ -4198,7 +4198,7 @@ pub fn collect_goal_holes_file(
         .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
     let root_key = canon.to_string_lossy().into_owned();
     let mut resolver = |importer_key: &str, segs: &[String]| {
-        resolve_mupv_import(importer_key, segs, search_dirs)
+        resolve_polly_import(importer_key, segs, search_dirs)
     };
     let mut entries = Vec::new();
     let mut entry_fps = Vec::new();
@@ -4229,7 +4229,7 @@ pub fn collect_goal_holes_file(
     Ok(holes)
 }
 
-/// Parse and elaborate a single surface expression (`mupv eval --expr` / `mupv bounds --expr`).
+/// Parse and elaborate a single surface expression (`polly eval --expr` / `polly bounds --expr`).
 pub fn parse_and_elaborate_expr(ctx: &[Ty], input: &str) -> Result<(KTm, Ty), SurfaceError> {
     let stm = parse_surface_term(input)?;
     let empty_types = HashMap::new();
@@ -4331,7 +4331,7 @@ fn classify_thm_extractability(goal: &KFm, fp: Footprint, has_holes: bool) -> (b
     (pi2, kpt)
 }
 
-fn inspect_mupv_str_inner(
+fn inspect_polly_str_inner(
     root_key: &str,
     root_src: &str,
     search_dirs: &[PathBuf],
@@ -4367,7 +4367,7 @@ fn inspect_mupv_str_inner(
     let mut dep_hole_notices = Vec::new();
 
     let mut resolver =
-        |importer_key: &str, segs: &[String]| resolve_mupv_import(importer_key, segs, search_dirs);
+        |importer_key: &str, segs: &[String]| resolve_polly_import(importer_key, segs, search_dirs);
 
     for imp in &smod.imports {
         match resolver(root_key, &imp.path) {
@@ -4617,8 +4617,8 @@ fn inspect_mupv_str_inner(
     }
 }
 
-/// Inspect a `.mupv` module string for declarations, bounds, footprints, goal holes, and errors.
-pub fn inspect_mupv_str(
+/// Inspect a `.polly` module string for declarations, bounds, footprints, goal holes, and errors.
+pub fn inspect_polly_str(
     root_key: &str,
     root_src: &str,
     search_dirs: &[PathBuf],
@@ -4630,9 +4630,9 @@ pub fn inspect_mupv_str(
         let dirs = search_dirs.to_vec();
         std::thread::scope(|s| {
             std::thread::Builder::new()
-                .name("mupv-inspect".to_string())
+                .name("polly-inspect".to_string())
                 .stack_size(64 * 1024 * 1024)
-                .spawn_scoped(s, || inspect_mupv_str_inner(&key, &src, &dirs))
+                .spawn_scoped(s, || inspect_polly_str_inner(&key, &src, &dirs))
                 .expect("spawn inspect thread")
                 .join()
                 .expect("inspect thread panicked")
@@ -4640,18 +4640,18 @@ pub fn inspect_mupv_str(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        inspect_mupv_str_inner(root_key, root_src, search_dirs)
+        inspect_polly_str_inner(root_key, root_src, search_dirs)
     }
 }
 
-/// Inspect a `.mupv` file on disk.
-pub fn inspect_mupv_file(path: &Path, search_dirs: &[PathBuf]) -> Result<InspectReport, String> {
+/// Inspect a `.polly` file on disk.
+pub fn inspect_polly_file(path: &Path, search_dirs: &[PathBuf]) -> Result<InspectReport, String> {
     let canon = fs::canonicalize(path)
         .map_err(|e| format!("read `{}`: {}", path.display(), e))?;
     let root_src = fs::read_to_string(&canon)
         .map_err(|e| format!("read `{}`: {}", canon.display(), e))?;
     let root_key = canon.to_string_lossy().into_owned();
-    Ok(inspect_mupv_str(&root_key, &root_src, search_dirs))
+    Ok(inspect_polly_str(&root_key, &root_src, search_dirs))
 }
 
 fn parse_and_elaborate_expr_in_str_inner(
@@ -4673,7 +4673,7 @@ fn parse_and_elaborate_expr_in_str_inner(
     let mut link = LinkEnv::default();
 
     let mut resolver =
-        |importer_key: &str, segs: &[String]| resolve_mupv_import(importer_key, segs, search_dirs);
+        |importer_key: &str, segs: &[String]| resolve_polly_import(importer_key, segs, search_dirs);
     for imp in &smod.imports {
         let (dep_key, dep_src) = resolver(root_key, &imp.path)
             .map_err(|e| format!("{}:{}:{}: {}", root_key, imp.span.line, imp.span.col, e))?;
@@ -4728,7 +4728,7 @@ fn parse_and_elaborate_expr_in_str_inner(
     scope.elab_tm_infer(&stm).map_err(|e| e.to_string())
 }
 
-/// Elaborate a surface expression in the scope of a `.mupv` module string.
+/// Elaborate a surface expression in the scope of a `.polly` module string.
 pub fn parse_and_elaborate_expr_in_str(
     root_key: &str,
     root_src: &str,
@@ -4745,7 +4745,7 @@ pub fn parse_and_elaborate_expr_in_str(
         let expr = expr_src.to_string();
         std::thread::scope(|s| {
             std::thread::Builder::new()
-                .name("mupv-expr-in-mod".to_string())
+                .name("polly-expr-in-mod".to_string())
                 .stack_size(64 * 1024 * 1024)
                 .spawn_scoped(s, || {
                     parse_and_elaborate_expr_in_str_inner(&key, &src, &dirs, &ctx_owned, &expr)
@@ -4761,7 +4761,7 @@ pub fn parse_and_elaborate_expr_in_str(
     }
 }
 
-/// Elaborate a surface expression in the scope of a `.mupv` file on disk.
+/// Elaborate a surface expression in the scope of a `.polly` file on disk.
 pub fn parse_and_elaborate_expr_in_file(
     path: &Path,
     search_dirs: &[PathBuf],

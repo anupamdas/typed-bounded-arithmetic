@@ -1,6 +1,6 @@
-# muPV VS Code Extension
+# Polly VS Code Extension
 
-Lightweight syntax highlighting and zero-dependency LSP 3.17 integration for `.mupv` bounded-arithmetic developments via `mupv lsp`.
+Lightweight syntax highlighting and zero-dependency LSP 3.17 integration for `.polly` bounded-arithmetic developments via `polly lsp`.
 
 ## Features
 
@@ -11,6 +11,6 @@ Lightweight syntax highlighting and zero-dependency LSP 3.17 integration for `.m
 
 ## Local Setup
 
-1. Build the `mupv` binary (`make prover` at repo root) and add `prover/target/debug` to `PATH` (or configure `mupv.executablePath` in VS Code settings).
-2. Symlink `prover/editors/vscode` into `~/.vscode/extensions/mupv-vscode` (or launch VS Code with `--extensionDevelopmentPath=/path/to/prover/editors/vscode`).
-3. Optional: set `mupv.includeDirs` in workspace settings for additional `-I` search directories.
+1. Build the `polly` binary (`make prover` at repo root) and add `prover/target/debug` to `PATH` (or configure `polly.executablePath` in VS Code settings).
+2. Symlink `prover/editors/vscode` into `~/.vscode/extensions/polly-vscode` (or launch VS Code with `--extensionDevelopmentPath=/path/to/prover/editors/vscode`).
+3. Optional: set `polly.includeDirs` in workspace settings for additional `-I` search directories.

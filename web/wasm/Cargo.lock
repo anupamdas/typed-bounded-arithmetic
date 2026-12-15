@@ -3,12 +3,12 @@
 version = 4
 
 [[package]]
-name = "mupv-prover"
+name = "polly-prover"
 version = "0.1.0"
 
 [[package]]
-name = "mupv-wasm"
+name = "polly-wasm"
 version = "0.1.0"
 dependencies = [
- "mupv-prover",
+ "polly-prover",
 ]

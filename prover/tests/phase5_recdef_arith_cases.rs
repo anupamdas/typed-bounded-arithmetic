@@ -4,18 +4,18 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mupv_prover::extract::{
+use polly_prover::extract::{
     eval_htm, extract_pi2_witness, extract_program_code, ExtractionMode, HVal,
     Pi2ExtractionResult, TargetLang, VarId,
 };
-use mupv_prover::format::{parse_module, print_module};
-use mupv_prover::kernel::{check_module, CheckedThm, Footprint};
-use mupv_prover::rocq_bridge::{
+use polly_prover::format::{parse_module, print_module};
+use polly_prover::kernel::{check_module, CheckedThm, Footprint};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
 };
-use mupv_prover::semantics::{eval_delta0_fm, nat_to_tally, tally_to_nat, Val};
-use mupv_prover::surface::{
-    default_stdlib_dir, load_and_elaborate_mupv_file, parse_and_elaborate_mupv, LoadedProgram,
+use polly_prover::semantics::{eval_delta0_fm, nat_to_tally, tally_to_nat, Val};
+use polly_prover::surface::{
+    default_stdlib_dir, load_and_elaborate_polly_file, parse_and_elaborate_polly, LoadedProgram,
 };
 
 static TMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -23,7 +23,7 @@ static TMP_ID: AtomicU64 = AtomicU64::new(0);
 fn unique_tmp_dir(tag: &str) -> PathBuf {
     let n = TMP_ID.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "mupv_phase5_{}_{}_{}",
+        "polly_phase5_{}_{}_{}",
         tag,
         std::process::id(),
         n
@@ -48,9 +48,9 @@ where
 
 fn load_inline_with_stdlib(tag: &str, src: &str) -> Result<LoadedProgram, String> {
     let dir = unique_tmp_dir(tag);
-    let file = dir.join("test_mod.mupv");
+    let file = dir.join("test_mod.polly");
     fs::write(&file, src).map_err(|e| format!("failed to write temp module: {}", e))?;
-    let res = load_and_elaborate_mupv_file(&file, &[]);
+    let res = load_and_elaborate_polly_file(&file, &[]);
     let _ = fs::remove_dir_all(&dir);
     res
 }
@@ -544,11 +544,11 @@ theorem [IPV] cases_prod_sum_mu (p : Two * N1) (s : Two + N1) (x : W2) :
         assert_all_muipv_and_roundtrip("phase5_cases_all", &cases_prog);
         verify_rocq_live("phase5_cases_all", &cases_prog);
 
-        // Part B: Load `prover/stdlib/prop.mupv`, verify pure muIPV, extract `cnf3_unsat_clause_witness`,
+        // Part B: Load `prover/stdlib/prop.polly`, verify pure muIPV, extract `cnf3_unsat_clause_witness`,
         // oracle-test against `eval_delta0_fm`, and execute live `rustc` + `python3` extractions.
-        let prop_path = default_stdlib_dir().join("prop.mupv");
-        let prop_prog = load_and_elaborate_mupv_file(&prop_path, &[])
-            .expect("prover/stdlib/prop.mupv must load and check");
+        let prop_path = default_stdlib_dir().join("prop.polly");
+        let prop_prog = load_and_elaborate_polly_file(&prop_path, &[])
+            .expect("prover/stdlib/prop.polly must load and check");
         assert_all_muipv_and_roundtrip("std_prop", &prop_prog);
 
         let wit_idx = find_thm_idx(&prop_prog.checked, "cnf3_unsat_clause_witness");
@@ -791,7 +791,7 @@ rec def bad_exp (n : N1) : N1 bounded_by n :=
   | succ k rec => rec + rec
   }
 "#;
-        let err_exp = parse_and_elaborate_mupv(bad_exp)
+        let err_exp = parse_and_elaborate_polly(bad_exp)
             .expect_err("exponential rec def must fail Cobham norm check");
         assert!(
             err_exp.message.contains("Cobham") || err_exp.message.contains("norm") || err_exp.message.contains("bound"),
@@ -808,7 +808,7 @@ rec def bad_nobound (n : N1) : N1 :=
   | succ k rec => succ(rec)
   }
 "#;
-        let err_nb = parse_and_elaborate_mupv(bad_nobound)
+        let err_nb = parse_and_elaborate_polly(bad_nobound)
             .expect_err("N1 rec def without bounded_by must be rejected");
         assert!(
             err_nb.message.contains("bounded_by") || err_nb.message.contains("mu"),
@@ -825,7 +825,7 @@ rec def bad_nonmono (n : N1) : N1 bounded_by (case out(n) { inl u => 1 | inr k =
   | succ k rec => rec
   }
 "#;
-        let err_nm = parse_and_elaborate_mupv(bad_nonmono)
+        let err_nm = parse_and_elaborate_polly(bad_nonmono)
             .expect_err("non-monotone scrutinee-dependent bound must be rejected");
         assert!(
             err_nm.message.contains("monotone") || err_nm.message.contains("bound") || err_nm.message.contains("succ"),
@@ -840,7 +840,7 @@ theorem [IPV] bad_ring (x : N1) : x + 1 = x + 2 := by {
   n1_ring
 }
 "#;
-        assert!(parse_and_elaborate_mupv(bad_ring).is_err());
+        assert!(parse_and_elaborate_polly(bad_ring).is_err());
 
         // 5. False `n1_linarith` goal must fail.
         let bad_linarith = r#"
@@ -849,7 +849,7 @@ theorem [IPV] bad_lin (x : N1) (y : N1) : |x| <= |y| := by {
   n1_linarith
 }
 "#;
-        assert!(parse_and_elaborate_mupv(bad_linarith).is_err());
+        assert!(parse_and_elaborate_polly(bad_linarith).is_err());
 
         // 6. Non-exhaustive / mismatched `cases` arms must fail.
         let bad_cases_incomplete = r#"
@@ -860,7 +860,7 @@ theorem [IPV] bad_cases (b : Two) : b = b := by {
   }
 }
 "#;
-        assert!(parse_and_elaborate_mupv(bad_cases_incomplete).is_err());
+        assert!(parse_and_elaborate_polly(bad_cases_incomplete).is_err());
 
         let bad_cases_sort_mismatch = r#"
 module bad_cases_sort_mod
@@ -871,6 +871,6 @@ theorem [IPV] bad_cases_sort (b : Two) : b = b := by {
   }
 }
 "#;
-        assert!(parse_and_elaborate_mupv(bad_cases_sort_mismatch).is_err());
+        assert!(parse_and_elaborate_polly(bad_cases_sort_mismatch).is_err());
     });
 }

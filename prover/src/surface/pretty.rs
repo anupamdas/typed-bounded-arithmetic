@@ -49,7 +49,7 @@ fn match_rose_elem(ty: &Ty) -> Option<Ty> {
     None
 }
 
-/// Format a kernel type in readable `.mupv` surface syntax.
+/// Format a kernel type in readable `.polly` surface syntax.
 pub fn pretty_ty(ty: &Ty) -> String {
     fn go(ty: &Ty, ty_binders: &mut Vec<String>) -> String {
         if *ty == ty_two() {
@@ -175,7 +175,7 @@ fn unshift_ktm_outside0(tm: &KTm) -> Option<KTm> {
     }
 }
 
-/// Format a kernel term in readable `.mupv` surface syntax (`var_names[0]` = `Var(0)`).
+/// Format a kernel term in readable `.polly` surface syntax (`var_names[0]` = `Var(0)`).
 pub fn pretty_ktm(var_names: &[String], tm: &KTm) -> String {
     if let Some(n) = match_n1_literal(tm) {
         return n.to_string();
@@ -317,7 +317,7 @@ pub fn pretty_ktm(var_names: &[String], tm: &KTm) -> String {
     }
 }
 
-/// Format a kernel formula in readable `.mupv` surface syntax (`var_names[0]` = `Var(0)`).
+/// Format a kernel formula in readable `.polly` surface syntax (`var_names[0]` = `Var(0)`).
 pub fn pretty_kfm(var_names: &[String], fm: &KFm) -> String {
     match fm {
         KFm::Bot => "bot".to_string(),

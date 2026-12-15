@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * End-to-end Node 22 WebAssembly verification harness for web/dist/mupv_wasm.wasm and corpus.json.
+ * End-to-end Node 22 WebAssembly verification harness for web/dist/polly_wasm.wasm and corpus.json.
  */
 
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const DIST_DIR = path.join(ROOT, "web", "dist");
-const WASM_PATH = path.join(DIST_DIR, "mupv_wasm.wasm");
+const WASM_PATH = path.join(DIST_DIR, "polly_wasm.wasm");
 const CORPUS_PATH = path.join(DIST_DIR, "corpus.json");
 
 const encoder = new TextEncoder();
@@ -23,17 +23,17 @@ function makeWasmClient(wasmBytes) {
 
   return function call(payloadObj) {
     const reqBytes = encoder.encode(JSON.stringify(payloadObj));
-    const reqPtr = exports.mupv_alloc(reqBytes.length);
+    const reqPtr = exports.polly_alloc(reqBytes.length);
     try {
       const mem = new Uint8Array(exports.memory.buffer, reqPtr, reqBytes.length);
       mem.set(reqBytes);
-      const outLen = exports.mupv_call(reqPtr, reqBytes.length);
-      const outPtr = exports.mupv_result_ptr();
+      const outLen = exports.polly_call(reqPtr, reqBytes.length);
+      const outPtr = exports.polly_result_ptr();
       const outSlice = new Uint8Array(exports.memory.buffer, outPtr, outLen);
       const copy = new Uint8Array(outSlice);
       return JSON.parse(decoder.decode(copy));
     } finally {
-      exports.mupv_dealloc(reqPtr, reqBytes.length);
+      exports.polly_dealloc(reqPtr, reqBytes.length);
     }
   };
 }
@@ -45,7 +45,7 @@ function main() {
 
   const ping = call({ op: "ping" });
   assert.equal(ping.ok, true, "ping failed");
-  assert.equal(ping.engine, "mupv-prover-wasm");
+  assert.equal(ping.engine, "polly-prover-wasm");
   console.log(`PING OK: ${ping.engine} v${ping.version} (${(wasmBytes.length / (1024 * 1024)).toFixed(2)} MiB)`);
 
   for (const entry of corpus.entries) {
@@ -59,7 +59,7 @@ function main() {
     if (entry.id === "tutorial_holes") {
       assert.equal(rep.verified, false, "tutorial_holes should initially report open holes");
       assert.equal(rep.holes.length, 2, `expected 2 holes on tutorial_holes, got ${rep.holes.length}`);
-      const solvedRep = call({ op: "inspect", source: entry.solved_source, uri: "file:///tutorial_solved.mupv" });
+      const solvedRep = call({ op: "inspect", source: entry.solved_source, uri: "file:///tutorial_solved.polly" });
       assert.equal(solvedRep.ok, true);
       assert.equal(solvedRep.verified, true, `tutorial solved_source failed: ${JSON.stringify(solvedRep.errors)}`);
       assert.equal(solvedRep.holes.length, 0);
@@ -131,7 +131,7 @@ function main() {
   const hover = call({
     op: "hover",
     source: byId.local_max_cut.source,
-    uri: "file:///local_max_cut.mupv",
+    uri: "file:///local_max_cut.polly",
     line: cutLine0,
     character: 10,
   });
@@ -146,7 +146,7 @@ function main() {
   const showcaseRep = call({
     op: "inspect",
     source: byId.extraction_showcase.source,
-    uri: "file:///extraction_showcase.mupv",
+    uri: "file:///extraction_showcase.polly",
   });
   const byThm = Object.fromEntries(showcaseRep.theorems.map((t) => [t.name, t]));
   assert.equal(byThm.bnot_inverse.exported_footprint, "IPV");
@@ -157,7 +157,7 @@ function main() {
   const dyadicRep = call({
     op: "inspect",
     source: byId.dyadic_local_search.source,
-    uri: "file:///dyadic_local_search.mupv",
+    uri: "file:///dyadic_local_search.polly",
   });
   const dyThms = Object.fromEntries(dyadicRep.theorems.map((t) => [t.name, t]));
   assert.equal(dyThms.dyadic_cut_bitwidth_max_is22.exported_footprint, "IS22");
@@ -165,7 +165,7 @@ function main() {
 
   const unionRep = call({
     op: "inspect",
-    uri: "file:///union_check.mupv",
+    uri: "file:///union_check.polly",
     source: `
 module union_check
 lemma [IPV] l0 : 0 = 0 := by { refl }
@@ -192,7 +192,7 @@ theorem [S2] t_s2 (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by
 
   const badTrail = call({
     op: "inspect",
-    uri: "file:///bad_trail.mupv",
+    uri: "file:///bad_trail.polly",
     source: "module bad_trail\ntheorem t : 0 = 0 [PV] := by { refl }\n",
   });
   assert.equal(badTrail.verified, false);
@@ -200,7 +200,7 @@ theorem [S2] t_s2 (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by
 
   const badParen = call({
     op: "inspect",
-    uri: "file:///bad_paren.mupv",
+    uri: "file:///bad_paren.polly",
     source: "module bad_paren\ntheorem [S2(1)] t : 0 = 0 := by { refl }\n",
   });
   assert.equal(badParen.verified, false);

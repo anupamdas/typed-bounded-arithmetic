@@ -1,4 +1,4 @@
-//! Surface AST for `.mupv` files (Layer 2).
+//! Surface AST for `.polly` files (Layer 2).
 
 use crate::kernel::footprint::{mode_join, mode_le, norm_tier, Footprint, IndTier, Mode};
 use crate::surface::lexer::Span;

@@ -1,5 +1,5 @@
 /*
- * muPV Browser Studio — user-resizable frames.
+ * Polly Browser Studio — user-resizable frames.
  *
  * Zero-dependency (vanilla JS) controller for the three drag splitters:
  *   #split-sidebar   : width of the Modules & Case Studies sidebar
@@ -10,13 +10,13 @@
  * Interaction: pointer drag (mouse / touch / pen), arrow keys when a splitter
  * is focused (Shift = larger steps, Home = reset), double-click to reset one
  * pane, Escape cancels an in-progress drag, and the header "Reset Layout"
- * button restores every default. Sizes persist in localStorage ("mupv_layout")
+ * button restores every default. Sizes persist in localStorage ("polly_layout")
  * and are re-clamped whenever the window is resized.
  */
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "mupv_layout";
+  const STORAGE_KEY = "polly_layout";
   const SPLITTER_PX = 6;
   const MIN_EDITOR_W = 280;
   const MIN_EDITOR_SHELL_H = 120;
@@ -280,7 +280,7 @@
   requestAnimationFrame(reclampAll);
 
   // Small debugging / testing hook (no globals are required by app.js).
-  window.mupvLayout = {
+  window.pollyLayout = {
     get sizes() {
       return { ...sizes };
     },
