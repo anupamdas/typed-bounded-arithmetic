@@ -1,4 +1,4 @@
-//! Recursive-descent parser for `.mupv` surface syntax (Layer 2).
+//! Recursive-descent parser for `.polly` surface syntax (Layer 2).
 
 use crate::surface::ast::*;
 use crate::surface::lexer::{tokenize, Span, SurfaceError, TokKind, Token};

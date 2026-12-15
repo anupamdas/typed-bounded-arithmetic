@@ -455,7 +455,7 @@ pub fn slice_module_closure(
         }
     }
 
-    run_with_large_stack("mupv-slice-remap", || {
+    run_with_large_stack("polly-slice-remap", || {
         let mut map = vec![None; entries.len()];
         let mut out = Vec::new();
         for old_idx in 0..entries.len() {
@@ -539,11 +539,11 @@ pub fn export_module_to_rocq(
     module_name: &str,
     entries: &[KThmEntry],
 ) -> Result<String, KernelError> {
-    let checked = run_with_large_stack("mupv-export-check", || check_module(entries))?;
+    let checked = run_with_large_stack("polly-export-check", || check_module(entries))?;
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "(* Auto-generated certificate from mupv-prover for module `{}` *)",
+        "(* Auto-generated certificate from polly-prover for module `{}` *)",
         sanitize_comment(module_name)
     );
     let _ = writeln!(out, "From Coq Require Import List.");
@@ -662,7 +662,7 @@ pub fn verify_with_coqc(rocq_src: &str, rocq_theories_dir: &Path) -> Result<Stri
     }
     let temp_dir = std::env::temp_dir();
     let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("mupv_cert_{}_{}", std::process::id(), seq);
+    let stem = format!("polly_cert_{}_{}", std::process::id(), seq);
     let v_path = temp_dir.join(format!("{}.v", stem));
 
     let _guard = TempCoqGuard {

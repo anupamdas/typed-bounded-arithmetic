@@ -1,8 +1,8 @@
-// Zero-npm-dependency VS Code client connecting directly to `mupv lsp` via stdio Content-Length JSON-RPC 2.0.
+// Zero-npm-dependency VS Code client connecting directly to `polly lsp` via stdio Content-Length JSON-RPC 2.0.
 const vscode = require("vscode");
 const { spawn } = require("child_process");
 
-class MupvLspClient {
+class PollyLspClient {
   constructor(command, args, diagnostics) {
     this.diagnostics = diagnostics;
     this.nextId = 1;
@@ -11,11 +11,11 @@ class MupvLspClient {
     this.proc = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
     this.proc.stdout.on("data", (chunk) => this._onData(chunk));
     this.proc.stderr.on("data", (chunk) => {
-      console.error("[mupv lsp]", chunk.toString("utf8"));
+      console.error("[polly lsp]", chunk.toString("utf8"));
     });
     this.proc.on("exit", () => {
       for (const [, entry] of this.pending) {
-        entry.reject(new Error("mupv lsp exited"));
+        entry.reject(new Error("polly lsp exited"));
       }
       this.pending.clear();
     });
@@ -83,7 +83,7 @@ class MupvLspClient {
               ? vscode.DiagnosticSeverity.Warning
               : vscode.DiagnosticSeverity.Information;
           const diag = new vscode.Diagnostic(r, d.message, sev);
-          diag.source = d.source || "mupv";
+          diag.source = d.source || "polly";
           return diag;
         });
         this.diagnostics.set(uri, list);
@@ -115,17 +115,17 @@ class MupvLspClient {
 let client;
 
 async function activate(context) {
-  const cfg = vscode.workspace.getConfiguration("mupv");
-  const exe = cfg.get("executablePath", "mupv");
+  const cfg = vscode.workspace.getConfiguration("polly");
+  const exe = cfg.get("executablePath", "polly");
   const includeDirs = cfg.get("includeDirs", []);
   const args = ["lsp"];
   for (const dir of includeDirs) {
     args.push("-I", dir);
   }
-  const diagnostics = vscode.languages.createDiagnosticCollection("mupv");
+  const diagnostics = vscode.languages.createDiagnosticCollection("polly");
   context.subscriptions.push(diagnostics);
 
-  client = new MupvLspClient(exe, args, diagnostics);
+  client = new PollyLspClient(exe, args, diagnostics);
   const rootUri =
     vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0
       ? vscode.workspace.workspaceFolders[0].uri.toString()
@@ -133,11 +133,11 @@ async function activate(context) {
   await client.initialize(rootUri);
 
   for (const doc of vscode.workspace.textDocuments) {
-    if (doc.languageId === "mupv") {
+    if (doc.languageId === "polly") {
       client.notify("textDocument/didOpen", {
         textDocument: {
           uri: doc.uri.toString(),
-          languageId: "mupv",
+          languageId: "polly",
           version: doc.version,
           text: doc.getText(),
         },
@@ -147,11 +147,11 @@ async function activate(context) {
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((doc) => {
-      if (doc.languageId === "mupv") {
+      if (doc.languageId === "polly") {
         client.notify("textDocument/didOpen", {
           textDocument: {
             uri: doc.uri.toString(),
-            languageId: "mupv",
+            languageId: "polly",
             version: doc.version,
             text: doc.getText(),
           },
@@ -159,7 +159,7 @@ async function activate(context) {
       }
     }),
     vscode.workspace.onDidChangeTextDocument((ev) => {
-      if (ev.document.languageId === "mupv") {
+      if (ev.document.languageId === "polly") {
         client.notify("textDocument/didChange", {
           textDocument: {
             uri: ev.document.uri.toString(),
@@ -170,7 +170,7 @@ async function activate(context) {
       }
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (doc.languageId === "mupv") {
+      if (doc.languageId === "polly") {
         client.notify("textDocument/didSave", {
           textDocument: { uri: doc.uri.toString() },
           text: doc.getText(),
@@ -178,13 +178,13 @@ async function activate(context) {
       }
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
-      if (doc.languageId === "mupv") {
+      if (doc.languageId === "polly") {
         client.notify("textDocument/didClose", {
           textDocument: { uri: doc.uri.toString() },
         });
       }
     }),
-    vscode.languages.registerHoverProvider("mupv", {
+    vscode.languages.registerHoverProvider("polly", {
       async provideHover(doc, pos) {
         const res = await client.request("textDocument/hover", {
           textDocument: { uri: doc.uri.toString() },
@@ -196,7 +196,7 @@ async function activate(context) {
         return new vscode.Hover(new vscode.MarkdownString(value));
       },
     }),
-    vscode.languages.registerDocumentSymbolProvider("mupv", {
+    vscode.languages.registerDocumentSymbolProvider("polly", {
       async provideDocumentSymbols(doc) {
         const res = await client.request("textDocument/documentSymbol", {
           textDocument: { uri: doc.uri.toString() },

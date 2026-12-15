@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "mupv-prover"
+name = "polly-prover"
 version = "0.1.0"

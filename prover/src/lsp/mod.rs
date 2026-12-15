@@ -1,4 +1,4 @@
-//! Zero-dependency JSON interchange and LSP 3.17 stdio server for `.mupv`.
+//! Zero-dependency JSON interchange and LSP 3.17 stdio server for `.polly`.
 
 pub mod json;
 pub mod server;

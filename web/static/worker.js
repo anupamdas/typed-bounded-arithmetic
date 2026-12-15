@@ -11,7 +11,7 @@ async function ensureWasm() {
   initPromise = (async () => {
     const t0 = performance.now();
     let instance;
-    const wasmUrl = "./mupv_wasm.wasm";
+    const wasmUrl = "./polly_wasm.wasm";
     try {
       const resp = await fetch(wasmUrl);
       if (!resp.ok) {
@@ -56,19 +56,19 @@ function callWasmRaw(payloadObj) {
   const reqJson = JSON.stringify(payloadObj);
   const reqBytes = encoder.encode(reqJson);
   const reqLen = reqBytes.length;
-  const reqPtr = wasmExports.mupv_alloc(reqLen);
+  const reqPtr = wasmExports.polly_alloc(reqLen);
   try {
     const mem = new Uint8Array(wasmExports.memory.buffer, reqPtr, reqLen);
     mem.set(reqBytes);
-    const outLen = wasmExports.mupv_call(reqPtr, reqLen);
-    const outPtr = wasmExports.mupv_result_ptr();
+    const outLen = wasmExports.polly_call(reqPtr, reqLen);
+    const outPtr = wasmExports.polly_result_ptr();
     const outView = new Uint8Array(wasmExports.memory.buffer, outPtr, outLen);
     const copy = new Uint8Array(outLen);
     copy.set(outView);
     const outJson = decoder.decode(copy);
     return JSON.parse(outJson);
   } finally {
-    wasmExports.mupv_dealloc(reqPtr, reqLen);
+    wasmExports.polly_dealloc(reqPtr, reqLen);
   }
 }
 

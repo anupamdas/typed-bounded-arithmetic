@@ -6,19 +6,19 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
-use mupv_prover::extract::{
+use polly_prover::extract::{
     emit_target, eval_htm, eval_kpt_tree, extract_kpt_protocol, extract_pi2_witness,
     kpt_max_rounds, ExtractedArtifact, HVal, KptExtractionResult, Pi2ExtractionResult,
     TargetLang,
 };
-use mupv_prover::format::{parse_module, print_module};
-use mupv_prover::kernel::{check_module, CheckedThm, Footprint, KProof, KThmEntry};
-use mupv_prover::rocq_bridge::{
+use polly_prover::format::{parse_module, print_module};
+use polly_prover::kernel::{check_module, CheckedThm, Footprint, KProof, KThmEntry};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
 };
-use mupv_prover::semantics::{eval_delta0_fm, nat_to_tally, Val};
-use mupv_prover::surface::{
-    load_and_elaborate_mupv_file, parse_and_elaborate_mupv, LoadedProgram,
+use polly_prover::semantics::{eval_delta0_fm, nat_to_tally, Val};
+use polly_prover::surface::{
+    load_and_elaborate_polly_file, parse_and_elaborate_polly, LoadedProgram,
 };
 
 static TMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -26,7 +26,7 @@ static TMP_ID: AtomicU64 = AtomicU64::new(0);
 fn unique_tmp_dir(tag: &str) -> PathBuf {
     let n = TMP_ID.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "mupv_phase6_{}_{}_{}",
+        "polly_phase6_{}_{}_{}",
         tag,
         std::process::id(),
         n
@@ -51,9 +51,9 @@ where
 
 fn load_inline_with_stdlib(tag: &str, src: &str) -> Result<LoadedProgram, String> {
     let dir = unique_tmp_dir(tag);
-    let file = dir.join("test_mod.mupv");
+    let file = dir.join("test_mod.polly");
     fs::write(&file, src).map_err(|e| format!("failed to write temp module: {}", e))?;
-    let res = load_and_elaborate_mupv_file(&file, &[]);
+    let res = load_and_elaborate_polly_file(&file, &[]);
     let _ = fs::remove_dir_all(&dir);
     res
 }
@@ -74,7 +74,7 @@ fn load_cached_example(slot: &'static OnceLock<LoadedProgram>, filename: &str) -
         let path = examples_dir().join(filename);
         let label = filename.to_string();
         with_large_stack(move || {
-            load_and_elaborate_mupv_file(&path, &[])
+            load_and_elaborate_polly_file(&path, &[])
                 .unwrap_or_else(|e| panic!("failed to load and check `{}`: {}", label, e))
         })
     })
@@ -82,22 +82,22 @@ fn load_cached_example(slot: &'static OnceLock<LoadedProgram>, filename: &str) -
 
 fn cached_cook() -> &'static LoadedProgram {
     static CELL: OnceLock<LoadedProgram> = OnceLock::new();
-    load_cached_example(&CELL, "cook_levin_tseitin.mupv")
+    load_cached_example(&CELL, "cook_levin_tseitin.polly")
 }
 
 fn cached_kl() -> &'static LoadedProgram {
     static CELL: OnceLock<LoadedProgram> = OnceLock::new();
-    load_cached_example(&CELL, "karp_lipton_kpt.mupv")
+    load_cached_example(&CELL, "karp_lipton_kpt.polly")
 }
 
 fn cached_psim() -> &'static LoadedProgram {
     static CELL: OnceLock<LoadedProgram> = OnceLock::new();
-    load_cached_example(&CELL, "p_simulation_pk_frege.mupv")
+    load_cached_example(&CELL, "p_simulation_pk_frege.polly")
 }
 
 fn cached_lmc() -> &'static LoadedProgram {
     static CELL: OnceLock<LoadedProgram> = OnceLock::new();
-    load_cached_example(&CELL, "local_max_cut.mupv")
+    load_cached_example(&CELL, "local_max_cut.polly")
 }
 
 fn cached_kl_kpt() -> &'static KptExtractionResult {
@@ -863,7 +863,7 @@ fn adversarial_tactic_and_tier_rejections() {
 
         for &(label, src) in bad_cases {
             assert!(
-                parse_and_elaborate_mupv(src).is_err(),
+                parse_and_elaborate_polly(src).is_err(),
                 "adversarial case `{}` unexpectedly succeeded",
                 label
             );

@@ -4,24 +4,24 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mupv_prover::extract::{
+use polly_prover::extract::{
     check_cproof_entry, eval_htm, extract_pi2_witness, translate_single_thm, CProof, HVal,
 };
-use mupv_prover::kernel::{Ctx, KFm};
-use mupv_prover::lsp::{parse_json, read_lsp_message, write_lsp_message, JsonVal};
-use mupv_prover::rocq_bridge::{
+use polly_prover::kernel::{Ctx, KFm};
+use polly_prover::lsp::{parse_json, read_lsp_message, write_lsp_message, JsonVal};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, slice_module_by_names,
     slice_module_closure, verify_with_coqc,
 };
-use mupv_prover::semantics::{eval_delta0_fm, nat_to_tally};
-use mupv_prover::surface::load_and_elaborate_mupv_file;
+use polly_prover::semantics::{eval_delta0_fm, nat_to_tally};
+use polly_prover::surface::load_and_elaborate_polly_file;
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn unique_tmp_dir(tag: &str) -> PathBuf {
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "mupv_phase7_{}_{}_{}",
+        "polly_phase7_{}_{}_{}",
         tag,
         std::process::id(),
         n
@@ -56,9 +56,9 @@ fn targeted_rocq_slicing_and_linear_export_coqc() {
         let tmp = unique_tmp_dir("rocq_slice");
 
         // 1. Multi-lemma transitive closure + remapping + linear Local Definition emission + coqc.
-        let showcase_path = ex.join("extraction_showcase.mupv");
-        let ex_mod = load_and_elaborate_mupv_file(&showcase_path, &[])
-            .expect("load extraction_showcase.mupv");
+        let showcase_path = ex.join("extraction_showcase.polly");
+        let ex_mod = load_and_elaborate_polly_file(&showcase_path, &[])
+            .expect("load extraction_showcase.polly");
 
         let sliced_dnw = slice_module_by_names(
             &ex_mod.entries,
@@ -89,8 +89,8 @@ fn targeted_rocq_slicing_and_linear_export_coqc() {
         export_module_to_rocq("mono_slice", &sliced_mono).expect("export mono slice");
 
         // 2. Cross-module 4-stdlib-import slicing via CLI `--theorem <name> --verify`.
-        let bin = env!("CARGO_BIN_EXE_mupv");
-        let kl_path = ex.join("karp_lipton_kpt.mupv");
+        let bin = env!("CARGO_BIN_EXE_polly");
+        let kl_path = ex.join("karp_lipton_kpt.polly");
         let kl_v_path = tmp.join("kl_slice.v");
         let cli_kl = Command::new(bin)
             .args([
@@ -105,7 +105,7 @@ fn targeted_rocq_slicing_and_linear_export_coqc() {
                 theories.to_str().unwrap(),
             ])
             .output()
-            .expect("run mupv export-rocq --theorem karp_lipton_sat_kpt --verify");
+            .expect("run polly export-rocq --theorem karp_lipton_sat_kpt --verify");
         assert!(
             cli_kl.status.success(),
             "CLI export-rocq failed:\n{}",
@@ -150,8 +150,8 @@ fn unit_witness_dialectica_scaling_and_cproof_soundness() {
 
         // 1. Both direct and \neg\neg-translated paths succeed with Unit-witness short-circuit
         //    and satisfy eval_delta0_fm over standard-model inputs.
-        let ex_mod = load_and_elaborate_mupv_file(&ex.join("extraction_showcase.mupv"), &[])
-            .expect("load extraction_showcase.mupv");
+        let ex_mod = load_and_elaborate_polly_file(&ex.join("extraction_showcase.polly"), &[])
+            .expect("load extraction_showcase.polly");
 
         for thm_name in ["pred_decomp", "double_norm_witness"] {
             let idx = ex_mod
@@ -218,9 +218,9 @@ fn unit_witness_dialectica_scaling_and_cproof_soundness() {
 #[test]
 fn cli_inspect_bounds_and_contextual_eval() {
     let tmp = unique_tmp_dir("cli");
-    let hole_file = tmp.join("hole_demo.mupv");
-    let err_file = tmp.join("err_demo.mupv");
-    let bin = env!("CARGO_BIN_EXE_mupv");
+    let hole_file = tmp.join("hole_demo.polly");
+    let err_file = tmp.join("err_demo.polly");
+    let bin = env!("CARGO_BIN_EXE_polly");
 
     let hole_src = r#"module hole_demo
 import std.bool
@@ -239,7 +239,7 @@ theorem [IPV] work_in_progress (b : Two) : band(b, tt) = b := by {
   ?todo
 }
 "#;
-    fs::write(&hole_file, hole_src).expect("write hole_demo.mupv");
+    fs::write(&hole_file, hole_src).expect("write hole_demo.polly");
 
     let err_src = r#"module err_demo
 import std.bool
@@ -248,13 +248,13 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
   refl
 }
 "#;
-    fs::write(&err_file, err_src).expect("write err_demo.mupv");
+    fs::write(&err_file, err_src).expect("write err_demo.polly");
 
-    // 1. `mupv inspect --json` on file with goal hole -> exit 0 with hole payload + bounds.
+    // 1. `polly inspect --json` on file with goal hole -> exit 0 with hole payload + bounds.
     let ins_hole = Command::new(bin)
         .args(["inspect", hole_file.to_str().unwrap(), "--json"])
         .output()
-        .expect("run mupv inspect --json on hole_demo.mupv");
+        .expect("run polly inspect --json on hole_demo.polly");
     assert!(
         ins_hole.status.success(),
         "inspect with holes only must exit 0:\n{}",
@@ -289,11 +289,11 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
         .unwrap_or("")
         .contains("|w|"));
 
-    // 2. `mupv inspect --json` on broken file -> nonzero exit + error diagnostic JSON.
+    // 2. `polly inspect --json` on broken file -> nonzero exit + error diagnostic JSON.
     let ins_err = Command::new(bin)
         .args(["inspect", err_file.to_str().unwrap(), "--json"])
         .output()
-        .expect("run mupv inspect --json on err_demo.mupv");
+        .expect("run polly inspect --json on err_demo.polly");
     assert!(!ins_err.status.success(), "inspect with errors must exit nonzero");
     let err_json = parse_json(&String::from_utf8_lossy(&ins_err.stdout))
         .expect("parse error inspect --json output");
@@ -303,8 +303,8 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
         .expect("errors array");
     assert!(!errs_arr.is_empty());
 
-    // 3. `mupv bounds <file.mupv> --def ... --json` with named polynomials.
-    let psim_path = examples_dir().join("p_simulation_pk_frege.mupv");
+    // 3. `polly bounds <file.polly> --def ... --json` with named polynomials.
+    let psim_path = examples_dir().join("p_simulation_pk_frege.polly");
     let bnd_def = Command::new(bin)
         .args([
             "bounds",
@@ -314,7 +314,7 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
             "--json",
         ])
         .output()
-        .expect("run mupv bounds --def compile_pk_to_frege --json");
+        .expect("run polly bounds --def compile_pk_to_frege --json");
     assert!(
         bnd_def.status.success(),
         "bounds --def failed:\n{}",
@@ -338,8 +338,8 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
         .unwrap_or("")
         .contains("|d|"));
 
-    // 4. Module-scoped `mupv eval <file.mupv> --expr <term>` & `mupv bounds <file.mupv> --expr <term>`.
-    let lmc_path = examples_dir().join("local_max_cut.mupv");
+    // 4. Module-scoped `polly eval <file.polly> --expr <term>` & `polly bounds <file.polly> --expr <term>`.
+    let lmc_path = examples_dir().join("local_max_cut.polly");
     let eval_ec = Command::new(bin)
         .args([
             "eval",
@@ -348,7 +348,7 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
             "edge_count(cons((0, 1), cons((1, 2), nil[Edge])))",
         ])
         .output()
-        .expect("run contextual mupv eval");
+        .expect("run contextual polly eval");
     assert!(
         eval_ec.status.success(),
         "contextual eval failed:\n{}",
@@ -403,7 +403,7 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
             "flip_bits(cons(tt, cons(ff, nil[Two])))",
         ])
         .output()
-        .expect("run contextual mupv eval on hole_demo.mupv");
+        .expect("run contextual polly eval on hole_demo.polly");
     assert!(
         eval_hole.status.success(),
         "contextual eval on hole_demo failed:\n{}",
@@ -416,9 +416,9 @@ theorem [IPV] broken (b : Two) : bnot(b) = b := by {
 #[test]
 fn zero_dep_lsp_stdio_diagnostics_hover_and_symbols() {
     let tmp = unique_tmp_dir("lsp");
-    let doc_path = tmp.join("lsp_demo.mupv");
+    let doc_path = tmp.join("lsp_demo.polly");
     let doc_uri = format!("file://{}", doc_path.display());
-    let bin = env!("CARGO_BIN_EXE_mupv");
+    let bin = env!("CARGO_BIN_EXE_polly");
 
     let mut child = Command::new(bin)
         .arg("lsp")
@@ -426,7 +426,7 @@ fn zero_dep_lsp_stdio_diagnostics_hover_and_symbols() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn mupv lsp");
+        .expect("spawn polly lsp");
 
     let mut writer = BufWriter::new(child.stdin.take().expect("lsp stdin"));
     let mut reader = BufReader::new(child.stdout.take().expect("lsp stdout"));
@@ -437,7 +437,7 @@ fn zero_dep_lsp_stdio_diagnostics_hover_and_symbols() {
     let recv = |r: &mut BufReader<std::process::ChildStdout>| -> JsonVal {
         let raw = read_lsp_message(r)
             .expect("read LSP frame")
-            .expect("unexpected EOF from mupv lsp");
+            .expect("unexpected EOF from polly lsp");
         parse_json(&raw).expect("parse LSP JSON response")
     };
 
@@ -510,7 +510,7 @@ theorem [IPV] hole_thm (b : Two) : band(b, tt) = b := by {
                     "textDocument",
                     JsonVal::obj(vec![
                         ("uri", JsonVal::Str(doc_uri.clone())),
-                        ("languageId", JsonVal::Str("mupv".to_string())),
+                        ("languageId", JsonVal::Str("polly".to_string())),
                         ("version", JsonVal::Int(1)),
                         ("text", JsonVal::Str(doc_with_hole.to_string())),
                     ]),
@@ -767,7 +767,7 @@ theorem [IPV] hole_thm (b : Two) : band(b, tt) = b := by {
         JsonVal::obj(vec![
             ("jsonrpc", JsonVal::Str("2.0".to_string())),
             ("id", JsonVal::Int(99)),
-            ("method", JsonVal::Str("mupv/nonexistent".to_string())),
+            ("method", JsonVal::Str("polly/nonexistent".to_string())),
         ]),
     );
     let unk_resp = recv(&mut reader);
@@ -798,8 +798,8 @@ theorem [IPV] hole_thm (b : Two) : band(b, tt) = b := by {
         ]),
     );
     drop(writer);
-    let status = child.wait().expect("wait mupv lsp");
-    assert!(status.success(), "mupv lsp exited with {:?}", status.code());
+    let status = child.wait().expect("wait polly lsp");
+    assert!(status.success(), "polly lsp exited with {:?}", status.code());
 
     let _ = fs::remove_dir_all(&tmp);
 }

@@ -1,7 +1,7 @@
 {
-  "name": "mupv-vscode",
-  "displayName": "muPV Bounded Arithmetic",
-  "description": "Syntax highlighting, goal-hole diagnostics, Theorem 2.11 bound hover, and LSP integration for .mupv files",
+  "name": "polly-vscode",
+  "displayName": "Polly Proof Assistant (Bounded Arithmetic)",
+  "description": "Syntax highlighting, goal-hole diagnostics, Theorem 2.11 bound hover, and LSP integration for .polly files",
   "version": "0.1.0",
   "publisher": "typed-bounded-arithmetic",
   "engines": {
@@ -11,45 +11,45 @@
     "Programming Languages"
   ],
   "activationEvents": [
-    "onLanguage:mupv"
+    "onLanguage:polly"
   ],
   "main": "./extension.js",
   "contributes": {
     "languages": [
       {
-        "id": "mupv",
+        "id": "polly",
         "aliases": [
-          "muPV",
-          "mupv"
+          "Polly",
+          "polly"
         ],
         "extensions": [
-          ".mupv"
+          ".polly"
         ],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "mupv",
-        "scopeName": "source.mupv",
-        "path": "./syntaxes/mupv.tmLanguage.json"
+        "language": "polly",
+        "scopeName": "source.polly",
+        "path": "./syntaxes/polly.tmLanguage.json"
       }
     ],
     "configuration": {
-      "title": "muPV",
+      "title": "Polly",
       "properties": {
-        "mupv.executablePath": {
+        "polly.executablePath": {
           "type": "string",
-          "default": "mupv",
-          "description": "Path to the mupv binary."
+          "default": "polly",
+          "description": "Path to the polly binary."
         },
-        "mupv.includeDirs": {
+        "polly.includeDirs": {
           "type": "array",
           "items": {
             "type": "string"
           },
           "default": [],
-          "description": "Additional -I include directories passed to `mupv lsp`."
+          "description": "Additional -I include directories passed to `polly lsp`."
         }
       }
     }

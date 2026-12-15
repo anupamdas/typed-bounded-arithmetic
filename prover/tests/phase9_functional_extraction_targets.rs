@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mupv_prover::extract::{extract_module_code, extract_program_code, ExtractionMode, TargetLang};
-use mupv_prover::surface::{load_and_elaborate_mupv_file, parse_and_elaborate_mupv};
+use polly_prover::extract::{extract_module_code, extract_program_code, ExtractionMode, TargetLang};
+use polly_prover::surface::{load_and_elaborate_polly_file, parse_and_elaborate_polly};
 
 fn fresh_temp_dir(label: &str) -> PathBuf {
     let nanos = SystemTime::now()
@@ -17,7 +17,7 @@ fn fresh_temp_dir(label: &str) -> PathBuf {
         .expect("clock after epoch")
         .as_nanos();
     let dir = std::env::temp_dir().join(format!(
-        "mupv_phase9_{}_{}_{}",
+        "polly_phase9_{}_{}_{}",
         label,
         std::process::id(),
         nanos
@@ -32,7 +32,7 @@ fn examples_dir() -> PathBuf {
 
 fn with_big_stack<F: FnOnce() + Send + 'static>(f: F) {
     std::thread::Builder::new()
-        .name("mupv_phase9_big_stack".into())
+        .name("polly_phase9_big_stack".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(f)
         .expect("spawn big-stack test thread")
@@ -43,9 +43,9 @@ fn with_big_stack<F: FnOnce() + Send + 'static>(f: F) {
 #[test]
 fn live_ocaml_lisp_and_haskell_showcase_roundtrip() {
     with_big_stack(|| {
-    let src = include_str!("../examples/extraction_showcase.mupv");
+    let src = include_str!("../examples/extraction_showcase.polly");
     let (_mod, _entries, checked) =
-        parse_and_elaborate_mupv(src).expect("extraction_showcase.mupv must elaborate cleanly");
+        parse_and_elaborate_polly(src).expect("extraction_showcase.polly must elaborate cleanly");
 
     let ocaml_code = extract_module_code(
         "extraction_showcase",
@@ -80,13 +80,13 @@ fn live_ocaml_lisp_and_haskell_showcase_roundtrip() {
     let tmp = fresh_temp_dir("showcase");
 
     // ---- 1. OCaml (`ocamlc`) ----
-    let ml_lib = tmp.join("mupv_extract.ml");
+    let ml_lib = tmp.join("polly_extract.ml");
     let ml_driver = tmp.join("driver.ml");
     let ml_exe = tmp.join("showcase_ml.exe");
-    fs::write(&ml_lib, &ocaml_code).expect("write mupv_extract.ml");
+    fs::write(&ml_lib, &ocaml_code).expect("write polly_extract.ml");
 
     let ocaml_driver = r#"
-open Mupv_extract
+open Polly_extract
 
 let w2_head = function
   | VFold (VInr (VPair (h, _))) -> two_to_bool h
@@ -218,14 +218,14 @@ let () =
     assert!(String::from_utf8_lossy(&sbcl_run.stdout).contains("LISP_SHOWCASE_OK"));
 
     // ---- 3. Haskell (`ghc -Werror`) ----
-    let hs_lib = tmp.join("MupvExtract.hs");
+    let hs_lib = tmp.join("PollyExtract.hs");
     let hs_main = tmp.join("Main.hs");
     let hs_exe = tmp.join("showcase_hs");
-    fs::write(&hs_lib, &hs_code).expect("write MupvExtract.hs");
+    fs::write(&hs_lib, &hs_code).expect("write PollyExtract.hs");
     let haskell_driver = r#"module Main where
 
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import MupvExtract
+import PollyExtract
 
 w2Head :: Val -> Bool
 w2Head (VFold (VInr (VPair h _))) = twoToBool h == Just True
@@ -296,12 +296,12 @@ main = do
 #[test]
 fn section8_case_studies_functional_targets_roundtrip() {
     with_big_stack(|| {
-    let cook_prog = load_and_elaborate_mupv_file(&examples_dir().join("cook_levin_tseitin.mupv"), &[])
-        .expect("cook_levin_tseitin.mupv must load");
-    let kpt_prog = load_and_elaborate_mupv_file(&examples_dir().join("karp_lipton_kpt.mupv"), &[])
-        .expect("karp_lipton_kpt.mupv must load");
-    let lmc_prog = load_and_elaborate_mupv_file(&examples_dir().join("local_max_cut.mupv"), &[])
-        .expect("local_max_cut.mupv must load");
+    let cook_prog = load_and_elaborate_polly_file(&examples_dir().join("cook_levin_tseitin.polly"), &[])
+        .expect("cook_levin_tseitin.polly must load");
+    let kpt_prog = load_and_elaborate_polly_file(&examples_dir().join("karp_lipton_kpt.polly"), &[])
+        .expect("karp_lipton_kpt.polly must load");
+    let lmc_prog = load_and_elaborate_polly_file(&examples_dir().join("local_max_cut.polly"), &[])
+        .expect("local_max_cut.polly must load");
 
     let cases = [
         (
@@ -343,13 +343,13 @@ fn section8_case_studies_functional_targets_roundtrip() {
                 TargetLang::OCaml => {
                     let sub = tmp.join(format!("{}_ml", tag));
                     fs::create_dir_all(&sub).unwrap();
-                    let lib = sub.join("mupv_extract.ml");
+                    let lib = sub.join("polly_extract.ml");
                     let drv = sub.join("driver.ml");
                     let exe = sub.join("run.exe");
                     fs::write(&lib, &code).unwrap();
                     let drv_src = match tag {
                         "cook_levin" => r#"
-open Mupv_extract
+open Polly_extract
 let nil_v = VFold (VInl VUnit)
 let cons_v h t = VFold (VInr (VPair (h, t)))
 let w2_of xs = List.fold_right (fun b acc -> cons_v (bool_to_two b) acc) xs nil_v
@@ -363,7 +363,7 @@ let () =
   print_endline "SEC8_COOK_LEVIN_ML_OK"
 "#,
                         "karp_lipton" => r#"
-open Mupv_extract
+open Polly_extract
 let nil_v = VFold (VInl VUnit)
 let cons_v h t = VFold (VInr (VPair (h, t)))
 let lit idx b = VPair (nat_to_tally idx, bool_to_two b)
@@ -386,7 +386,7 @@ let () =
   print_endline "SEC8_KPT_ML_OK"
 "#,
                         "local_max_cut" => r#"
-open Mupv_extract
+open Polly_extract
 let nil_v = VFold (VInl VUnit)
 let cons_v h t = VFold (VInr (VPair (h, t)))
 let w2_bit0 = function
@@ -490,13 +490,13 @@ let () =
                 TargetLang::Haskell => {
                     let sub = tmp.join(format!("{}_hs", tag));
                     fs::create_dir_all(&sub).unwrap();
-                    let lib = sub.join("MupvExtract.hs");
+                    let lib = sub.join("PollyExtract.hs");
                     let main_hs = sub.join("Main.hs");
                     let exe = sub.join("run_hs");
                     fs::write(&lib, &code).unwrap();
                     let drv_src = match tag {
                         "cook_levin" => r#"module Main where
-import MupvExtract
+import PollyExtract
 nilV :: Val
 nilV = VFold (VInl VUnit)
 consV :: Val -> Val -> Val
@@ -513,7 +513,7 @@ main = do
 "#,
                         "karp_lipton" => r#"module Main where
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import MupvExtract
+import PollyExtract
 nilV :: Val
 nilV = VFold (VInl VUnit)
 consV :: Val -> Val -> Val
@@ -538,7 +538,7 @@ main = do
     else error "KPT SAT witness check failed"
 "#,
                         "local_max_cut" => r#"module Main where
-import MupvExtract
+import PollyExtract
 nilV :: Val
 nilV = VFold (VInl VUnit)
 consV :: Val -> Val -> Val
@@ -592,8 +592,8 @@ main = do
 
 #[test]
 fn cli_extract_functional_targets_and_reject_invalid() {
-    let bin = env!("CARGO_BIN_EXE_mupv");
-    let showcase = examples_dir().join("extraction_showcase.mupv");
+    let bin = env!("CARGO_BIN_EXE_polly");
+    let showcase = examples_dir().join("extraction_showcase.polly");
 
     for (flag, expected_marker) in [
         ("ocaml", "let extract_bnot_inverse"),
@@ -612,10 +612,10 @@ fn cli_extract_functional_targets_and_reject_invalid() {
             .arg("--target")
             .arg(flag)
             .output()
-            .unwrap_or_else(|e| panic!("spawn mupv --target {} failed: {}", flag, e));
+            .unwrap_or_else(|e| panic!("spawn polly --target {} failed: {}", flag, e));
         assert!(
             out.status.success(),
-            "mupv extract --target {} failed:\nstderr: {}",
+            "polly extract --target {} failed:\nstderr: {}",
             flag,
             String::from_utf8_lossy(&out.stderr)
         );
@@ -637,7 +637,7 @@ fn cli_extract_functional_targets_and_reject_invalid() {
         .arg("--target")
         .arg("unknown_lang")
         .output()
-        .expect("spawn mupv --target unknown_lang");
+        .expect("spawn polly --target unknown_lang");
     assert!(!bad.status.success(), "expected failure for unknown target");
     let err = String::from_utf8_lossy(&bad.stderr);
     assert!(

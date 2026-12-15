@@ -1,11 +1,11 @@
-use mupv_prover::format::parse_module;
-use mupv_prover::kernel::{
+use polly_prover::format::parse_module;
+use polly_prover::kernel::{
     check_module, def_ktm, emp_ktm, f_list, f_n1, infer_ktype, is_inhabited, kfm_bexists_prec,
     kfm_not, ktm_cons, ktm_ff, ktm_nat, ktm_nil, ktm_shift, ktm_succ, ktm_tt, ktm_zero_n1,
     sub_ind_fm, ty_list, ty_n1, ty_rose, ty_two, ty_w2, unfold_mu, Footprint, IndTier, KAxiom,
     KFm, KProof, KThmEntry, KTm, Mode, Ty,
 };
-use mupv_prover::semantics::{
+use polly_prover::semantics::{
     cost_poly, default_val, eval_cost, eval_delta0_fm, eval_ktm, eval_mpoly, nat_to_tally,
     size_poly, tally_to_nat, val_size,
 };

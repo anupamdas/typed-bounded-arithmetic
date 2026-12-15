@@ -5,18 +5,18 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
-use mupv_prover::extract::{
+use polly_prover::extract::{
     emit_target, eval_htm, extract_kpt_protocol, extract_pi2_witness, ExtractedArtifact, HVal,
     TargetLang,
 };
-use mupv_prover::format::{parse_module, print_module};
-use mupv_prover::kernel::{check_module, CheckedThm, Footprint, KProof};
-use mupv_prover::rocq_bridge::{
+use polly_prover::format::{parse_module, print_module};
+use polly_prover::kernel::{check_module, CheckedThm, Footprint, KProof};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, slice_module_by_names, verify_with_coqc,
 };
-use mupv_prover::semantics::{eval_delta0_fm, nat_to_tally, Val};
-use mupv_prover::surface::{
-    inspect_mupv_file, load_and_elaborate_mupv_file, parse_and_elaborate_mupv, LoadedProgram,
+use polly_prover::semantics::{eval_delta0_fm, nat_to_tally, Val};
+use polly_prover::surface::{
+    inspect_polly_file, load_and_elaborate_polly_file, parse_and_elaborate_polly, LoadedProgram,
 };
 
 static TMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -24,7 +24,7 @@ static TMP_ID: AtomicU64 = AtomicU64::new(0);
 fn unique_tmp_dir(tag: &str) -> PathBuf {
     let n = TMP_ID.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
-        "mupv_phase8_{}_{}_{}",
+        "polly_phase8_{}_{}_{}",
         tag,
         std::process::id(),
         n
@@ -49,9 +49,9 @@ where
 
 fn load_inline_with_stdlib(tag: &str, src: &str) -> Result<LoadedProgram, String> {
     let dir = unique_tmp_dir(tag);
-    let file = dir.join("test_mod.mupv");
+    let file = dir.join("test_mod.polly");
     fs::write(&file, src).map_err(|e| format!("failed to write temp module: {}", e))?;
-    let res = load_and_elaborate_mupv_file(&file, &[]);
+    let res = load_and_elaborate_polly_file(&file, &[]);
     let _ = fs::remove_dir_all(&dir);
     res
 }
@@ -102,10 +102,10 @@ fn cached_dls() -> &'static LoadedProgram {
     CELL.get_or_init(|| {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("examples")
-            .join("dyadic_local_search.mupv");
+            .join("dyadic_local_search.polly");
         with_large_stack(move || {
-            load_and_elaborate_mupv_file(&path, &[])
-                .expect("dyadic_local_search.mupv must load and check")
+            load_and_elaborate_polly_file(&path, &[])
+                .expect("dyadic_local_search.polly must load and check")
         })
     })
 }
@@ -145,9 +145,9 @@ fn proof_contains_lem(p: &KProof) -> bool {
 #[test]
 fn commutative_ir_optimizer_eliminates_dead_counterexamples() {
     with_large_stack(|| {
-        let src = include_str!("../examples/extraction_showcase.mupv");
+        let src = include_str!("../examples/extraction_showcase.polly");
         let (_mod_name, _entries, checked) =
-            parse_and_elaborate_mupv(src).expect("extraction_showcase.mupv must elaborate");
+            parse_and_elaborate_polly(src).expect("extraction_showcase.polly must elaborate");
 
         let bnot_idx = find_thm_idx(&checked, "bnot_inverse");
         let bnot_res =
@@ -345,9 +345,9 @@ theorem [IPV] by_cases_rose_wit (r : RoseTwo) :
 fn stdlib_dyadic_and_dyadic_local_search_oracles_and_coqc() {
     with_large_stack(|| {
         let root_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let dy_path = root_dir.join("stdlib").join("dyadic.mupv");
-        let dy_mod = load_and_elaborate_mupv_file(&dy_path, &[])
-            .expect("prover/stdlib/dyadic.mupv must load and check");
+        let dy_path = root_dir.join("stdlib").join("dyadic.polly");
+        let dy_mod = load_and_elaborate_polly_file(&dy_path, &[])
+            .expect("prover/stdlib/dyadic.polly must load and check");
         for thm in &dy_mod.checked[dy_mod.root_start_idx..] {
             assert_eq!(
                 thm.actual_footprint,
@@ -382,8 +382,8 @@ fn stdlib_dyadic_and_dyadic_local_search_oracles_and_coqc() {
             );
         }
 
-        let dls_path = root_dir.join("examples").join("dyadic_local_search.mupv");
-        let report = inspect_mupv_file(&dls_path, &[]).expect("inspect dyadic_local_search.mupv");
+        let dls_path = root_dir.join("examples").join("dyadic_local_search.polly");
+        let report = inspect_polly_file(&dls_path, &[]).expect("inspect dyadic_local_search.polly");
         assert!(
             report.errors.is_empty(),
             "unexpected inspect errors: {:?}",
@@ -572,7 +572,7 @@ theorem [IPV] bad_u (n : N1) : (forall (x : N1), x = x) \/ ~(forall (x : N1), x 
   delta0_lem
 }
 "#;
-        let err_u = parse_and_elaborate_mupv(bad_unbounded)
+        let err_u = parse_and_elaborate_polly(bad_unbounded)
             .expect_err("delta0_lem must reject unbounded quantifiers");
         assert!(
             err_u.message.contains("Delta^sub_0") || err_u.message.contains("by_lem"),
@@ -590,7 +590,7 @@ theorem [IPV] bad_nb (w : W2) : (exists (x : W2 <=_norm w), x = w) \/ ~(exists (
   }
 }
 "#;
-        let err_nb = parse_and_elaborate_mupv(bad_norm_bnd)
+        let err_nb = parse_and_elaborate_polly(bad_norm_bnd)
             .expect_err("by_cases must reject norm-bounded quantifiers");
         assert!(
             err_nb.message.contains("Delta^sub_0"),
@@ -605,7 +605,7 @@ theorem [IPV] bad_s (w : W2) : w = w \/ w = w := by {
   delta0_lem
 }
 "#;
-        let err_s = parse_and_elaborate_mupv(bad_shape)
+        let err_s = parse_and_elaborate_polly(bad_shape)
             .expect_err("delta0_lem must reject goals not of form phi \\/ ~phi");
         assert!(
             err_s.message.contains("phi \\/ ~phi") || err_s.message.contains("expects"),
@@ -640,7 +640,7 @@ theorem [IS22] pi2_leaks_tier2 (n : N1) : (exists (y : N1), y = y) := by {
   refl
 }
 "#;
-        let (_m, _e, checked_leak) = parse_and_elaborate_mupv(pi2_via_tier2)
+        let (_m, _e, checked_leak) = parse_and_elaborate_polly(pi2_via_tier2)
             .expect("pi2_via_tier2_mod must pass Layer 1 checking");
         let leak_idx = find_thm_idx(&checked_leak, "pi2_leaks_tier2");
         assert_eq!(checked_leak[leak_idx].actual_footprint, Footprint::mu_isi2(2));

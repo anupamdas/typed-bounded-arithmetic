@@ -1,4 +1,4 @@
-//! Library root for `mupv-prover`: trusted kernel, standard-model semantics,
+//! Library root for `polly-prover`: trusted kernel, standard-model semantics,
 //! Cobham polynomial complexity bounds, S-expression interchange, and Rocq bridge.
 
 pub mod extract;

@@ -1,4 +1,4 @@
-//! Lexical analyzer with line/column spans for `.mupv` surface syntax.
+//! Lexical analyzer with line/column spans for `.polly` surface syntax.
 
 use std::fmt;
 

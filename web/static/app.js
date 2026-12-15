@@ -1,4 +1,4 @@
-const SCRATCH_TEMPLATE = `// Scratch .mupv module checked inside client-side WASM Layer 1 Kernel.
+const SCRATCH_TEMPLATE = `// Scratch .polly module checked inside client-side WASM Layer 1 Kernel.
 module scratch_module
 
 import std.bool
@@ -162,7 +162,7 @@ const TOKEN_RE = new RegExp(
   "g"
 );
 
-function highlightMupv(text) {
+function highlightPolly(text) {
   let out = "";
   let lastIdx = 0;
   TOKEN_RE.lastIndex = 0;
@@ -199,7 +199,7 @@ function footprintClass(fp) {
     .trim()
     .toLowerCase();
   if (s === "ipv" || s === "muipv" || s.includes("(intuitionistic, delta0)")) return "fp-ipv";
-  if (s === "pv" || s === "mupv") return "fp-pv";
+  if (s === "pv" || s === "polly") return "fp-pv";
   if (s.startsWith("is") || s.startsWith("muis") || s.includes("intuitionistic")) return "fp-isi2";
   if (/^(mu)?s([0-9]*_?2|2)/.test(s) || s.includes("classical")) return "fp-si2";
   return "";
@@ -215,7 +215,7 @@ function makeBadgeEl(text) {
 /* ---- Editor Gutter, Scroll Sync, and Cursor ---- */
 function renderEditorHighlightAndGutter() {
   const text = els.sourceEditor.value;
-  els.editorHighlightCode.innerHTML = highlightMupv(text);
+  els.editorHighlightCode.innerHTML = highlightPolly(text);
 
   const lines = text.split("\n");
   const errLines = new Set((STATE.lastReport?.errors || []).map((e) => e.span?.line).filter(Boolean));
@@ -295,7 +295,7 @@ function updateCursorAndHover() {
     try {
       const { result } = await rpcCall("hover", {
         source: src,
-        uri: "file:///studio.mupv",
+        uri: "file:///studio.polly",
         line: line0,
         character: char0,
       });
@@ -382,7 +382,7 @@ function renderGuideAndPresets() {
   const entry = getActiveEntry();
   if (!entry) {
     els.guideSection.textContent = "Scratch";
-    els.guideTitle.textContent = "Custom .mupv Scratch Module";
+    els.guideTitle.textContent = "Custom .polly Scratch Module";
     els.guideFootprints.innerHTML = "";
     els.guideFootprints.appendChild(makeBadgeEl("[IPV]"));
     els.guideSummary.textContent =
@@ -494,7 +494,7 @@ function loadScratchModule() {
   STATE.activeSource = SCRATCH_TEMPLATE;
   STATE.isDirty = false;
   STATE.lastReport = null;
-  els.editorFilename.textContent = "scratch_module.mupv";
+  els.editorFilename.textContent = "scratch_module.polly";
   els.dirtyIndicator.classList.add("hidden");
   els.btnResetSource.classList.add("hidden");
   els.sourceEditor.value = SCRATCH_TEMPLATE;
@@ -516,7 +516,7 @@ async function verifyCurrentSource() {
   try {
     const { result, elapsedMs } = await rpcCall("inspect", {
       source,
-      uri: "file:///studio.mupv",
+      uri: "file:///studio.polly",
     });
     if (seq !== STATE.pendingVerifySeq) return;
     STATE.lastReport = result;
@@ -906,7 +906,7 @@ function toggleTheme() {
   const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
   html.setAttribute("data-theme", next);
   els.themeLabel.textContent = next === "dark" ? "Light" : "Dark";
-  localStorage.setItem("mupv_theme", next);
+  localStorage.setItem("polly_theme", next);
 }
 
 /* ---- Event Wiring ---- */
@@ -943,7 +943,7 @@ function wireEvents() {
   });
 
   els.btnDownloadSource.addEventListener("click", () => {
-    downloadText(els.editorFilename.textContent || "module.mupv", els.sourceEditor.value);
+    downloadText(els.editorFilename.textContent || "module.polly", els.sourceEditor.value);
   });
 
   els.sourceEditor.addEventListener("input", () => {
@@ -1007,7 +1007,7 @@ function wireEvents() {
 
 /* ---- Boot Sequence ---- */
 async function boot() {
-  const savedTheme = localStorage.getItem("mupv_theme");
+  const savedTheme = localStorage.getItem("polly_theme");
   if (savedTheme === "dark" || savedTheme === "light") {
     document.documentElement.setAttribute("data-theme", savedTheme);
     els.themeLabel.textContent = savedTheme === "dark" ? "Light" : "Dark";

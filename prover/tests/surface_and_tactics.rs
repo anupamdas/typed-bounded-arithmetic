@@ -1,12 +1,12 @@
-use mupv_prover::format::{parse_module, print_module};
-use mupv_prover::kernel::{check_module, ty_n1, Footprint};
-use mupv_prover::rocq_bridge::{
+use polly_prover::format::{parse_module, print_module};
+use polly_prover::kernel::{check_module, ty_n1, Footprint};
+use polly_prover::rocq_bridge::{
     default_rocq_theories_dir, export_module_to_rocq, verify_with_coqc,
 };
-use mupv_prover::semantics::{
+use polly_prover::semantics::{
     cost_poly, eval_cost, eval_ktm, eval_mpoly, size_poly, tally_to_nat, val_size,
 };
-use mupv_prover::surface::{parse_and_elaborate_expr, parse_and_elaborate_mupv};
+use polly_prover::surface::{parse_and_elaborate_expr, parse_and_elaborate_polly};
 
 fn with_large_stack<F, T>(f: F) -> T
 where
@@ -24,9 +24,9 @@ where
 #[test]
 fn elaborate_and_roundtrip_tally_arith() {
     with_large_stack(|| {
-        let src = include_str!("../examples/tally_arith.mupv");
+        let src = include_str!("../examples/tally_arith.polly");
         let (mod_name, entries, checked) =
-            parse_and_elaborate_mupv(src).expect("tally_arith.mupv must elaborate and check");
+            parse_and_elaborate_polly(src).expect("tally_arith.polly must elaborate and check");
         assert_eq!(mod_name, "tally_arith");
         assert_eq!(checked.len(), 7);
         for thm in &checked {
@@ -66,9 +66,9 @@ fn elaborate_and_roundtrip_tally_arith() {
 #[test]
 fn elaborate_and_roundtrip_inductive_and_ph() {
     with_large_stack(|| {
-        let src = include_str!("../examples/inductive_and_ph.mupv");
+        let src = include_str!("../examples/inductive_and_ph.polly");
         let (mod_name, entries, checked) =
-            parse_and_elaborate_mupv(src).expect("inductive_and_ph.mupv must elaborate and check");
+            parse_and_elaborate_polly(src).expect("inductive_and_ph.polly must elaborate and check");
         assert_eq!(mod_name, "inductive_and_ph");
         assert_eq!(checked.len(), 7);
 
@@ -133,7 +133,7 @@ fn surface_expr_eval_and_cobham_bounds() {
 #[test]
 fn reject_surface_and_tactic_errors() {
     // 1. Unbound variable reports a non-zero source Span.
-    let err_unbound = parse_and_elaborate_mupv(
+    let err_unbound = parse_and_elaborate_polly(
         r#"
 module bad_unbound
 theorem [IPV] t (n : N1) : n = m := by { refl }
@@ -144,7 +144,7 @@ theorem [IPV] t (n : N1) : n = m := by { refl }
     assert!(err_unbound.span.col >= 1);
 
     // 2. Type mismatch in term/equality is rejected.
-    let err_ty = parse_and_elaborate_mupv(
+    let err_ty = parse_and_elaborate_polly(
         r#"
 module bad_ty
 theorem [IPV] t (n : N1) : n = tt := by { refl }
@@ -154,7 +154,7 @@ theorem [IPV] t (n : N1) : n = tt := by { refl }
     assert!(err_ty.span.line >= 3);
 
     // 3. `rw` when pattern does not occur in goal is rejected.
-    let err_rw = parse_and_elaborate_mupv(
+    let err_rw = parse_and_elaborate_polly(
         r#"
 module bad_rw
 theorem [IPV] t (n : N1) : n = n := by {
@@ -172,7 +172,7 @@ theorem [IPV] t (n : N1) : n = n := by {
     );
 
     // 4. `by_lem` inside a theorem with `[muIPV]` budget is rejected.
-    let err_lem = parse_and_elaborate_mupv(
+    let err_lem = parse_and_elaborate_polly(
         r#"
 module bad_lem
 theorem [IPV] t (n : N1) : n = 0 \/ n != 0 := by {
@@ -187,7 +187,7 @@ theorem [IPV] t (n : N1) : n = 0 \/ n != 0 := by {
     assert!(err_lem.message.contains("footprint") || err_lem.message.contains("budget"));
 
     // 5. `n1_ind` on an unbounded existential over W2 is rejected even under [muS2(1)].
-    let err_unbounded = parse_and_elaborate_mupv(
+    let err_unbounded = parse_and_elaborate_polly(
         r#"
 module bad_unbounded
 theorem [S12] t (n : N1) : exists (w : W2), n = n := by {
@@ -210,7 +210,7 @@ theorem [S12] t (n : N1) : exists (w : W2), n = n := by {
     );
 
     // 6. Non-positive implication inside `n1_ind` under `[muIS2(1)]` budget is rejected.
-    let err_nonpos = parse_and_elaborate_mupv(
+    let err_nonpos = parse_and_elaborate_polly(
         r#"
 module bad_nonpos
 theorem [IS12] t (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by {
@@ -234,7 +234,7 @@ theorem [IS12] t (n : N1) : ((exists (m : N1 <=_norm n), m = 0) -> 0 = 0) := by 
 
 #[test]
 fn prefix_theory_tags_and_s2_hierarchy() {
-    use mupv_prover::surface::{inspect_mupv_str, STheoryBudget};
+    use polly_prover::surface::{inspect_polly_str, STheoryBudget};
 
     with_large_stack(|| {
         // 1. Positive suite: [IPV], [PV], lemma [IS12], [S12], [IS22], [S22], [IS2], [S2], omitted tag.
@@ -296,7 +296,7 @@ theorem [S2] t_s2_classical_tier2 (n : N1) :
 theorem t_inferred (n : N1) : n = n := by { refl }
 "#;
 
-        let report = inspect_mupv_str("<theory_syntax_suite>", ok_src, &[]);
+        let report = inspect_polly_str("<theory_syntax_suite>", ok_src, &[]);
         assert!(
             report.errors.is_empty(),
             "unexpected inspection errors: {:#?}",
@@ -329,11 +329,11 @@ theorem t_inferred (n : N1) : n = n := by { refl }
         assert_eq!(find_thm("t_inferred").exported_theory, STheoryBudget::ipv());
 
         let (_, _, checked) =
-            parse_and_elaborate_mupv(ok_src).expect("positive theory suite must check");
+            parse_and_elaborate_polly(ok_src).expect("positive theory suite must check");
         assert_eq!(checked.len(), 9);
 
         // 2. [IS2] must reject classical `by_lem` and calls to `[PV]` or `[S2]` lemmas.
-        let is2_lem_err = parse_and_elaborate_mupv(
+        let is2_lem_err = parse_and_elaborate_polly(
             r#"
 module bad_is2_lem
 theorem [IS2] bad (n : N1) : n = 0 \/ n != 0 := by {
@@ -347,7 +347,7 @@ theorem [IS2] bad (n : N1) : n = 0 \/ n != 0 := by {
         .expect_err("[IS2] must reject classical by_lem");
         assert!(is2_lem_err.message.contains("budget") || is2_lem_err.message.contains("PV"));
 
-        let is2_calls_pv = parse_and_elaborate_mupv(
+        let is2_calls_pv = parse_and_elaborate_polly(
             r#"
 module bad_is2_calls_pv
 lemma [PV] cl (n : N1) : n = 0 \/ n != 0 := by {
@@ -359,7 +359,7 @@ theorem [IS2] bad (n : N1) : n = 0 \/ n != 0 := by { exact cl(n) }
         .expect_err("[IS2] must reject calling a [PV] lemma");
         assert!(is2_calls_pv.message.contains("budget"));
 
-        let is2_calls_s2 = parse_and_elaborate_mupv(
+        let is2_calls_s2 = parse_and_elaborate_polly(
             r#"
 module bad_is2_calls_s2
 lemma [S2] cs2 : 0 = 0 := by { refl }
@@ -376,7 +376,7 @@ theorem [IS2] bad : 0 = 0 := by { exact cs2 }
             "module b3\nlemma [IS2] lis2 : 0 = 0 := by { refl }\ntheorem [IS12] t : 0 = 0 := by { exact lis2 }\n",
             "module b4\nlemma [IS2] lis2 : 0 = 0 := by { refl }\ntheorem [IPV] t : 0 = 0 := by { exact lis2 }\n",
         ] {
-            let err = parse_and_elaborate_mupv(bad_caller)
+            let err = parse_and_elaborate_polly(bad_caller)
                 .expect_err("finite tier must reject calling union [S2]/[IS2] lemma");
             assert!(
                 err.message.contains("budget") || err.message.contains("S2") || err.message.contains("IS2"),
@@ -386,7 +386,7 @@ theorem [IS2] bad : 0 = 0 := by { exact cs2 }
         }
 
         // 4. Reject trailing theory tag placement `theorem t : 0 = 0 [IPV] := ...`.
-        let err_trailing = parse_and_elaborate_mupv(
+        let err_trailing = parse_and_elaborate_polly(
             "module bad_trail\ntheorem t : 0 = 0 [IPV] := by { refl }\n",
         )
         .expect_err("trailing [IPV] after goal must be rejected");
@@ -402,7 +402,7 @@ theorem [IS2] bad : 0 = 0 := by { exact cs2 }
             ("module bad_p2\ntheorem [IS2(1)] t : 0 = 0 := by { refl }\n", "[IS12]"),
             ("module bad_p3\ntheorem [muS2(1)] t : 0 = 0 := by { refl }\n", "[S12]"),
         ] {
-            let err = parse_and_elaborate_mupv(src)
+            let err = parse_and_elaborate_polly(src)
                 .expect_err("parenthesized S2(1)/IS2(1) must be rejected");
             assert!(
                 err.message.contains(needle),
