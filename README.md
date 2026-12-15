@@ -1,4 +1,4 @@
-# Bounded Arithmetic with Algebraic and Inductive Data Types
+# Bounded Arithmetic with Types
 
 A research monograph, axiom-free Rocq mechanisation, **Polly**, a **standalone zero-dependency Rust proof assistant & program extractor (`polly`)**, and a **client-side WebAssembly browser workbench** for Cook's $\mathsf{PV}$ and its bounded-arithmetic hierarchy in multi-sorted first-order logic over positive inductive datatypes ($\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, $\mu\mathsf{S}^i_2$, $\mu\mathsf{IT}^i_2$, $\mu\mathsf{T}^i_2$).
 
