@@ -1,0 +1,74 @@
+module exp2_s4_1
+
+def triple (q : N1) : N1 := (q + q) + q
+
+theorem [IPV] triple_succ (q : N1) :
+  triple(succ(q)) = succ(succ(succ(triple(q)))) := by {
+  n1_ring
+}
+
+theorem [IPV] n1_le_add_r (a : N1) (b : N1) :
+  a <=_norm a + b := by {
+  n1_ind b {
+    zero =>
+      have h0 : a + 0 = a := by { n1_ring };
+      rw h0;
+      sub_auto
+    | succ k ih =>
+      have hs : a + succ(k) = succ(a + k) := by { n1_ring };
+      rw hs;
+      trans_sub |a + k| { exact ih } { sub_auto }
+  }
+}
+
+theorem [IPV] norm_le_triple (x : N1) :
+  x <=_norm triple(x) := by {
+  trans_sub |x + x| {
+    exact n1_le_add_r(x, x)
+  } {
+    exact n1_le_add_r(x + x, x)
+  }
+}
+
+theorem [IS12] div3_exists (n : N1) :
+  exists (q : N1 <=_norm n),
+    n = triple(q) \/ (n = succ(triple(q)) \/ n = succ(succ(triple(q)))) := by {
+  n1_ind n {
+    zero =>
+      bexists 0 { sub_auto } { left; decide }
+    | succ k ih =>
+      bcases_exists ih { (q, hqb, hq) =>
+        cases_or hq {
+          h0 =>
+            bexists q {
+              trans_sub |k| { exact hqb } { sub_auto }
+            } {
+              right; left; cong (x => succ(x)) h0
+            }
+          | h12 =>
+            cases_or h12 {
+              h1 =>
+                bexists q {
+                  trans_sub |k| { exact hqb } { sub_auto }
+                } {
+                  right; right; cong (x => succ(x)) h1
+                }
+              | h2 =>
+                have hs : succ(k) = triple(succ(q)) := by {
+                  trans succ(succ(succ(triple(q)))) {
+                    cong (x => succ(x)) h2
+                  } {
+                    sym; exact triple_succ(q)
+                  }
+                };
+                bexists succ(q) {
+                  rw hs;
+                  exact norm_le_triple(succ(q))
+                } {
+                  left; exact hs
+                }
+            }
+        }
+      }
+  }
+}

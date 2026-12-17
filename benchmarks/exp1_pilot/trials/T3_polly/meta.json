@@ -1,0 +1,8 @@
+{
+  "trial_id": "T3_polly",
+  "task": "T3",
+  "system": "polly",
+  "allow_polly_tools": true,
+  "solution_file": "solution.polly",
+  "ref_file": "refs/ref_polly.md"
+}

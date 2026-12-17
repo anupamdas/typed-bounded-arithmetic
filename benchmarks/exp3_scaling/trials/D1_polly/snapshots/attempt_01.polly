@@ -1,0 +1,36 @@
+module exp3_d1
+
+def neg_bit (b : Two) : Two :=
+  case b { inl u => tt | inr u => ff }
+
+rec def neg_bits (w : W2) : W2 bounded_by w :=
+  match w {
+    nil => nil[Two]
+  | cons b t rec => cons(neg_bit(b), rec)
+  }
+
+theorem [IPV] neg_bit_idem (b : Two) : neg_bit(neg_bit(b)) = b := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      simp_eq
+  | inr u =>
+      rw ax_d1_one(u)
+      simp_eq
+  }
+}
+
+theorem [IPV] d1_comp (w : W2) : neg_bits(neg_bits(w)) = w := by {
+  list_ind w {
+    nil =>
+      rw neg_bits_nil
+      rw neg_bits_nil
+      refl
+  | cons b t ih =>
+      rw neg_bits_cons(b, t)
+      rw neg_bits_cons(neg_bit(b), neg_bits(t))
+      rw neg_bit_idem(b)
+      rw ih
+      refl
+  }
+}

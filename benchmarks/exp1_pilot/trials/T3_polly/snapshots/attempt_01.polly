@@ -1,0 +1,35 @@
+module has_tt_solution
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+def band (a : Two) (b : Two) : Two := case a { inl u => ff | inr u => b }
+def bor (a : Two) (b : Two) : Two := case a { inl u => b | inr u => tt }
+
+rec def has_tt (w : W2) : Two :=
+  match w {
+    nil => ff
+    | cons h t rec => bor(h, rec)
+  }
+
+theorem [PV] has_tt_kpt (w_def : W2) (mask : Two) :
+  exists (w : W2), forall (w_star : W2),
+    band(mask, has_tt(w_star)) = tt -> band(mask, has_tt(w)) = tt := by {
+  by_lem (exists (w_good : W2), band(mask, has_tt(w_good)) = tt) {
+    hex =>
+      cases_exists hex { (wg, hwg) =>
+        exists wg;
+        intro w_star;
+        intro _;
+        exact hwg
+      }
+    | hno =>
+      exists w_def;
+      intro w_star;
+      intro hws;
+      exfalso;
+      have hex : exists (w_good : W2), band(mask, has_tt(w_good)) = tt := by {
+        exists w_star;
+        exact hws
+      };
+      contradiction
+  }
+}

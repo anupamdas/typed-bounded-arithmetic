@@ -1,0 +1,27 @@
+module exp2_s3_1
+
+rec def zero_count (w : W2) : N1 bounded_by w :=
+  match w {
+    nil => 0
+  | cons b rest rec => case b { inl u => succ(rec) | inr v => rec }
+  }
+
+theorem [PV] zero_count_hit_kpt (target : N1) (fallback : W2)
+  : exists (y : W2), forall (z : W2), zero_count(z) = target -> zero_count(y) = target := by {
+  by_lem (exists (w : W2), zero_count(w) = target) {
+    hp =>
+      cases_exists hp { (w, hw) =>
+        exists w;
+        intros z hz;
+        exact hw
+      }
+  | hn =>
+      exists fallback;
+      intros z hz;
+      have hex : exists (w : W2), zero_count(w) = target := by {
+        exists z;
+        exact hz
+      };
+      contradiction
+  }
+}

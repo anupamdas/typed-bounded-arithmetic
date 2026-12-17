@@ -1,0 +1,48 @@
+module exp2_s2_1
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+def band (a : Two) (b : Two) : Two := case a { inl u => ff | inr u => b }
+def bxor (a : Two) (b : Two) : Two := case a { inl u => b | inr u => bnot(b) }
+
+rec def word_parity (w : W2) : Two :=
+  match w {
+    nil => ff
+  | cons b rest rec => bxor(b, rec)
+  }
+
+rec def mask_bits (m : Two) (w : W2) : W2 bounded_by w :=
+  match w {
+    nil => nil[Two]
+  | cons b rest rec => cons(band(m, b), rec)
+  }
+
+theorem [IPV] band_ff_r (m : Two) : ff = band(m, ff) := by {
+  cases_sum m {
+    inl u => simp_eq
+  | inr u => simp_eq
+  }
+}
+
+theorem [IPV] band_bxor_distrib (m : Two) (a : Two) (b : Two) :
+  bxor(band(m, a), band(m, b)) = band(m, bxor(a, b)) := by {
+  cases_sum m {
+    inl u => simp_eq
+  | inr u => simp_eq
+  }
+}
+
+theorem [IPV] word_parity_mask (m : Two) (w : W2) :
+  word_parity(mask_bits(m, w)) = band(m, word_parity(w)) := by {
+  list_ind w {
+    nil =>
+      rw mask_bits_nil(m)
+      rw word_parity_nil()
+      exact band_ff_r(m)
+  | cons b rest ih =>
+      rw mask_bits_cons(m, b, rest)
+      rw word_parity_cons(band(m, b), mask_bits(m, rest))
+      rw ih
+      rw word_parity_cons(b, rest)
+      exact band_bxor_distrib(m, b, word_parity(rest))
+  }
+}

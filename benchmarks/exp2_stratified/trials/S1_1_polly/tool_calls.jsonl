@@ -1,0 +1,3 @@
+{"ts": 1797513476.3046494, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 6.15, "draft_tokens_o200k": 328, "draft_tokens_cl100k": 323, "output_tokens_o200k": 991, "output_tokens_cl100k": 991}
+{"ts": 1797513485.842503, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.32, "draft_tokens_o200k": 350, "draft_tokens_cl100k": 345, "output_tokens_o200k": 58, "output_tokens_cl100k": 58}
+{"ts": 1797513495.4951713, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 7.23, "draft_tokens_o200k": 374, "draft_tokens_cl100k": 369, "output_tokens_o200k": 410, "output_tokens_cl100k": 410}

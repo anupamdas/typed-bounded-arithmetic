@@ -1,0 +1,47 @@
+import MuPVLean
+open MuPVLean
+
+#print Ty
+#print KTm
+#print KFm
+#print KAxiom
+#print KProof
+#print KThmEntry
+#print Footprint
+#print NDPrv
+#check ModuleValid
+#check checkModule
+#check checkSingle_sound
+#check checkModule_sound
+#check mkEqSym
+#check mkEqTrans
+#check mkCong
+#check mkPureTreeInd
+#check mkN1Ind
+#check mkTwoCases
+#check mkSumCases
+#check mkSubReflOfTy
+#check ndInstArgs
+#check ndFromNil
+#check fPureTree
+#check tyPureTree
+#check ktmLeaf
+#check ktmNode
+#check fN1
+#check tyN1
+#check ktmZeroN1
+#check ktmSucc
+#check ktmShift
+#check kfmShift
+#check ktmSubst
+#check kfmSubst
+#check scons
+#check n1_add_zero_r
+#check n1_add_succ_r
+#check n1_add_comm
+#check n1_le_succ
+#check n1_le_zero
+#check n1_le_trans
+#check n1_succ_le_mono
+
+def _probe : Unit := (0 : Nat)

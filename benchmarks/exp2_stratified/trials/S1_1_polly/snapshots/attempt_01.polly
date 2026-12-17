@@ -1,0 +1,42 @@
+module exp2_s1_1
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+
+def mux2 (sel : Two) (x : Two) (y : Two) : Two := case sel { inl u => x | inr u => y }
+
+theorem [IPV] mux2_ff (x : Two) (y : Two) : mux2(ff, x, y) = x := by {
+  simp
+  refl
+}
+
+theorem [IPV] mux2_tt (x : Two) (y : Two) : mux2(tt, x, y) = y := by {
+  simp
+  refl
+}
+
+theorem [IPV] mux2_idempotent (sel : Two) (x : Two) : mux2(sel, x, x) = x := by {
+  cases_sum sel {
+    inl u => simp
+             refl
+  | inr u => simp
+             refl
+  }
+}
+
+theorem [IPV] mux2_neg_sel (sel : Two) (x : Two) (y : Two) : mux2(bnot(sel), x, y) = mux2(sel, y, x) := by {
+  cases_sum sel {
+    inl u => simp
+             refl
+  | inr u => simp
+             refl
+  }
+}
+
+theorem [IPV] mux2_distrib_not (sel : Two) (x : Two) (y : Two) : bnot(mux2(sel, x, y)) = mux2(sel, bnot(x), bnot(y)) := by {
+  cases_sum sel {
+    inl u => simp
+             refl
+  | inr u => simp
+             refl
+  }
+}

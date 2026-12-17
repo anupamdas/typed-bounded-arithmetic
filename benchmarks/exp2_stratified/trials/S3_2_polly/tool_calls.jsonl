@@ -1,0 +1,10 @@
+{"ts": 1797516689.3011487, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.47, "draft_tokens_o200k": 284, "draft_tokens_cl100k": 286, "output_tokens_o200k": 41, "output_tokens_cl100k": 41}
+{"ts": 1797516703.1067197, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 387.55, "draft_tokens_o200k": 176, "draft_tokens_cl100k": 175, "output_tokens_o200k": 386, "output_tokens_cl100k": 384}
+{"ts": 1797516716.2618678, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 399.53, "draft_tokens_o200k": 212, "draft_tokens_cl100k": 211, "output_tokens_o200k": 614, "output_tokens_cl100k": 612}
+{"ts": 1797516724.0463395, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 4.84, "draft_tokens_o200k": 281, "draft_tokens_cl100k": 282, "output_tokens_o200k": 41, "output_tokens_cl100k": 41}
+{"ts": 1797516737.0734124, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 392.63, "draft_tokens_o200k": 190, "draft_tokens_cl100k": 189, "output_tokens_o200k": 391, "output_tokens_cl100k": 389}
+{"ts": 1797516749.5678344, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 4.96, "draft_tokens_o200k": 281, "draft_tokens_cl100k": 283, "output_tokens_o200k": 41, "output_tokens_cl100k": 41}
+{"ts": 1797516761.1992817, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.06, "draft_tokens_o200k": 289, "draft_tokens_cl100k": 291, "output_tokens_o200k": 41, "output_tokens_cl100k": 41}
+{"ts": 1797516775.4236135, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 399.54, "draft_tokens_o200k": 255, "draft_tokens_cl100k": 255, "output_tokens_o200k": 51, "output_tokens_cl100k": 52}
+{"ts": 1797516793.8361738, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 626.88, "draft_tokens_o200k": 260, "draft_tokens_cl100k": 259, "output_tokens_o200k": 838, "output_tokens_cl100k": 836}
+{"ts": 1797516810.5724258, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 1546.94, "draft_tokens_o200k": 278, "draft_tokens_cl100k": 280, "output_tokens_o200k": 241, "output_tokens_cl100k": 239}

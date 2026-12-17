@@ -1,0 +1,10 @@
+{
+  "trial_id": "S3_1_polly",
+  "experiment": "exp2_stratified_tiers",
+  "task": "S3_1",
+  "tier": 3,
+  "budget": "PV",
+  "system": "polly",
+  "solution_file": "solution.polly",
+  "allow_polly_tools": true
+}

@@ -1,0 +1,39 @@
+module exp2_s2_2
+
+def leaf : PureTree := in[PureTree](inl[One, PureTree * PureTree](unit))
+def node (l : PureTree) (r : PureTree) : PureTree :=
+  in[PureTree](inr[One, PureTree * PureTree]((l, r)))
+
+rec def prune_right (t : PureTree) : PureTree bounded_by (t, t) :=
+  match t { leaf => leaf | node l r rec_l rec_r => node(rec_l, leaf) }
+
+rec def left_depth (t : PureTree) : N1 bounded_by t :=
+  match t { leaf => 0 | node l r rec_l rec_r => succ(rec_l) }
+
+theorem [IPV] prune_right_idem (t : PureTree) : prune_right(prune_right(t)) = prune_right(t) := by {
+  tree_ind t {
+    leaf =>
+      rw prune_right_leaf()
+      rw prune_right_leaf()
+      refl
+  | node l r ihl ihr =>
+      rw prune_right_node(l, r)
+      rw prune_right_node(prune_right(l), leaf)
+      rw ihl
+      refl
+  }
+}
+
+theorem [IPV] left_depth_prune (t : PureTree) : left_depth(prune_right(t)) = left_depth(t) := by {
+  tree_ind t {
+    leaf =>
+      rw prune_right_leaf()
+      refl
+  | node l r ihl ihr =>
+      rw prune_right_node(l, r)
+      rw left_depth_node(prune_right(l), leaf)
+      rw left_depth_node(l, r)
+      rw ihl
+      refl
+  }
+}

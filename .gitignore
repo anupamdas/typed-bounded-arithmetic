@@ -42,3 +42,9 @@ rocq/.Makefile.coq.d
 # WebAssembly / Browser Studio build artifacts
 /web/dist/
 /web/wasm/target/
+
+# Benchmark build & Python caches
+/benchmarks/lean_env/.lake/
+/benchmarks/**/__pycache__/
+/benchmarks/**/.venv/
+/benchmarks/**/*.rlib

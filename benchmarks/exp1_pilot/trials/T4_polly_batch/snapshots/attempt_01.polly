@@ -1,0 +1,46 @@
+module solution
+
+rec def ones_count (w : W2) : N1 bounded_by w :=
+  match w {
+    nil => 0
+  | cons h t rec =>
+      case h {
+        inl u => rec
+      | inr v => succ(rec)
+      }
+  }
+
+theorem [IPV] ones_count_nil : ones_count(nil[Two]) = 0 := by {
+  simp
+}
+
+theorem [IPV] ones_count_cons_ff (w : W2) : ones_count(cons(ff, w)) = ones_count(w) := by {
+  rw ones_count_cons(ff, w)
+  simp
+}
+
+theorem [IPV] ones_count_cons_tt (w : W2) : ones_count(cons(tt, w)) = succ(ones_count(w)) := by {
+  rw ones_count_cons(tt, w)
+  simp
+}
+
+theorem [IS12] word_with_ones_exists (n : N1) : exists (w : W2 <=_norm ((n, n), n)), ones_count(w) = n := by {
+  n1_ind n {
+    zero =>
+      bexists nil[Two] {
+        decide
+      } {
+        exact ones_count_nil()
+      }
+  | succ k ih =>
+      bcases_exists ih { (w, hw_bnd, hw_eq) =>
+        bexists cons(tt, w) {
+          n1_linarith
+        } {
+          rw ones_count_cons_tt(w)
+          rw hw_eq
+          refl
+        }
+      }
+  }
+}

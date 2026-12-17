@@ -1,0 +1,6 @@
+{"ts": 1797505653.673258, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 4502.0, "draft_tokens_o200k": 486, "draft_tokens_cl100k": 481, "output_tokens_o200k": 2006, "output_tokens_cl100k": 1958}
+{"ts": 1797505664.2100453, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 4522.99, "draft_tokens_o200k": 486, "draft_tokens_cl100k": 481, "output_tokens_o200k": 2006, "output_tokens_cl100k": 1958}
+{"ts": 1797505681.2655551, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 211.43, "draft_tokens_o200k": 703, "draft_tokens_cl100k": 698, "output_tokens_o200k": 130, "output_tokens_cl100k": 130}
+{"ts": 1797505703.366948, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 544.29, "draft_tokens_o200k": 1228, "draft_tokens_cl100k": 1216, "output_tokens_o200k": 44, "output_tokens_cl100k": 44}
+{"ts": 1797505740.7348022, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 19468.35, "draft_tokens_o200k": 1210, "draft_tokens_cl100k": 1198, "output_tokens_o200k": 1997, "output_tokens_cl100k": 1952}
+{"ts": 1797505756.743726, "subcmd": "eval", "extra_args": ["--expr", "step_cost(keep_tt(dup_bits(neg_bits(false_run(3)))))"], "exit_code": 0, "tool_ms": 4279.84, "draft_tokens_o200k": 1210, "draft_tokens_cl100k": 1198, "output_tokens_o200k": 30, "output_tokens_cl100k": 29}

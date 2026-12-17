@@ -1,0 +1,77 @@
+module exp2_s1_2
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+def band (a : Two) (b : Two) : Two := case a { inl u => ff | inr u => b }
+def bor  (a : Two) (b : Two) : Two := case a { inl u => b | inr u => tt }
+def bxor (a : Two) (b : Two) : Two := case a { inl u => b | inr u => bnot(b) }
+
+def fa_sum (a : Two) (b : Two) (cin : Two) : Two := bxor(bxor(a, b), cin)
+def fa_carry (a : Two) (b : Two) (cin : Two) : Two := bor(band(a, b), band(cin, bxor(a, b)))
+
+theorem [IPV] fa_zero_cin (a : Two) : fa_sum(a, ff, ff) = a /\ fa_carry(a, ff, ff) = ff := by {
+  cases_sum a {
+    inl u => rw ax_d1_one(u); split { decide } { decide }
+  | inr v => rw ax_d1_one(v); split { decide } { decide }
+  }
+}
+
+theorem [IPV] fa_all_tt : fa_sum(tt, tt, tt) = tt /\ fa_carry(tt, tt, tt) = tt := by {
+  split { decide } { decide }
+}
+
+theorem [IPV] fa_comm_ab (a : Two) (b : Two) (cin : Two) : fa_sum(a, b, cin) = fa_sum(b, a, cin) /\ fa_carry(a, b, cin) = fa_carry(b, a, cin) := by {
+  cases_sum a {
+    inl ua => rw ax_d1_one(ua); cases_sum b {
+      inl ub => rw ax_d1_one(ub); split { simp; refl } { simp; refl }
+    | inr vb => rw ax_d1_one(vb); cases_sum cin {
+        inl uc => rw ax_d1_one(uc); split { decide } { decide }
+      | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+      }
+    }
+  | inr va => rw ax_d1_one(va); cases_sum b {
+      inl ub => rw ax_d1_one(ub); cases_sum cin {
+        inl uc => rw ax_d1_one(uc); split { decide } { decide }
+      | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+      }
+    | inr vb => rw ax_d1_one(vb); split { simp; refl } { simp; refl }
+    }
+  }
+}
+
+theorem [IPV] fa_self_carry (a : Two) (cin : Two) : fa_sum(a, a, cin) = cin /\ fa_carry(a, a, cin) = a := by {
+  cases_sum a {
+    inl ua => rw ax_d1_one(ua); cases_sum cin {
+      inl uc => rw ax_d1_one(uc); split { decide } { decide }
+    | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+    }
+  | inr va => rw ax_d1_one(va); cases_sum cin {
+      inl uc => rw ax_d1_one(uc); split { decide } { decide }
+    | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+    }
+  }
+}
+
+theorem [IPV] fa_invert_all (a : Two) (b : Two) (cin : Two) : fa_sum(bnot(a), bnot(b), bnot(cin)) = bnot(fa_sum(a, b, cin)) /\ fa_carry(bnot(a), bnot(b), bnot(cin)) = bnot(fa_carry(a, b, cin)) := by {
+  cases_sum a {
+    inl ua => rw ax_d1_one(ua); cases_sum b {
+      inl ub => rw ax_d1_one(ub); cases_sum cin {
+        inl uc => rw ax_d1_one(uc); split { decide } { decide }
+      | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+      }
+    | inr vb => rw ax_d1_one(vb); cases_sum cin {
+        inl uc => rw ax_d1_one(uc); split { decide } { decide }
+      | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+      }
+    }
+  | inr va => rw ax_d1_one(va); cases_sum b {
+      inl ub => rw ax_d1_one(ub); cases_sum cin {
+        inl uc => rw ax_d1_one(uc); split { decide } { decide }
+      | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+      }
+    | inr vb => rw ax_d1_one(vb); cases_sum cin {
+        inl uc => rw ax_d1_one(uc); split { decide } { decide }
+      | inr vc => rw ax_d1_one(vc); split { decide } { decide }
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "trial_id": "D1_rocq",
+  "experiment": "exp3_composition_depth",
+  "task": "D1",
+  "depth": 1,
+  "system": "rocq",
+  "solution_file": "Solution.v",
+  "allow_polly_tools": false,
+  "budget": "IPV"
+}

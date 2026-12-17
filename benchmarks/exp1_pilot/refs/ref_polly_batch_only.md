@@ -1,0 +1,58 @@
+# Polly (Layer 2 & 3) Proof Assistant Quick Reference (Batch Mode)
+
+Use **no `import` statements** in your file (all primitives below are built-in). Always start your `.polly` file with `module <name>`.
+
+## 1. Sorts, Terms & Definitions
+- **Built-in sorts**: `Zero`, `One`, `Two` (`One + One`), `N1`, `W2` (`List(Two)`), `List(T)`, `PureTree` (`mu X. One + X * X`), `A * B`, `A + B`, `mu X. body`.
+- **Canonical terms**:
+  - `unit` (`One`); `ff` / `tt` (`Two`); `0`, `1`, ..., `succ(t)`, `a + b`, `a * b` (`N1`);
+  - `nil[T]`, `cons(h, t)` (`List(T)` / `W2`);
+  - Pairs: `(a, b)`, `fst(p)`, `snd(p)`; Sums: `inl[A, B](x)`, `inr[A, B](y)`, `case r { inl u => e1 | inr v => e2 }`;
+  - Inductive unfold/fold: `in[F](x)`, `out(x)`, structural norm `|t|` (or `norm(t)`);
+  - **Defining `PureTree` constructors** (since no `import` is allowed):
+    ```polly
+    def leaf : PureTree := in[PureTree](inl[One, PureTree * PureTree](unit))
+    def node (l : PureTree) (r : PureTree) : PureTree :=
+      in[PureTree](inr[One, PureTree * PureTree]((l, r)))
+    ```
+- **Non-recursive functions**: `def fname (x : T1) (y : T2) : Ret := term`
+- **Cobham recursive functions (`rec def`)**:
+  - Omit `bounded_by ...` if `Ret` is `mu`-free (e.g., `Two`, `One`, `Two * Two`): Remark 4.6 bounds it automatically.
+  - Otherwise specify `bounded_by <term>` whose norm dominates base and step results:
+    ```polly
+    rec def f_n1 (n : N1) : N1 bounded_by <bound_tm> :=
+      match n { zero => z_tm | succ k rec => s_tm }
+
+    rec def f_list (w : W2) : Ret bounded_by <bound_tm> :=
+      match w { nil => nil_tm | cons h t rec => cons_tm }
+
+    rec def f_tree (t : PureTree) : Ret bounded_by <bound_tm> :=
+      match t { leaf => leaf_tm | node l r rec_l rec_r => node_tm }
+    ```
+  - **Important**: In `rec def` step branches, Cobham iteration allows `rec` (and `rec_l`/`rec_r`, plus outer parameters and constants), NOT the raw recursive tail/predecessor `k`/`t`/`l`/`r` (except inside `bounded_by` or pattern binder). Every `rec def` automatically emits proved `[IPV]` equations `<name>_zero`/`<name>_succ` (or `_nil`/`_cons`, `_leaf`/`_node`) and `<name>_norm_le`!
+
+## 2. Formulas, Budgets & Parameter Convention
+- **Syntax**: `=`, `!=`, `<=` (substructure), `<` (strict substructure), `<=_norm` (size dominance `|x| <= |y|`), `~`, `/\`, `\/`, `->`, `<->`, `forall (x : T), P`, `exists (x : T), P`, `exists (x : T <=_norm b), P`.
+- **Theorems**: `theorem [BUDGET] name (p0 : S0) (p1 : S1) : Goal := by { ... }`
+  - Budgets: `[IPV]` (intuitionistic $\Delta^{\sqsubset}_0$ ind), `[PV]` (classical + $\Delta^{\sqsubset}_0$ ind), `[IS12]` (intuitionistic $\Sigma^{\prec,+}_1$ ind — NO `by_lem`!).
+  - Notice `(p0 : S0) (p1 : S1)` puts `p0` first, `p1` second in parameter order. Call proved theorems as `name(a, b)` or `exact name()` (0 params).
+
+## 3. Core Tactics
+- **Goal basics**: `intro x` / `intros x h`, `bintro x hx`, `exact prf`, `assumption`, `trivial`, `refl`, `sym`, `exfalso`, `have h : F := by { ... }`.
+- **Connectives**: `split { ... } { ... }` (`/\`), `left` / `right` (`\/`), `exists w`, `bexists w { bnd_prf } { body_prf }` (`exists (x : T <=_norm b)`), `cases_and h { (h1, h2) => ... }`, `cases_or h { l => ... | r => ... }`, `cases_exists h { (x, hx) => ... }`, `bcases_exists h { (x, hb, hx) => ... }`.
+- **Equality & Automation**: `simp`, `simp_eq`, `rw lem(args)` / `rw <- lem(args)`, `cong (x => template) eq_prf`, `trans mid { ... } { ... }`, `trans_sub mid { ... } { ... }`, `n1_ring`, `n1_linarith`, `sub_auto`, `decide`, `contradiction`.
+- **Case Splits & Induction**:
+  - `cases_sum tm { inl u => ... | inr v => ... }` (on `A + B`, e.g., `Two` or `out(x)`), or `cases tm as h { ... }`.
+  - `by_cases (delta0_fm) { hp => ... | hn => ... }` (constructive `[IPV]` case split on $\Delta^{\sqsubset}_0$ formulas!).
+  - `by_lem (fm) { hp => ... | hn => ... }` (classical `[PV]` excluded middle).
+  - `n1_ind u { zero => ... | succ k ih => ... }`
+  - `list_ind u { nil => ... | cons h t ih => ... }`
+  - `tree_ind u { leaf => ... | node l r ihl ihr => ... }`
+  - Notice `n1_ind` / `list_ind` / `tree_ind` work automatically in both `[IPV]` (for $\Delta^{\sqsubset}_0$ goals) AND `[IS12]` (for positive $\Sigma^{\prec,+}_1$ goals like `exists (w : W2 <=_norm b), ...`)!
+
+## 4. Verification
+In this batch-only mode, verify your file solely by running:
+```bash
+$PILOT_DIR/.venv/bin/python3 $PILOT_DIR/verify_trial.py <trial_dir>
+```
+(`polly_tool.py` / `inspect` / `eval` / `bounds` are disabled in this condition.)

@@ -1,0 +1,10 @@
+{
+  "trial_id": "D4_polly",
+  "experiment": "exp3_composition_depth",
+  "task": "D4",
+  "depth": 4,
+  "system": "polly",
+  "solution_file": "solution.polly",
+  "allow_polly_tools": true,
+  "budget": "IPV"
+}

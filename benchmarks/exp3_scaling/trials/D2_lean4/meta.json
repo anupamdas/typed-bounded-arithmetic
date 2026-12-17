@@ -1,0 +1,10 @@
+{
+  "trial_id": "D2_lean4",
+  "experiment": "exp3_composition_depth",
+  "task": "D2",
+  "depth": 2,
+  "system": "lean4",
+  "solution_file": "Solution.lean",
+  "allow_polly_tools": false,
+  "budget": "IPV"
+}

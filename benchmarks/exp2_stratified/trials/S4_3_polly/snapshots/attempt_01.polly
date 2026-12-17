@@ -1,0 +1,46 @@
+module exp2_s4_3
+
+theorem [IPV] zero_sq_le (n : N1) : 0 * 0 <= n := by {
+  n1_linarith
+}
+
+theorem [S12] isqrt_exists (n : N1) :
+  exists (r : N1 <=_norm n), r * r <= n /\ ~(succ(r) * succ(r) <= n) := by {
+  n1_ind n {
+    zero =>
+      bexists 0 { decide } {
+        split { decide } { decide }
+      }
+    | succ k ih =>
+      bcases_exists ih { (r, hrb, hrp) =>
+        cases_and hrp { (hr_le, hr_gt) =>
+          by_cases (succ(r) * succ(r) <= succ(k)) {
+            h_yes =>
+              bexists succ(r) {
+                have h_mul_eq : succ(r) * succ(r) = succ(r) * r + succ(r) := by { n1_ring };
+                have h1 : succ(r) <= succ(r) * succ(r) := by { rw h_mul_eq; n1_linarith };
+                have h2 : succ(r) <= succ(k) := by {
+                  trans_sub (succ(r) * succ(r)) { exact h1 } { exact h_yes }
+                };
+                sub_auto
+              } {
+                split { exact h_yes } {
+                  intro h_abs;
+                  have h_eq : succ(succ(r)) * succ(succ(r)) = succ((succ(r) * succ(r)) + (r + r + 2)) := by { n1_ring };
+                  have h1 : succ((succ(r) * succ(r)) + (r + r + 2)) <= succ(k) := by {
+                    rw <- h_eq;
+                    exact h_abs
+                  };
+                  have h2 : (succ(r) * succ(r)) <= k := by { n1_linarith };
+                  contradiction
+                }
+              }
+            | h_no =>
+              bexists r { sub_auto } {
+                split { trans_sub k { exact hr_le } { sub_auto } } { exact h_no }
+              }
+          }
+        }
+      }
+  }
+}

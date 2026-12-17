@@ -1,0 +1,10 @@
+{
+  "trial_id": "S2_1_lean4",
+  "experiment": "exp2_stratified_tiers",
+  "task": "S2_1",
+  "tier": 2,
+  "budget": "IPV",
+  "system": "lean4",
+  "solution_file": "Solution.lean",
+  "allow_polly_tools": false
+}
