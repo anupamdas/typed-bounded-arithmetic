@@ -1,0 +1,8 @@
+{
+  "trial_id": "T3_lean4",
+  "task": "T3",
+  "system": "lean4",
+  "allow_polly_tools": false,
+  "solution_file": "Solution.lean",
+  "ref_file": "refs/ref_lean4.md"
+}

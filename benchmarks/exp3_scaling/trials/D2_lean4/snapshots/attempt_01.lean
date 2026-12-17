@@ -1,0 +1,41 @@
+import MuPVLean
+open MuPVLean
+
+#print KThmEntry
+#print KProof
+#print KAxiom
+#print NDPrv
+#check @checkModule
+#check @checkSingle_sound
+#check @checkModule_sound
+#check @mkEqSym
+#check @mkEqTrans
+#check @mkCong
+#check @mkSumCases
+#check @mkTwoCases
+#check @mkSubReflOfTy
+#check @mkN1Ind
+#check @mkListInd
+#check @ndInstArgs
+#check @ndFromNil
+#check @n1_add_zero_r
+#check @n1_add_succ_r
+#check @n1_add_comm
+#check @n1_le_succ
+#check @n1_le_zero
+#check @n1_le_trans
+#check @n1_succ_le_mono
+#check @tyTwo
+#check @fList
+#check @tyList
+#check @tyW2
+#check @ktmNil
+#check @ktmCons
+#check @ktmFF
+#check @ktmTT
+#check @ktmNat
+#check @ktmSubst
+#check @scons
+#check @ktmShift
+
+def _probe : Nat := KAxiom.i1

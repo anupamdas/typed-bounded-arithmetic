@@ -1,0 +1,38 @@
+module t2_polly
+
+def leaf : PureTree := in[PureTree](inl[One, PureTree * PureTree](unit))
+def node (l : PureTree) (r : PureTree) : PureTree :=
+  in[PureTree](inr[One, PureTree * PureTree]((l, r)))
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+def band (a : Two) (b : Two) : Two := case a { inl u => ff | inr u => b }
+def bor (a : Two) (b : Two) : Two := case a { inl u => b | inr u => tt }
+def bnor (x : Two) (y : Two) : Two := bnot(bor(x, y))
+
+rec def swap_tree (t : PureTree) : PureTree bounded_by t :=
+  match t { leaf => leaf | node l r rec_l rec_r => node(rec_r, rec_l) }
+
+rec def eval_nor (v : Two) (t : PureTree) : Two :=
+  match t { leaf => v | node l r rec_l rec_r => bnor(rec_l, rec_r) }
+
+theorem [IPV] bnor_comm (a : Two) (b : Two) : bnor(a, b) = bnor(b, a) := by {
+  cases_sum a {
+    inl u1 => cases_sum b { inl v1 => simp; refl | inr v2 => simp; refl }
+  | inr u2 => cases_sum b { inl v1 => simp; refl | inr v2 => simp; refl }
+  }
+}
+
+theorem [IPV] eval_nor_swap_sound (v : Two) (t : PureTree) : eval_nor(v, swap_tree(t)) = eval_nor(v, t) := by {
+  tree_ind t {
+    leaf =>
+      rw swap_tree_leaf();
+      refl
+  | node l r ihl ihr =>
+      rw swap_tree_node(l, r);
+      rw eval_nor_node(v, swap_tree(r), swap_tree(l));
+      rw eval_nor_node(v, l, r);
+      rw ihr;
+      rw ihl;
+      exact bnor_comm(eval_nor(v, r), eval_nor(v, l))
+  }
+}

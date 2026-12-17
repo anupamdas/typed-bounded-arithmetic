@@ -1,0 +1,119 @@
+module exp3_d4
+
+rec def neg_bits (w : W2) : W2 bounded_by w :=
+  match w {
+    nil => nil[Two]
+  | cons b t rec => cons(case b { inl u => tt | inr u => ff }, rec)
+  }
+
+theorem [IPV] d1_comp (w : W2) : neg_bits(neg_bits(w)) = w := by {
+  list_ind w {
+    nil =>
+      rw neg_bits_nil();
+      rw neg_bits_nil();
+      refl
+  | cons b t ih =>
+      rw neg_bits_cons(b, t);
+      cases_sum b {
+        inl u =>
+          rw ax_d1_one(u);
+          simp;
+          rw neg_bits_cons(tt, neg_bits(t));
+          simp;
+          rw ih;
+          refl
+      | inr v =>
+          rw ax_d1_one(v);
+          simp;
+          rw neg_bits_cons(ff, neg_bits(t));
+          simp;
+          rw ih;
+          refl
+      }
+  }
+}
+
+rec def dup_bits (w : W2) : W2 bounded_by (w, w) :=
+  match w {
+    nil => nil[Two]
+  | cons b t rec => cons(b, cons(b, rec))
+  }
+
+theorem [IPV] d2_comp (w : W2) : dup_bits(neg_bits(w)) = neg_bits(dup_bits(w)) := by {
+  list_ind w {
+    nil =>
+      rw neg_bits_nil();
+      rw dup_bits_nil();
+      rw neg_bits_nil();
+      refl
+  | cons b t ih =>
+      rw neg_bits_cons(b, t);
+      rw dup_bits_cons(case b { inl u => tt | inr u => ff }, neg_bits(t));
+      rw dup_bits_cons(b, t);
+      rw neg_bits_cons(b, cons(b, dup_bits(t)));
+      rw neg_bits_cons(b, dup_bits(t));
+      rw ih;
+      refl
+  }
+}
+
+rec def false_run (n : N1) : W2 bounded_by ((n, n), n) :=
+  match n {
+    zero => nil[Two]
+  | succ k rec => cons(ff, rec)
+  }
+
+theorem [IPV] d3_comp (n : N1) : dup_bits(neg_bits(false_run(n))) = neg_bits(false_run(n + n)) := by {
+  n1_ind n {
+    zero =>
+      have h0 : 0 + 0 = 0 := by { n1_ring };
+      rw h0;
+      rw false_run_zero();
+      rw neg_bits_nil();
+      rw dup_bits_nil();
+      refl
+  | succ k ih =>
+      have hs : succ(k) + succ(k) = succ(succ(k + k)) := by { n1_ring };
+      rw hs;
+      rw false_run_succ(k);
+      rw neg_bits_cons(ff, false_run(k));
+      simp;
+      rw dup_bits_cons(tt, neg_bits(false_run(k)));
+      rw ih;
+      rw false_run_succ(succ(k + k));
+      rw false_run_succ(k + k);
+      rw neg_bits_cons(ff, cons(ff, false_run(k + k)));
+      rw neg_bits_cons(ff, false_run(k + k));
+      simp;
+      refl
+  }
+}
+
+rec def keep_tt (w : W2) : W2 bounded_by w :=
+  match w {
+    nil => nil[Two]
+  | cons b t rec => case b { inl u => rec | inr v => cons(tt, rec) }
+  }
+
+theorem [IPV] keep_tt_neg_false (m : N1) : keep_tt(neg_bits(false_run(m))) = neg_bits(false_run(m)) := by {
+  n1_ind m {
+    zero =>
+      rw false_run_zero();
+      rw neg_bits_nil();
+      rw keep_tt_nil();
+      refl
+  | succ k ih =>
+      rw false_run_succ(k);
+      rw neg_bits_cons(ff, false_run(k));
+      simp;
+      rw keep_tt_cons(tt, neg_bits(false_run(k)));
+      simp;
+      rw ih;
+      refl
+  }
+}
+
+theorem [IPV] d4_comp (n : N1) : keep_tt(dup_bits(neg_bits(false_run(n)))) = neg_bits(false_run(n + n)) := by {
+  rw d3_comp(n);
+  exact keep_tt_neg_false(n + n)
+}

@@ -1,0 +1,24 @@
+module exp2_s2_3
+
+rec def rep_add (c : N1) (n : N1) : N1 bounded_by (n * c) + n :=
+  match n { zero => 0 | succ k rec => rec + c }
+
+theorem [IPV] rep_add_eq_mul (c : N1) (n : N1) : rep_add(c, n) = n * c := by {
+  n1_ind n {
+    zero =>
+      rw rep_add_zero(c)
+      n1_ring
+  | succ k ih =>
+      rw rep_add_succ(c, k)
+      rw ih
+      n1_ring
+  }
+}
+
+theorem [IPV] rep_add_hom (c : N1) (m : N1) (n : N1) :
+    rep_add(c, m + n) = rep_add(c, m) + rep_add(c, n) := by {
+  rw rep_add_eq_mul(c, m + n)
+  rw rep_add_eq_mul(c, m)
+  rw rep_add_eq_mul(c, n)
+  n1_ring
+}

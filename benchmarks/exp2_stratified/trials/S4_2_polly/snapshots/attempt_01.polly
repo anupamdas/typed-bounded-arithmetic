@@ -1,0 +1,22 @@
+module exp2_s4_2
+
+def leaf : PureTree := in[PureTree](inl[One, PureTree * PureTree](unit))
+def node (l : PureTree) (r : PureTree) : PureTree :=
+  in[PureTree](inr[One, PureTree * PureTree]((l, r)))
+
+rec def spine_len (t : PureTree) : N1 bounded_by t :=
+  match t { leaf => 0 | node l r rec_l rec_r => succ(rec_r) }
+
+theorem [IS12] tree_with_spine_exists (n : N1) : exists (t : PureTree <=_norm (n + n) + n), spine_len(t) = n := by {
+  n1_ind n {
+    zero =>
+      bexists leaf { decide } { exact spine_len_leaf() }
+    | succ k ih =>
+      bcases_exists ih { (t, hb, hsp) =>
+        bexists node(leaf, t) { sub_auto } {
+          rw spine_len_node(leaf, t);
+          cong (x => succ(x)) hsp
+        }
+      }
+  }
+}

@@ -1,0 +1,6 @@
+{"ts": 1797440079.1504831, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 84.2, "draft_tokens_o200k": 268, "draft_tokens_cl100k": 266, "output_tokens_o200k": 42, "output_tokens_cl100k": 42}
+{"ts": 1797440087.6361103, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 66.83, "draft_tokens_o200k": 196, "draft_tokens_cl100k": 195, "output_tokens_o200k": 508, "output_tokens_cl100k": 506}
+{"ts": 1797440101.6380734, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 75.81, "draft_tokens_o200k": 316, "draft_tokens_cl100k": 316, "output_tokens_o200k": 304, "output_tokens_cl100k": 302}
+{"ts": 1797440111.754392, "subcmd": "bounds", "extra_args": ["--def", "has_tt"], "exit_code": 0, "tool_ms": 76.47, "draft_tokens_o200k": 316, "draft_tokens_cl100k": 316, "output_tokens_o200k": 40, "output_tokens_cl100k": 38}
+{"ts": 1797440112.8231006, "subcmd": "eval", "extra_args": ["--expr", "has_tt(cons(ff, cons(tt, nil[Two])))"], "exit_code": 0, "tool_ms": 63.11, "draft_tokens_o200k": 316, "draft_tokens_cl100k": 316, "output_tokens_o200k": 24, "output_tokens_cl100k": 23}
+{"ts": 1797440113.9441452, "subcmd": "eval", "extra_args": ["--expr", "has_tt(cons(ff, cons(ff, nil[Two])))"], "exit_code": 0, "tool_ms": 66.29, "draft_tokens_o200k": 316, "draft_tokens_cl100k": 316, "output_tokens_o200k": 24, "output_tokens_cl100k": 23}

@@ -1,0 +1,31 @@
+module exp2_s3_2
+
+def leaf : PureTree := in[PureTree](inl[One, PureTree * PureTree](unit))
+def node (l : PureTree) (r : PureTree) : PureTree :=
+  in[PureTree](inr[One, PureTree * PureTree]((l, r)))
+
+rec def right_height (t : PureTree) : N1 bounded_by t :=
+  match t {
+    leaf => 0
+  | node l r rec_l rec_r => succ(rec_r)
+  }
+
+theorem [PV] right_height_hit_kpt (target : N1) (fallback : PureTree)
+  : exists (y : PureTree), forall (z : PureTree), right_height(z) = succ(target) -> right_height(y) = succ(target) := by {
+  by_lem (exists (y : PureTree), right_height(y) = succ(target)) {
+    hp =>
+      cases_exists hp { (y0, hy0) =>
+        exists y0;
+        intros z hz;
+        exact hy0;
+      }
+  | hn =>
+      exists fallback;
+      intros z hz;
+      have h : exists (y : PureTree), right_height(y) = succ(target) := by {
+        exists z;
+        exact hz;
+      };
+      contradiction;
+  }
+}

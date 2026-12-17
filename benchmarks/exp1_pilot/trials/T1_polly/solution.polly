@@ -1,0 +1,77 @@
+module t1_polly
+
+def bnot (x : Two) : Two :=
+  case x { inl u => tt | inr u => ff }
+
+def band (a : Two) (b : Two) : Two :=
+  case a { inl u => ff | inr u => b }
+
+def bor (a : Two) (b : Two) : Two :=
+  case a { inl u => b | inr u => tt }
+
+def bxor (a : Two) (b : Two) : Two :=
+  case a { inl u => b | inr u => bnot(b) }
+
+def maj3 (a : Two) (b : Two) (c : Two) : Two :=
+  case a { inl u => band(b, c) | inr u => bor(b, c) }
+
+theorem [IPV] bxor_spec :
+  bxor(ff, ff) = ff /\ bxor(ff, tt) = tt /\ bxor(tt, ff) = tt /\ bxor(tt, tt) = ff := by {
+  decide
+}
+
+theorem [IPV] maj3_spec (b : Two) (c : Two) :
+  maj3(ff, b, c) = band(b, c) /\ maj3(tt, b, c) = bor(b, c) := by {
+  split {
+    simp
+    refl
+  } {
+    simp
+    refl
+  }
+}
+
+theorem [IPV] bxor_cancel_l (a : Two) (b : Two) :
+  bxor(a, bxor(a, b)) = b := by {
+  cases a {
+    ff => simp_eq
+  | tt => cases b {
+            ff => simp_eq
+          | tt => simp_eq
+          }
+  }
+}
+
+theorem [IPV] maj3_demorgan (a : Two) (b : Two) (c : Two) :
+  maj3(bnot(a), bnot(b), bnot(c)) = bnot(maj3(a, b, c)) := by {
+  cases_sum a {
+    inl u => cases_sum b {
+               inl u2 => cases_sum c {
+                           inl u3 => simp
+                                     refl
+                         | inr v3 => simp
+                                     refl
+                         }
+             | inr v2 => cases_sum c {
+                           inl u3 => simp
+                                     refl
+                         | inr v3 => simp
+                                     refl
+                         }
+             }
+  | inr v => cases_sum b {
+               inl u2 => cases_sum c {
+                           inl u3 => simp
+                                     refl
+                         | inr v3 => simp
+                                     refl
+                         }
+             | inr v2 => cases_sum c {
+                           inl u3 => simp
+                                     refl
+                         | inr v3 => simp
+                                     refl
+                         }
+             }
+  }
+}

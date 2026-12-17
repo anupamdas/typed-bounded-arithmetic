@@ -1,0 +1,13 @@
+{"ts": 1797439752.4546895, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 5.97, "draft_tokens_o200k": 394, "draft_tokens_cl100k": 390, "output_tokens_o200k": 1548, "output_tokens_cl100k": 1548}
+{"ts": 1797439762.774171, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.14, "draft_tokens_o200k": 442, "draft_tokens_cl100k": 438, "output_tokens_o200k": 88, "output_tokens_cl100k": 88}
+{"ts": 1797439772.9387474, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 6.24, "draft_tokens_o200k": 454, "draft_tokens_cl100k": 450, "output_tokens_o200k": 1701, "output_tokens_cl100k": 1701}
+{"ts": 1797439786.5947437, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 12.66, "draft_tokens_o200k": 658, "draft_tokens_cl100k": 655, "output_tokens_o200k": 1623, "output_tokens_cl100k": 1624}
+{"ts": 1797439799.3555658, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.98, "draft_tokens_o200k": 621, "draft_tokens_cl100k": 617, "output_tokens_o200k": 73, "output_tokens_cl100k": 73}
+{"ts": 1797439809.5706892, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.84, "draft_tokens_o200k": 623, "draft_tokens_cl100k": 619, "output_tokens_o200k": 43, "output_tokens_cl100k": 43}
+{"ts": 1797439818.475193, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.69, "draft_tokens_o200k": 617, "draft_tokens_cl100k": 613, "output_tokens_o200k": 66, "output_tokens_cl100k": 66}
+{"ts": 1797439827.551768, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.84, "draft_tokens_o200k": 631, "draft_tokens_cl100k": 627, "output_tokens_o200k": 44, "output_tokens_cl100k": 44}
+{"ts": 1797439843.8323286, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.68, "draft_tokens_o200k": 652, "draft_tokens_cl100k": 648, "output_tokens_o200k": 54, "output_tokens_cl100k": 54}
+{"ts": 1797439851.9317017, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.59, "draft_tokens_o200k": 652, "draft_tokens_cl100k": 648, "output_tokens_o200k": 52, "output_tokens_cl100k": 52}
+{"ts": 1797439864.5539262, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 5.93, "draft_tokens_o200k": 651, "draft_tokens_cl100k": 647, "output_tokens_o200k": 44, "output_tokens_cl100k": 44}
+{"ts": 1797439880.4312358, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 8.21, "draft_tokens_o200k": 612, "draft_tokens_cl100k": 608, "output_tokens_o200k": 1150, "output_tokens_cl100k": 1150}
+{"ts": 1797439889.5674112, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 22.17, "draft_tokens_o200k": 603, "draft_tokens_cl100k": 599, "output_tokens_o200k": 795, "output_tokens_cl100k": 795}

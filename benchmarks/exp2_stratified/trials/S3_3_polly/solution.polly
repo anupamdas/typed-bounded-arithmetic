@@ -1,0 +1,31 @@
+module exp2_s3_3
+
+def poly_f (x : N1) : N1 := (x * x) + x
+
+theorem [IPV] poly_f_zero : poly_f(0) = 0 := by {
+  decide
+}
+
+theorem [IPV] poly_f_one : poly_f(succ(0)) = succ(succ(0)) := by {
+  decide
+}
+
+theorem [PV] poly_root_kpt (c : N1) (guess : N1) : exists (y : N1), forall (z : N1), poly_f(z) = c -> poly_f(y) = c := by {
+  by_lem (exists (r : N1), poly_f(r) = c) {
+    hp =>
+      cases_exists hp { (r, hr) =>
+        exists r;
+        intros z hz;
+        exact hr
+      }
+  | hn =>
+      exists guess;
+      intros z hz;
+      exfalso;
+      have hex : exists (r : N1), poly_f(r) = c := by {
+        exists z;
+        exact hz
+      };
+      contradiction
+  }
+}

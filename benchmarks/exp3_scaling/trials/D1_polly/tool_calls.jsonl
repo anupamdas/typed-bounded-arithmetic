@@ -1,0 +1,2 @@
+{"ts": 1797500810.622712, "subcmd": "inspect", "extra_args": [], "exit_code": 1, "tool_ms": 169.66, "draft_tokens_o200k": 254, "draft_tokens_cl100k": 252, "output_tokens_o200k": 43, "output_tokens_cl100k": 43}
+{"ts": 1797500819.6249952, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 581.23, "draft_tokens_o200k": 248, "draft_tokens_cl100k": 246, "output_tokens_o200k": 339, "output_tokens_cl100k": 334}

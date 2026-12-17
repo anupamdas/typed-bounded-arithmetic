@@ -1,0 +1,8 @@
+{
+  "trial_id": "T4_polly_batch",
+  "task": "T4",
+  "system": "polly",
+  "allow_polly_tools": false,
+  "solution_file": "solution.polly",
+  "ref_file": "refs/ref_polly_batch_only.md"
+}

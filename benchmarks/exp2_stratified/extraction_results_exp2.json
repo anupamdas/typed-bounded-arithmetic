@@ -1,0 +1,442 @@
+{
+  "S3_1": {
+    "task": "S3_1",
+    "theorem": "zero_count_hit_kpt",
+    "mode": "kpt",
+    "actual_footprint": "muPV",
+    "extract_ms": 1955.47,
+    "exec_ms": 0.32,
+    "python_bytes": 10126,
+    "python_sloc": 182,
+    "used_neg_trans": false,
+    "max_rounds": 2,
+    "oracle_cases_passed": 5,
+    "oracle_cases_total": 5,
+    "all_passed": true,
+    "python_file": "benchmarks/exp2_stratified/extracted/S3_1_zero_count_hit_kpt.py",
+    "cli_note": "extracted module `exp2_s3_1` to `benchmarks/exp2_stratified/extracted/S3_1_zero_count_hit_kpt.py` (10126 bytes)",
+    "cases": [
+      {
+        "case": "realizable_target_0",
+        "queries": 1,
+        "ok": true,
+        "zero_count_y": 0
+      },
+      {
+        "case": "realizable_target_1",
+        "queries": 2,
+        "ok": true,
+        "zero_count_y": 1
+      },
+      {
+        "case": "realizable_target_2",
+        "queries": 2,
+        "ok": true,
+        "zero_count_y": 2
+      },
+      {
+        "case": "realizable_target_3",
+        "queries": 2,
+        "ok": true,
+        "zero_count_y": 3
+      },
+      {
+        "case": "unrealizable_teacher_claim",
+        "queries": 1,
+        "ok": true
+      }
+    ]
+  },
+  "S3_2": {
+    "task": "S3_2",
+    "theorem": "right_height_hit_kpt",
+    "mode": "kpt",
+    "actual_footprint": "muPV",
+    "extract_ms": 1665.16,
+    "exec_ms": 0.47,
+    "python_bytes": 9327,
+    "python_sloc": 182,
+    "used_neg_trans": false,
+    "max_rounds": 2,
+    "oracle_cases_passed": 5,
+    "oracle_cases_total": 5,
+    "all_passed": true,
+    "python_file": "benchmarks/exp2_stratified/extracted/S3_2_right_height_hit_kpt.py",
+    "cli_note": "extracted module `exp2_s3_2` to `benchmarks/exp2_stratified/extracted/S3_2_right_height_hit_kpt.py` (9327 bytes)",
+    "cases": [
+      {
+        "case": "realizable_succ_0",
+        "queries": 2,
+        "ok": true,
+        "right_height_y": 1
+      },
+      {
+        "case": "realizable_succ_1",
+        "queries": 2,
+        "ok": true,
+        "right_height_y": 2
+      },
+      {
+        "case": "realizable_succ_2",
+        "queries": 2,
+        "ok": true,
+        "right_height_y": 3
+      },
+      {
+        "case": "realizable_succ_3",
+        "queries": 2,
+        "ok": true,
+        "right_height_y": 4
+      },
+      {
+        "case": "unrealizable_teacher_claim",
+        "queries": 1,
+        "ok": true
+      }
+    ]
+  },
+  "S3_3": {
+    "task": "S3_3",
+    "theorem": "poly_root_kpt",
+    "mode": "kpt",
+    "actual_footprint": "muPV",
+    "extract_ms": 51.2,
+    "exec_ms": 0.19,
+    "python_bytes": 7936,
+    "python_sloc": 182,
+    "used_neg_trans": false,
+    "max_rounds": 2,
+    "oracle_cases_passed": 8,
+    "oracle_cases_total": 8,
+    "all_passed": true,
+    "python_file": "benchmarks/exp2_stratified/extracted/S3_3_poly_root_kpt.py",
+    "cli_note": "extracted module `exp2_s3_3` to `benchmarks/exp2_stratified/extracted/S3_3_poly_root_kpt.py` (7936 bytes)",
+    "cases": [
+      {
+        "case": "realizable_c_0",
+        "queries": 2,
+        "ok": true,
+        "y": 0
+      },
+      {
+        "case": "realizable_c_2",
+        "queries": 2,
+        "ok": true,
+        "y": 1
+      },
+      {
+        "case": "realizable_c_6",
+        "queries": 2,
+        "ok": true,
+        "y": 2
+      },
+      {
+        "case": "realizable_c_12",
+        "queries": 2,
+        "ok": true,
+        "y": 3
+      },
+      {
+        "case": "realizable_c_20",
+        "queries": 2,
+        "ok": true,
+        "y": 4
+      },
+      {
+        "case": "unrealizable_c_1",
+        "queries": 1,
+        "ok": true,
+        "y": 2
+      },
+      {
+        "case": "unrealizable_c_3",
+        "queries": 1,
+        "ok": true,
+        "y": 2
+      },
+      {
+        "case": "unrealizable_c_5",
+        "queries": 1,
+        "ok": true,
+        "y": 2
+      }
+    ]
+  },
+  "S4_1": {
+    "task": "S4_1",
+    "theorem": "div3_exists",
+    "mode": "witness",
+    "actual_footprint": "muIS^1_2",
+    "extract_ms": 190.37,
+    "exec_ms": 1.79,
+    "python_bytes": 7729,
+    "python_sloc": 162,
+    "used_neg_trans": false,
+    "max_rounds": null,
+    "oracle_cases_passed": 11,
+    "oracle_cases_total": 11,
+    "all_passed": true,
+    "python_file": "benchmarks/exp2_stratified/extracted/S4_1_div3_exists.py",
+    "cli_note": "extracted module `exp2_s4_1` to `benchmarks/exp2_stratified/extracted/S4_1_div3_exists.py` (7729 bytes)",
+    "cases": [
+      {
+        "n": 0,
+        "q": 0,
+        "elapsed_ms": 0.029,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 1,
+        "q": 0,
+        "elapsed_ms": 0.041,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 2,
+        "q": 0,
+        "elapsed_ms": 0.05,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 3,
+        "q": 1,
+        "elapsed_ms": 0.067,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 4,
+        "q": 1,
+        "elapsed_ms": 0.088,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 5,
+        "q": 1,
+        "elapsed_ms": 0.117,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 6,
+        "q": 2,
+        "elapsed_ms": 0.148,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 7,
+        "q": 2,
+        "elapsed_ms": 0.237,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 8,
+        "q": 2,
+        "elapsed_ms": 0.3,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 9,
+        "q": 3,
+        "elapsed_ms": 0.272,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 10,
+        "q": 3,
+        "elapsed_ms": 0.355,
+        "norm_ok": true,
+        "matrix_ok": true
+      }
+    ]
+  },
+  "S4_2": {
+    "task": "S4_2",
+    "theorem": "tree_with_spine_exists",
+    "mode": "witness",
+    "actual_footprint": "muIS^1_2",
+    "extract_ms": 3279.09,
+    "exec_ms": 1.04,
+    "python_bytes": 7102,
+    "python_sloc": 162,
+    "used_neg_trans": false,
+    "max_rounds": null,
+    "oracle_cases_passed": 7,
+    "oracle_cases_total": 7,
+    "all_passed": true,
+    "python_file": "benchmarks/exp2_stratified/extracted/S4_2_tree_with_spine_exists.py",
+    "cli_note": "extracted module `exp2_s4_2` to `benchmarks/exp2_stratified/extracted/S4_2_tree_with_spine_exists.py` (7102 bytes)",
+    "cases": [
+      {
+        "n": 0,
+        "spine_len": 0,
+        "val_size_t": 3,
+        "bound_size": 3,
+        "elapsed_ms": 0.036,
+        "ok": true
+      },
+      {
+        "n": 1,
+        "spine_len": 1,
+        "val_size_t": 9,
+        "bound_size": 9,
+        "elapsed_ms": 0.053,
+        "ok": true
+      },
+      {
+        "n": 2,
+        "spine_len": 2,
+        "val_size_t": 15,
+        "bound_size": 15,
+        "elapsed_ms": 0.069,
+        "ok": true
+      },
+      {
+        "n": 3,
+        "spine_len": 3,
+        "val_size_t": 21,
+        "bound_size": 21,
+        "elapsed_ms": 0.102,
+        "ok": true
+      },
+      {
+        "n": 4,
+        "spine_len": 4,
+        "val_size_t": 27,
+        "bound_size": 27,
+        "elapsed_ms": 0.189,
+        "ok": true
+      },
+      {
+        "n": 5,
+        "spine_len": 5,
+        "val_size_t": 33,
+        "bound_size": 33,
+        "elapsed_ms": 0.212,
+        "ok": true
+      },
+      {
+        "n": 6,
+        "spine_len": 6,
+        "val_size_t": 39,
+        "bound_size": 39,
+        "elapsed_ms": 0.265,
+        "ok": true
+      }
+    ]
+  },
+  "S4_3": {
+    "task": "S4_3",
+    "theorem": "isqrt_exists",
+    "mode": "witness",
+    "actual_footprint": "muIS^1_2",
+    "extract_ms": 2607.5,
+    "exec_ms": 2051.94,
+    "python_bytes": 66137,
+    "python_sloc": 162,
+    "used_neg_trans": false,
+    "max_rounds": null,
+    "oracle_cases_passed": 5,
+    "oracle_cases_total": 5,
+    "all_passed": true,
+    "python_file": "benchmarks/exp2_stratified/extracted/S4_3_isqrt_exists.py",
+    "cli_note": "extracted module `exp2_s4_3` to `benchmarks/exp2_stratified/extracted/S4_3_isqrt_exists.py` (66137 bytes)",
+    "cases": [
+      {
+        "n": 0,
+        "r": 0,
+        "expected": 0,
+        "elapsed_ms": 0.036,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 1,
+        "r": 1,
+        "expected": 1,
+        "elapsed_ms": 4.683,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 2,
+        "r": 1,
+        "expected": 1,
+        "elapsed_ms": 87.433,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 3,
+        "r": 1,
+        "expected": 1,
+        "elapsed_ms": 434.38,
+        "norm_ok": true,
+        "matrix_ok": true
+      },
+      {
+        "n": 4,
+        "r": 2,
+        "expected": 2,
+        "elapsed_ms": 1525.282,
+        "norm_ok": true,
+        "matrix_ok": true
+      }
+    ],
+    "rust_native": {
+      "rust_extract_ms": 2565.17,
+      "rust_compile_ms": 5642.58,
+      "rust_exec_ms": 886.34,
+      "rust_bytes": 429214,
+      "rust_cli_note": "extracted module `exp2_s4_3` to `benchmarks/exp2_stratified/extracted/S4_3_isqrt_exists.rs` (429214 bytes)",
+      "cases_verified": 5,
+      "max_n_verified": 4,
+      "stopped_early_at": null,
+      "cases": [
+        {
+          "n": 0,
+          "r": 0,
+          "elapsed_ms": 0.018,
+          "norm_ok": true,
+          "matrix_ok": true
+        },
+        {
+          "n": 1,
+          "r": 1,
+          "elapsed_ms": 1.701,
+          "norm_ok": true,
+          "matrix_ok": true
+        },
+        {
+          "n": 2,
+          "r": 1,
+          "elapsed_ms": 32.899,
+          "norm_ok": true,
+          "matrix_ok": true
+        },
+        {
+          "n": 3,
+          "r": 1,
+          "elapsed_ms": 177.231,
+          "norm_ok": true,
+          "matrix_ok": true
+        },
+        {
+          "n": 4,
+          "r": 2,
+          "elapsed_ms": 670.399,
+          "norm_ok": true,
+          "matrix_ok": true
+        }
+      ]
+    }
+  }
+}

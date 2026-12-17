@@ -1,0 +1,2 @@
+{"ts": 1797514565.11041, "subcmd": "inspect", "extra_args": [], "exit_code": 0, "tool_ms": 3392.49, "draft_tokens_o200k": 350, "draft_tokens_cl100k": 348, "output_tokens_o200k": 1047, "output_tokens_cl100k": 1043}
+{"ts": 1797514572.727095, "subcmd": "eval", "extra_args": ["--expr", "left_depth(prune_right(node(node(leaf, node(leaf, leaf)), node(leaf, leaf))))"], "exit_code": 0, "tool_ms": 817.08, "draft_tokens_o200k": 350, "draft_tokens_cl100k": 348, "output_tokens_o200k": 29, "output_tokens_cl100k": 28}

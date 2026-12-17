@@ -1,0 +1,36 @@
+module exp2_s1_3
+
+def cond_swap (flag : Two) (p : N1 * N1) : N1 * N1 :=
+  case flag { inl u => p | inr u => (snd(p), fst(p)) }
+
+theorem [IPV] cond_swap_ff (p : N1 * N1) : cond_swap(ff, p) = p := by {
+  simp_eq
+}
+
+theorem [IPV] cond_swap_tt (a : N1) (b : N1) : cond_swap(tt, (a, b)) = (b, a) := by {
+  simp_eq
+}
+
+theorem [IPV] cond_swap_involutive (flag : Two) (p : N1 * N1) :
+  cond_swap(flag, cond_swap(flag, p)) = p := by {
+  cases_sum flag {
+    inl u => simp_eq
+  | inr u => simp; sym; exact ax_d2_eta(p)
+  }
+}
+
+theorem [IPV] cond_swap_fst_sub (flag : Two) (a : N1) (b : N1) :
+  fst(cond_swap(flag, (a, b))) <= (a, b) := by {
+  cases_sum flag {
+    inl u => simp; sub_auto
+  | inr u => simp; sub_auto
+  }
+}
+
+theorem [IPV] cond_swap_norm_eq (flag : Two) (a : N1) (b : N1) :
+  |cond_swap(flag, (a, b))| = |(a, b)| := by {
+  cases_sum flag {
+    inl u => simp_eq
+  | inr u => simp; n1_ring
+  }
+}

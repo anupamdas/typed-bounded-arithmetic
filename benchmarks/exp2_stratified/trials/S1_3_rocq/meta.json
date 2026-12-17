@@ -1,0 +1,10 @@
+{
+  "trial_id": "S1_3_rocq",
+  "experiment": "exp2_stratified_tiers",
+  "task": "S1_3",
+  "tier": 1,
+  "budget": "IPV",
+  "system": "rocq",
+  "solution_file": "Solution.v",
+  "allow_polly_tools": false
+}

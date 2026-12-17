@@ -1,0 +1,10 @@
+{
+  "trial_id": "S4_2_rocq",
+  "experiment": "exp2_stratified_tiers",
+  "task": "S4_2",
+  "tier": 4,
+  "budget": "IS12",
+  "system": "rocq",
+  "solution_file": "Solution.v",
+  "allow_polly_tools": false
+}
