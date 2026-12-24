@@ -520,6 +520,104 @@ pub fn reduce_term_eq(ctx: &[Ty], tm: &KTm, fuel: usize) -> Result<(KTm, KProof)
     reduce_term_eq_inner(ctx, tm, fuel)
 }
 
+/// Normalize `tm` using `muIPV` equational axioms (`D2`-`D5`, `N1`, `N2`) plus `(D1)` unit
+/// uniqueness (`t : One => ()`) for surface `simp` / `simp_eq`.
+pub fn reduce_term_eq_d1(ctx: &[Ty], tm: &KTm, fuel: usize) -> Result<(KTm, KProof), String> {
+    let (nf1, p1) = reduce_term_eq(ctx, tm, fuel)?;
+    let (nf2, p2) = normalize_one_subterms(ctx, &nf1)?;
+    if ktm_eq_erased(&nf1, &nf2) {
+        return Ok((nf1, p1));
+    }
+    let (nf3, p3) = reduce_term_eq(ctx, &nf2, fuel)?;
+    let p12 = chain_eq(tm, &nf1, p1, &nf2, p2);
+    Ok((nf3.clone(), chain_eq(tm, &nf2, p12, &nf3, p3)))
+}
+
+fn normalize_one_subterms(ctx: &[Ty], tm: &KTm) -> Result<(KTm, KProof), String> {
+    let ty = infer_ktype(ctx, tm).ok_or_else(|| "normalize_one_subterms: ill-typed term".to_string())?;
+    if ty == Ty::One {
+        return if matches!(tm, KTm::Unit) {
+            Ok((KTm::Unit, KProof::EqI(KTm::Unit)))
+        } else {
+            Ok((KTm::Unit, KProof::Ax(KAxiom::D1One(tm.clone()))))
+        };
+    }
+    match tm {
+        KTm::Pair(a, b) => {
+            let (a1, pa) = normalize_one_subterms(ctx, a)?;
+            let (b1, pb) = normalize_one_subterms(ctx, b)?;
+            let a_chg = !ktm_eq_erased(a, &a1);
+            let b_chg = !ktm_eq_erased(b, &b1);
+            if !a_chg && !b_chg {
+                return Ok((tm.clone(), KProof::EqI(tm.clone())));
+            }
+            let mid = KTm::Pair(Box::new(a1.clone()), Box::new(b.as_ref().clone()));
+            let out = KTm::Pair(Box::new(a1.clone()), Box::new(b1.clone()));
+            let mut prf = if a_chg {
+                let m = KTm::Pair(Box::new(KTm::Var(0)), Box::new(ktm_shift(b)));
+                prove_cong(ctx, &m, a, &a1, pa)?
+            } else {
+                KProof::EqI(tm.clone())
+            };
+            if b_chg {
+                let m = KTm::Pair(Box::new(ktm_shift(&a1)), Box::new(KTm::Var(0)));
+                let pb_c = prove_cong(ctx, &m, b, &b1, pb)?;
+                prf = if a_chg {
+                    chain_eq(tm, &mid, prf, &out, pb_c)
+                } else {
+                    pb_c
+                };
+            }
+            Ok((out, prf))
+        }
+        KTm::Inl(s, t, r) => {
+            let (r1, pr) = normalize_one_subterms(ctx, r)?;
+            if ktm_eq_erased(r, &r1) {
+                return Ok((tm.clone(), KProof::EqI(tm.clone())));
+            }
+            let out = KTm::Inl(s.clone(), t.clone(), Box::new(r1.clone()));
+            let m = KTm::Inl(s.clone(), t.clone(), Box::new(KTm::Var(0)));
+            let p = prove_cong(ctx, &m, r, &r1, pr)?;
+            Ok((out, p))
+        }
+        KTm::Inr(s, t, r) => {
+            let (r1, pr) = normalize_one_subterms(ctx, r)?;
+            if ktm_eq_erased(r, &r1) {
+                return Ok((tm.clone(), KProof::EqI(tm.clone())));
+            }
+            let out = KTm::Inr(s.clone(), t.clone(), Box::new(r1.clone()));
+            let m = KTm::Inr(s.clone(), t.clone(), Box::new(KTm::Var(0)));
+            let p = prove_cong(ctx, &m, r, &r1, pr)?;
+            Ok((out, p))
+        }
+        KTm::In(f, r) => {
+            let (r1, pr) = normalize_one_subterms(ctx, r)?;
+            if ktm_eq_erased(r, &r1) {
+                return Ok((tm.clone(), KProof::EqI(tm.clone())));
+            }
+            let out = KTm::In(f.clone(), Box::new(r1.clone()));
+            let m = KTm::In(f.clone(), Box::new(KTm::Var(0)));
+            let p = prove_cong(ctx, &m, r, &r1, pr)?;
+            Ok((out, p))
+        }
+        KTm::Case(r, u, v) => {
+            let (r1, pr) = normalize_one_subterms(ctx, r)?;
+            if ktm_eq_erased(r, &r1) {
+                return Ok((tm.clone(), KProof::EqI(tm.clone())));
+            }
+            let out = KTm::Case(Box::new(r1.clone()), u.clone(), v.clone());
+            let m = KTm::Case(
+                Box::new(KTm::Var(0)),
+                Box::new(ktm_ren(u, &|i| if i == 0 { 0 } else { i + 1 })),
+                Box::new(ktm_ren(v, &|i| if i == 0 { 0 } else { i + 1 })),
+            );
+            let p = prove_cong(ctx, &m, r, &r1, pr)?;
+            Ok((out, p))
+        }
+        _ => Ok((tm.clone(), KProof::EqI(tm.clone()))),
+    }
+}
+
 fn reduce_term_eq_inner(ctx: &[Ty], tm: &KTm, fuel: usize) -> Result<(KTm, KProof), String> {
     if fuel == 0 {
         return Ok((tm.clone(), KProof::EqI(tm.clone())));

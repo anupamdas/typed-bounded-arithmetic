@@ -1,10 +1,19 @@
 # Bounded Arithmetic with Types
 
+> [!WARNING]
+> **Experimental Prerelease Software (Pre-Alpha / Alpha — Polly `v0.1` / `0.1.0-alpha`)**
+> Polly is research prototype software at the **pre-alpha / alpha stage**. APIs, CLI flags, surface syntax, LSP extensions, and code emitters may change without notice. Its Layer 1 trusted checking kernel (`rocq/theories/KernelChecker.v` and zero-dependency `prover/src/kernel/`) remains frozen at **Version 0 (`v0`)**.
+
 A research monograph, axiom-free Rocq mechanisation, **Polly**, a **standalone zero-dependency Rust proof assistant & program extractor (`polly`)**, and a **client-side WebAssembly browser workbench** for Cook's $\mathsf{PV}$ and its bounded-arithmetic hierarchy in multi-sorted first-order logic over positive inductive datatypes ($\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, $\mu\mathsf{S}^i_2$, $\mu\mathsf{IT}^i_2$, $\mu\mathsf{T}^i_2$).
+
+## Versioning: Polly `v0` vs. Polly `v0.1` (`0.1.0-alpha`)
+
+- **Polly Version 0 (`v0` — unmodified baseline):** The original unmodified prototype over the Rocq-verified Layer 1 kernel. **All 65 controlled automechanisation trials, demos, and comparisons archived under [`benchmarks/`](benchmarks/)** (`Experiments 1–4` vs. Direct Lean 4 and Direct Rocq) evaluated **Polly `v0` with zero ergonomic, UI, CLI, tactic, pretty-printing, Rocq-export, or extraction improvements made at all to the basic implementation** (and zero `import`s allowed).
+- **Polly Version 0.1 (`v0.1` / `0.1.0-alpha` — current pre-alpha/alpha prerelease):** Implements `IMP-01`–`IMP-10` and interactive IDE/Studio upgrades (DAG `let`-shared Rocq export, token-lean `inspect`/`check` flags, `simp [...]` & auto-`refl`, `(D1)` unit normalization, `if`/`then`/`else` & term `match`, `leaf`/`node`, `_` wildcard unification, `rec def` collision hints, footprint tightening hints, fast `by_cases` Dialectica extraction, live LSP infoview/completion/definition/codeActions, and Web Studio Auto-Check/scaffolds) **with zero changes to the frozen `v0` Layer 1 kernel** (`rocq/theories/` and `prover/src/kernel/`).
 
 ## Live Browser Workbench & Case Studies Studio
 
-Try the proof assistant directly in your browser—no installation required:
+Try the proof assistant (`v0.1-alpha`, pre-alpha prerelease) directly in your browser—no installation required:
 
 > **[Launch the Polly Browser Proof Assistant & Case Studies Studio →](https://anupamdas.github.io/typed-bounded-arithmetic/)**
 

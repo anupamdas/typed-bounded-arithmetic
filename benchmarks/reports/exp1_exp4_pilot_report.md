@@ -1,9 +1,12 @@
-# Automechanization Pilot Study: Polly vs. Direct Rocq vs. Direct Lean 4
+# Automechanization Pilot Study: Polly `v0` vs. Direct Rocq vs. Direct Lean 4
 
-This report evaluates how shallow object-theory formalization in **Polly** (`polly`) compares against deep-embedding formalization directly in **Rocq 8.18.0** ([`MuPV`](../../rocq/theories/KernelChecker.v)) and **Lean 4.37.0** ([`MuPVLean`](../lean_env/MuPVLean/Kernel.lean)) across 4 unseen multi-sorted bounded arithmetic benchmarks (`T1`–`T4`), supplemented by a 2-task interactive-vs-batch Polly interface ablation (`T2`, `T4`) and Layer 4 program extraction checks.
+> [!WARNING]
+> **Version & Pre-Alpha Status**: All Polly trials reported here evaluated **Polly Version 0 (`v0`)** — experimental **pre-alpha / alpha prerelease software** — with **no ergonomic, UI, CLI, tactic, pretty-printing, Rocq-export, or extraction improvements made at all to the basic `v0` implementation** (and zero `import`s allowed). Subsequent `IMP-01`–`IMP-10` upgrades reside in **Polly `v0.1` (`0.1.0-alpha`, pre-alpha/alpha prerelease)** over the frozen `v0` Layer 1 kernel.
+
+This report evaluates how shallow object-theory formalization in **Polly `v0`** (`polly`) compares against deep-embedding formalization directly in **Rocq 8.18.0** ([`MuPV`](../../rocq/theories/KernelChecker.v)) and **Lean 4.37.0** ([`MuPVLean`](../lean_env/MuPVLean/Kernel.lean)) across 4 unseen multi-sorted bounded arithmetic benchmarks (`T1`–`T4`), supplemented by a 2-task interactive-vs-batch Polly `v0` interface ablation (`T2`, `T4`) and Layer 4 program extraction checks.
 
 > [!IMPORTANT]
-> **Headline Result**: Shallow formalization in Polly achieved **100% pass rate (4/4, all on verification attempt 1)** with **1,700 total static certificate tokens** (`158` SLOC) vs. **37,231 tokens** in Direct Lean 4 (**21.9× more**, `4/4` passed in mean `4.0` attempts) and **82,268 partial/final tokens** in Direct Rocq (**2/4 passed** in mean `10.5` attempts; `T2` and `T4` exhausted the 15-attempt cap; `12.95×` more static tokens on the 2 tasks Rocq completed). Dynamically, Polly reduced LLM-generated draft output tokens by **11.3×** vs. Lean 4 (`17,228` vs. `194,136`) and **17.2×** vs. Rocq (`297,048`), while cutting total agentic wall-clock time by **12.0×** vs. Lean 4 and **25.7×** vs. Rocq.
+> **Headline Result (Polly `v0` Unmodified Baseline)**: Shallow formalization in Polly `v0` achieved **100% pass rate (4/4, all on verification attempt 1)** with **1,700 total static certificate tokens** (`158` SLOC) vs. **37,231 tokens** in Direct Lean 4 (**21.9× more**, `4/4` passed in mean `4.0` attempts) and **82,268 partial/final tokens** in Direct Rocq (**2/4 passed** in mean `10.5` attempts; `T2` and `T4` exhausted the 15-attempt cap; `12.95×` more static tokens on the 2 tasks Rocq completed). Dynamically, Polly reduced LLM-generated draft output tokens by **11.3×** vs. Lean 4 (`17,228` vs. `194,136`) and **17.2×** vs. Rocq (`297,048`), while cutting total agentic wall-clock time by **12.0×** vs. Lean 4 and **25.7×** vs. Rocq.
 
 ---
 

@@ -46,7 +46,10 @@ function main() {
   const ping = call({ op: "ping" });
   assert.equal(ping.ok, true, "ping failed");
   assert.equal(ping.engine, "polly-prover-wasm");
-  console.log(`PING OK: ${ping.engine} v${ping.version} (${(wasmBytes.length / (1024 * 1024)).toFixed(2)} MiB)`);
+  assert.equal(ping.version, "0.1.0-alpha", "expected 0.1.0-alpha version");
+  assert.equal(ping.stage, "pre-alpha", "expected pre-alpha stage");
+  assert.equal(ping.kernel, "frozen-v0", "expected frozen-v0 kernel tag");
+  console.log(`PING OK: ${ping.engine} v${ping.version} (${ping.stage}, kernel=${ping.kernel}, ${(wasmBytes.length / (1024 * 1024)).toFixed(2)} MiB)`);
 
   for (const entry of corpus.entries) {
     const t0 = performance.now();
@@ -59,15 +62,31 @@ function main() {
     if (entry.id === "tutorial_holes") {
       assert.equal(rep.verified, false, "tutorial_holes should initially report open holes");
       assert.equal(rep.holes.length, 2, `expected 2 holes on tutorial_holes, got ${rep.holes.length}`);
+      assert.ok(Array.isArray(rep.holes[0].scaffolds), "expected scaffolds array on goal hole");
+      const h0 = rep.holes[0];
+      const goalAt = call({
+        op: "goal_at",
+        source: entry.source,
+        uri: `file:///${entry.filename}`,
+        line: h0.span.line,
+        col: h0.span.col,
+      });
+      assert.equal(goalAt.ok, true, "goal_at failed");
+      assert.equal(goalAt.state.found, true, "goal_at should find hole");
+      assert.equal(goalAt.state.kind, "hole", "goal_at should report kind=hole");
       const solvedRep = call({ op: "inspect", source: entry.solved_source, uri: "file:///tutorial_solved.polly" });
       assert.equal(solvedRep.ok, true);
       assert.equal(solvedRep.verified, true, `tutorial solved_source failed: ${JSON.stringify(solvedRep.errors)}`);
       assert.equal(solvedRep.holes.length, 0);
       evalSource = entry.solved_source;
-      console.log(`INSPECT OK: ${entry.id} (2 holes verified; solved checked clean, ${ms}ms)`);
+      console.log(`INSPECT OK: ${entry.id} (2 holes + scaffolds + goal_at verified; solved checked clean, ${ms}ms)`);
     } else {
       assert.equal(rep.verified, true, `${entry.id} did not verify cleanly: errors=${JSON.stringify(rep.errors)} holes=${JSON.stringify(rep.holes)}`);
       assert.ok(rep.theorems.length > 0, `${entry.id} had 0 theorems`);
+      if (entry.id === "local_max_cut") {
+        const cw = rep.defs.find((d) => d.name === "cut_weight");
+        assert.ok(cw && Array.isArray(cw.synthesized_theorems) && cw.synthesized_theorems.length > 0, "expected synthesized_theorems on rec def cut_weight");
+      }
       console.log(`INSPECT OK: ${entry.id} (${rep.theorems.length} thms, ${rep.defs.length} defs, ${ms}ms)`);
     }
 

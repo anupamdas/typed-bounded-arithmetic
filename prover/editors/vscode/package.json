@@ -1,8 +1,9 @@
 {
   "name": "polly-vscode",
-  "displayName": "Polly Proof Assistant (Bounded Arithmetic)",
-  "description": "Syntax highlighting, goal-hole diagnostics, Theorem 2.11 bound hover, and LSP integration for .polly files",
+  "displayName": "Polly Proof Assistant v0.1 (Pre-Alpha)",
+  "description": "Experimental pre-alpha/alpha prerelease (Polly v0.1 / 0.1.0-alpha over frozen v0 kernel): syntax highlighting, live goals infoview, completion, definition, hole scaffold code actions, and Theorem 2.11 bound hover for .polly files",
   "version": "0.1.0",
+  "preview": true,
   "publisher": "typed-bounded-arithmetic",
   "engines": {
     "vscode": "^1.80.0"

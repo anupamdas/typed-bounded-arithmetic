@@ -855,6 +855,93 @@ impl Parser {
                     bound: Box::new(bound),
                 })
             }
+            "if" => {
+                let cond = self.parse_tm()?;
+                let (then_tm, else_tm) = if self.eat_kw("then") {
+                    let t = self.parse_tm()?;
+                    self.expect_kw("else")?;
+                    let e = self.parse_tm()?;
+                    (t, e)
+                } else {
+                    self.expect_kind(TokKind::LBrace, "expected `then` or `{` after `if` condition")?;
+                    let t = self.parse_tm()?;
+                    self.expect_kind(TokKind::RBrace, "expected `}` after `if` then-branch")?;
+                    self.expect_kw("else")?;
+                    let e = if self.eat_kind(&TokKind::LBrace) {
+                        let inner = self.parse_tm()?;
+                        self.expect_kind(TokKind::RBrace, "expected `}` after `else` branch")?;
+                        inner
+                    } else {
+                        self.parse_tm()?
+                    };
+                    (t, e)
+                };
+                Ok(STm::If(sp, Box::new(cond), Box::new(then_tm), Box::new(else_tm)))
+            }
+            "match" => {
+                let scrut = self.parse_tm()?;
+                self.expect_kind(TokKind::LBrace, "expected `{` after `match` scrutinee")?;
+                let _ = self.eat_kind(&TokKind::Pipe);
+                let mut arms = Vec::new();
+                loop {
+                    let arm_sp = self.span();
+                    let pat = if matches!(self.peek().kind, TokKind::NatLit(0)) {
+                        self.bump();
+                        STmMatchPat::Zero
+                    } else {
+                        let (_, kw) = self.expect_ident("pattern constructor in `match`")?;
+                        match kw.as_str() {
+                            "ff" | "false" => STmMatchPat::Ff,
+                            "tt" | "true" => STmMatchPat::Tt,
+                            "zero" => STmMatchPat::Zero,
+                            "succ" => {
+                                let vs = self.parse_rec_binders_n(&["predecessor var"])?;
+                                STmMatchPat::Succ(vs[0].clone())
+                            }
+                            "nil" => STmMatchPat::Nil,
+                            "cons" => {
+                                let vs = self.parse_rec_binders_n(&["head var", "tail var"])?;
+                                STmMatchPat::Cons(vs[0].clone(), vs[1].clone())
+                            }
+                            "leaf" => STmMatchPat::Leaf,
+                            "node" => {
+                                let vs = self.parse_rec_binders_n(&["left var", "right var"])?;
+                                STmMatchPat::Node(vs[0].clone(), vs[1].clone())
+                            }
+                            "inl" => {
+                                let vs = self.parse_rec_binders_n(&["left var"])?;
+                                STmMatchPat::Inl(vs[0].clone())
+                            }
+                            "inr" => {
+                                let vs = self.parse_rec_binders_n(&["right var"])?;
+                                STmMatchPat::Inr(vs[0].clone())
+                            }
+                            other => {
+                                return Err(SurfaceError::new(
+                                    arm_sp,
+                                    format!("unknown pattern constructor `{}` in term `match`", other),
+                                ))
+                            }
+                        }
+                    };
+                    self.expect_kind(TokKind::DArrow, "expected `=>` after `match` pattern")?;
+                    let body = self.parse_tm()?;
+                    arms.push(STmMatchArm {
+                        span: arm_sp,
+                        pat,
+                        body,
+                    });
+                    if !self.eat_kind(&TokKind::Pipe) {
+                        break;
+                    }
+                }
+                self.expect_kind(TokKind::RBrace, "expected `}` after `match`")?;
+                Ok(STm::Match {
+                    span: sp,
+                    scrut: Box::new(scrut),
+                    arms,
+                })
+            }
             _ => {
                 let name = self.parse_qname(name)?;
                 if self.eat_kind(&TokKind::LParen) {
@@ -1252,7 +1339,13 @@ impl Parser {
         match kw.as_str() {
             "intro" | "intros" => {
                 let mut vars = Vec::new();
+                let mut intro_line = sp.line;
                 while let TokKind::Ident(s) = &self.peek().kind {
+                    if vars.is_empty() {
+                        intro_line = self.peek().span.line;
+                    } else if self.peek().span.line != intro_line {
+                        break;
+                    }
                     vars.push(s.clone());
                     self.bump();
                 }
@@ -1279,7 +1372,23 @@ impl Parser {
                 let prf = self.parse_proof()?;
                 Ok(STactic::Rw(sp, forward, prf))
             }
-            "simp" => Ok(STactic::Simp(sp)),
+            "simp" => {
+                let mut items = Vec::new();
+                if self.eat_kind(&TokKind::LBracket) {
+                    if !self.eat_kind(&TokKind::RBracket) {
+                        loop {
+                            let reverse = self.eat_kind(&TokKind::LArrow);
+                            let proof = self.parse_proof()?;
+                            items.push(SSimpArg { reverse, proof });
+                            if self.eat_kind(&TokKind::RBracket) {
+                                break;
+                            }
+                            self.expect_kind(TokKind::Comma, "expected `,` or `]` in `simp [...]`")?;
+                        }
+                    }
+                }
+                Ok(STactic::Simp(sp, items))
+            }
             "unfold_iter" => {
                 let bnd_tacs = if matches!(self.peek().kind, TokKind::LBrace) {
                     self.parse_brace_tactic_block()?

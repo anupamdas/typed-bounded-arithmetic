@@ -4,8 +4,10 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-use crate::surface::pretty::{pretty_footprint, pretty_ty};
-use crate::surface::{inspect_polly_str, InspectReport};
+use crate::surface::pretty::{pretty_footprint, pretty_kfm, pretty_ty};
+use crate::surface::{
+    inspect_polly_str, suggest_hole_scaffolds, GoalHole, InspectReport, TacticStateSnapshot,
+};
 
 use super::json::{parse_json, JsonVal};
 
@@ -244,6 +246,375 @@ impl LspSession {
         note
     }
 
+    fn find_hole_at<'a>(
+        &self,
+        report: &'a InspectReport,
+        line1: usize,
+        col1: usize,
+    ) -> Option<&'a GoalHole> {
+        report.holes.iter().find(|hole| {
+            let tok_len = 1 + hole.label.as_ref().map(|l| l.len()).unwrap_or(0);
+            hole.span.line == line1 && col1 >= hole.span.col && col1 <= hole.span.col + tok_len
+        })
+    }
+
+    fn find_tactic_state_at<'a>(
+        &self,
+        report: &'a InspectReport,
+        line1: usize,
+        col1: usize,
+    ) -> Option<&'a TacticStateSnapshot> {
+        // Prefer exact same-line tactic closest to/before cursor.
+        let mut same_line: Option<&TacticStateSnapshot> = None;
+        for ts in &report.tactic_states {
+            if ts.span.line == line1 {
+                if ts.span.col <= col1 {
+                    match same_line {
+                        Some(prev) if prev.span.col > ts.span.col => {}
+                        _ => same_line = Some(ts),
+                    }
+                } else if same_line.is_none() {
+                    same_line = Some(ts);
+                }
+            }
+        }
+        if same_line.is_some() {
+            return same_line;
+        }
+        // Fallback: latest tactic state on/before `line1` within the enclosing theorem.
+        let mut thm_start_line: Option<usize> = None;
+        let mut thm_name: Option<&str> = None;
+        for t in &report.theorems {
+            if t.span.line <= line1 && thm_start_line.map_or(true, |prev| t.span.line >= prev) {
+                thm_start_line = Some(t.span.line);
+                thm_name = Some(t.name.as_str());
+            }
+        }
+        let target_thm = thm_name?;
+        report
+            .tactic_states
+            .iter()
+            .filter(|ts| ts.theorem_name == target_thm && ts.span.line <= line1)
+            .max_by_key(|ts| (ts.span.line, ts.span.col))
+    }
+
+    fn make_goals_at_position(&self, uri: &str, line0: usize, char0: usize) -> JsonVal {
+        let Some(doc) = self.docs.get(uri) else {
+            return JsonVal::obj(vec![
+                ("found", JsonVal::Bool(false)),
+                ("kind", JsonVal::Str("none".to_string())),
+            ]);
+        };
+        let line1 = line0 + 1;
+        let col1 = char0 + 1;
+        if let Some(hole) = self
+            .find_hole_at(&doc.report, line1, col1)
+            .or_else(|| doc.report.holes.iter().find(|h| h.span.line == line1))
+        {
+            let db_names: Vec<String> = hole.context.iter().rev().map(|(n, _)| n.clone()).collect();
+            let scaffolds = suggest_hole_scaffolds(hole)
+                .into_iter()
+                .map(|s| {
+                    JsonVal::obj(vec![
+                        ("label", JsonVal::Str(s.label)),
+                        ("snippet", JsonVal::Str(s.snippet)),
+                    ])
+                })
+                .collect();
+            return JsonVal::obj(vec![
+                ("found", JsonVal::Bool(true)),
+                ("kind", JsonVal::Str("hole".to_string())),
+                ("theorem", JsonVal::Str(hole.theorem_name.clone())),
+                (
+                    "label",
+                    hole.label
+                        .as_ref()
+                        .map(|l| JsonVal::Str(l.clone()))
+                        .unwrap_or(JsonVal::Null),
+                ),
+                (
+                    "budget",
+                    hole.budget_theory
+                        .map(|b| JsonVal::Str(b.theory_name()))
+                        .unwrap_or(JsonVal::Null),
+                ),
+                ("used", JsonVal::Str(hole.used_theory.theory_name())),
+                (
+                    "context",
+                    JsonVal::Arr(
+                        hole.context
+                            .iter()
+                            .map(|(n, ty)| {
+                                JsonVal::obj(vec![
+                                    ("name", JsonVal::Str(n.clone())),
+                                    ("type", JsonVal::Str(pretty_ty(ty))),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
+                (
+                    "hypotheses",
+                    JsonVal::Arr(
+                        hole.hypotheses
+                            .iter()
+                            .map(|(h, hfm)| {
+                                JsonVal::obj(vec![
+                                    ("name", JsonVal::Str(h.clone())),
+                                    ("formula", JsonVal::Str(pretty_kfm(&db_names, hfm))),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
+                ("goal", JsonVal::Str(pretty_kfm(&db_names, &hole.goal))),
+                ("formatted", JsonVal::Str(hole.formatted.clone())),
+                ("scaffolds", JsonVal::Arr(scaffolds)),
+            ]);
+        }
+        if let Some(ts) = self.find_tactic_state_at(&doc.report, line1, col1) {
+            let db_names: Vec<String> = ts.context.iter().rev().map(|(n, _)| n.clone()).collect();
+            return JsonVal::obj(vec![
+                ("found", JsonVal::Bool(true)),
+                ("kind", JsonVal::Str("tactic".to_string())),
+                ("theorem", JsonVal::Str(ts.theorem_name.clone())),
+                ("tactic", JsonVal::Str(ts.tactic_head.clone())),
+                (
+                    "budget",
+                    ts.budget_theory
+                        .map(|b| JsonVal::Str(b.theory_name()))
+                        .unwrap_or(JsonVal::Null),
+                ),
+                ("used", JsonVal::Str(ts.used_theory.theory_name())),
+                (
+                    "context",
+                    JsonVal::Arr(
+                        ts.context
+                            .iter()
+                            .map(|(n, ty)| {
+                                JsonVal::obj(vec![
+                                    ("name", JsonVal::Str(n.clone())),
+                                    ("type", JsonVal::Str(pretty_ty(ty))),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
+                (
+                    "hypotheses",
+                    JsonVal::Arr(
+                        ts.hypotheses
+                            .iter()
+                            .map(|(h, hfm)| {
+                                JsonVal::obj(vec![
+                                    ("name", JsonVal::Str(h.clone())),
+                                    ("formula", JsonVal::Str(pretty_kfm(&db_names, hfm))),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
+                ("goal", JsonVal::Str(ts.goal_pretty.clone())),
+                ("formatted", JsonVal::Str(ts.formatted.clone())),
+                ("scaffolds", JsonVal::Arr(Vec::new())),
+            ]);
+        }
+        JsonVal::obj(vec![
+            ("found", JsonVal::Bool(false)),
+            ("kind", JsonVal::Str("none".to_string())),
+        ])
+    }
+
+    fn make_completions(&self, uri: &str, line0: usize, char0: usize) -> JsonVal {
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut push_item = |label: String, kind: i64, detail: String| {
+            if seen.insert(label.clone()) {
+                items.push(JsonVal::obj(vec![
+                    ("label", JsonVal::Str(label)),
+                    ("kind", JsonVal::Int(kind)),
+                    ("detail", JsonVal::Str(detail)),
+                ]));
+            }
+        };
+
+        for kw in [
+            "intro", "bintro", "have", "rw", "simp", "simp_eq", "n1_ring", "n1_linarith",
+            "unfold_iter", "sub_auto", "contradiction", "discriminate", "decide", "delta0_lem",
+            "by_cases", "by_lem", "sym", "refl", "cong", "trans", "trans_sub", "split", "left",
+            "right", "exfalso", "exists", "bexists", "apply", "exact", "assumption", "trivial",
+            "cases", "cases_sum", "cases_and", "cases_or", "cases_exists", "bcases_exists",
+            "n1_ind", "list_ind", "tree_ind", "sub_ind", "if", "then", "else", "match",
+        ] {
+            push_item(kw.to_string(), 14, "tactic / keyword".to_string());
+        }
+        for sort_kw in ["Zero", "One", "Two", "N1", "W2", "PureTree", "List", "Rose", "mu"] {
+            push_item(sort_kw.to_string(), 25, "sort".to_string());
+        }
+        for ctor in ["ff", "tt", "zero", "succ", "nil", "cons", "leaf", "node", "inl", "inr"] {
+            push_item(ctor.to_string(), 4, "constructor".to_string());
+        }
+
+        if let Some(doc) = self.docs.get(uri) {
+            let line1 = line0 + 1;
+            let col1 = char0 + 1;
+            if let Some(hole) = self
+                .find_hole_at(&doc.report, line1, col1)
+                .or_else(|| doc.report.holes.iter().find(|h| h.span.line == line1))
+            {
+                let db_names: Vec<String> =
+                    hole.context.iter().rev().map(|(n, _)| n.clone()).collect();
+                for (n, ty) in &hole.context {
+                    push_item(n.clone(), 6, format!("local : {}", pretty_ty(ty)));
+                }
+                for (h, fm) in &hole.hypotheses {
+                    push_item(h.clone(), 6, format!("hyp : {}", pretty_kfm(&db_names, fm)));
+                }
+            } else if let Some(ts) = self.find_tactic_state_at(&doc.report, line1, col1) {
+                let db_names: Vec<String> =
+                    ts.context.iter().rev().map(|(n, _)| n.clone()).collect();
+                for (n, ty) in &ts.context {
+                    push_item(n.clone(), 6, format!("local : {}", pretty_ty(ty)));
+                }
+                for (h, fm) in &ts.hypotheses {
+                    push_item(h.clone(), 6, format!("hyp : {}", pretty_kfm(&db_names, fm)));
+                }
+            }
+            for td in &doc.report.type_defs {
+                push_item(td.name.clone(), 23, format!("type := {}", td.body_pretty));
+            }
+            for d in &doc.report.defs {
+                let kind_s = if d.is_rec_def { "rec def" } else { "def" };
+                push_item(
+                    d.name.clone(),
+                    12,
+                    format!("{} : {} | size: {}", kind_s, pretty_ty(&d.ret_ty), d.size_poly),
+                );
+                for syn in &d.synthesized_theorems {
+                    push_item(
+                        syn.clone(),
+                        3,
+                        format!("synthesized by rec def `{}`", d.name),
+                    );
+                }
+            }
+            for t in &doc.report.theorems {
+                push_item(
+                    t.name.clone(),
+                    3,
+                    format!("[{}] {}", t.exported_theory.theory_name(), t.goal_pretty),
+                );
+            }
+            for imp_d in &doc.report.imported_defs {
+                push_item(
+                    imp_d.name.clone(),
+                    12,
+                    format!("imported : {} | size: {}", pretty_ty(&imp_d.ret_ty), imp_d.size_poly),
+                );
+                for syn in &imp_d.synthesized_theorems {
+                    push_item(
+                        syn.clone(),
+                        3,
+                        format!("synthesized by `{}`", imp_d.name),
+                    );
+                }
+            }
+            for imp_t in &doc.report.imported_theorems {
+                push_item(
+                    imp_t.name.clone(),
+                    3,
+                    format!("[{}] {}", imp_t.exported_theory.theory_name(), imp_t.goal_pretty),
+                );
+            }
+        }
+        JsonVal::Arr(items)
+    }
+
+    fn make_definition(&self, uri: &str, line0: usize, char0: usize) -> JsonVal {
+        let Some(doc) = self.docs.get(uri) else {
+            return JsonVal::Null;
+        };
+        let Some(word) = word_at_position(&doc.text, line0, char0) else {
+            return JsonVal::Null;
+        };
+        let short = word.rsplit('.').next().unwrap_or(&word);
+        let mk_loc = |line1: usize, col1: usize, len: usize| {
+            let l0 = line1.saturating_sub(1);
+            let c0 = col1.saturating_sub(1);
+            JsonVal::obj(vec![
+                ("uri", JsonVal::Str(uri.to_string())),
+                ("range", lsp_range(l0, c0, l0, c0 + len.max(1))),
+            ])
+        };
+        for td in &doc.report.type_defs {
+            if td.name == word || td.name == short {
+                return mk_loc(td.span.line, td.span.col, td.name.len());
+            }
+        }
+        for d in &doc.report.defs {
+            if d.name == word
+                || d.name == short
+                || d.synthesized_theorems.iter().any(|s| s == &word || s == short)
+            {
+                return mk_loc(d.span.line, d.span.col, d.name.len());
+            }
+        }
+        for t in &doc.report.theorems {
+            if t.name == word || t.name == short {
+                return mk_loc(t.span.line, t.span.col, t.name.len());
+            }
+        }
+        JsonVal::Null
+    }
+
+    fn make_code_actions(
+        &self,
+        uri: &str,
+        start_line0: usize,
+        end_line0: usize,
+    ) -> JsonVal {
+        let Some(doc) = self.docs.get(uri) else {
+            return JsonVal::Arr(Vec::new());
+        };
+        let start_l1 = start_line0 + 1;
+        let end_l1 = end_line0 + 1;
+        let mut actions = Vec::new();
+        for hole in &doc.report.holes {
+            if hole.span.line >= start_l1 && hole.span.line <= end_l1 {
+                let l0 = hole.span.line.saturating_sub(1);
+                let c0 = hole.span.col.saturating_sub(1);
+                let tok_len = 1 + hole.label.as_ref().map(|l| l.len()).unwrap_or(0);
+                let hname = match &hole.label {
+                    Some(l) => format!("?{}", l),
+                    None => "?".to_string(),
+                };
+                for sc in suggest_hole_scaffolds(hole) {
+                    actions.push(JsonVal::obj(vec![
+                        (
+                            "title",
+                            JsonVal::Str(format!("Fill {}: {}", hname, sc.label)),
+                        ),
+                        ("kind", JsonVal::Str("quickfix".to_string())),
+                        (
+                            "edit",
+                            JsonVal::obj(vec![(
+                                "changes",
+                                JsonVal::obj(vec![(
+                                    uri,
+                                    JsonVal::Arr(vec![JsonVal::obj(vec![
+                                        ("range", lsp_range(l0, c0, l0, c0 + tok_len)),
+                                        ("newText", JsonVal::Str(sc.snippet)),
+                                    ])]),
+                                )]),
+                            )]),
+                        ),
+                    ]));
+                }
+            }
+        }
+        JsonVal::Arr(actions)
+    }
+
     fn make_hover(&self, uri: &str, line0: usize, char0: usize) -> JsonVal {
         let Some(doc) = self.docs.get(uri) else {
             return JsonVal::Null;
@@ -251,40 +622,35 @@ impl LspSession {
         let target_line = line0 + 1;
         let target_col = char0 + 1;
 
-        for hole in &doc.report.holes {
+        if let Some(hole) = self.find_hole_at(&doc.report, target_line, target_col) {
             let tok_len = 1 + hole.label.as_ref().map(|l| l.len()).unwrap_or(0);
-            if hole.span.line == target_line
-                && target_col >= hole.span.col
-                && target_col <= hole.span.col + tok_len
-            {
-                let hname = match &hole.label {
-                    Some(l) => format!("?{}", l),
-                    None => "?".to_string(),
-                };
-                let budget_str = hole
-                    .budget_theory
-                    .map(|b| b.theory_name())
-                    .unwrap_or_else(|| "(inferred)".to_string());
-                let md = format!(
-                    "**Goal Hole** `{}` in `{}`\n\n- Budget: `{}`\n- Used so far: `{}`\n\n```text\n{}\n```",
-                    hname,
-                    hole.theorem_name,
-                    budget_str,
-                    hole.used_theory.theory_name(),
-                    hole.formatted
-                );
-                let c0 = hole.span.col.saturating_sub(1);
-                return JsonVal::obj(vec![
-                    (
-                        "contents",
-                        JsonVal::obj(vec![
-                            ("kind", JsonVal::Str("markdown".to_string())),
-                            ("value", JsonVal::Str(md)),
-                        ]),
-                    ),
-                    ("range", lsp_range(line0, c0, line0, c0 + tok_len)),
-                ]);
-            }
+            let hname = match &hole.label {
+                Some(l) => format!("?{}", l),
+                None => "?".to_string(),
+            };
+            let budget_str = hole
+                .budget_theory
+                .map(|b| b.theory_name())
+                .unwrap_or_else(|| "(inferred)".to_string());
+            let md = format!(
+                "**Goal Hole** `{}` in `{}`\n\n- Budget: `{}`\n- Used so far: `{}`\n\n```text\n{}\n```",
+                hname,
+                hole.theorem_name,
+                budget_str,
+                hole.used_theory.theory_name(),
+                hole.formatted
+            );
+            let c0 = hole.span.col.saturating_sub(1);
+            return JsonVal::obj(vec![
+                (
+                    "contents",
+                    JsonVal::obj(vec![
+                        ("kind", JsonVal::Str("markdown".to_string())),
+                        ("value", JsonVal::Str(md)),
+                    ]),
+                ),
+                ("range", lsp_range(line0, c0, line0, c0 + tok_len)),
+            ]);
         }
 
         let word = word_at_position(&doc.text, line0, char0);
@@ -292,28 +658,49 @@ impl LspSession {
             .as_deref()
             .and_then(|w| w.rsplit('.').next())
             .map(str::to_string);
+        let mk_md = |md: String| {
+            JsonVal::obj(vec![(
+                "contents",
+                JsonVal::obj(vec![
+                    ("kind", JsonVal::Str("markdown".to_string())),
+                    ("value", JsonVal::Str(md)),
+                ]),
+            )])
+        };
 
         for d in &doc.report.defs {
             let matches_word = word.as_deref() == Some(d.name.as_str())
                 || word_short.as_deref() == Some(d.name.as_str());
             if matches_word || d.span.line == target_line {
                 let kw = if d.is_rec_def { "rec def" } else { "def" };
+                let synth_note = if d.synthesized_theorems.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "\n- **Synthesized lemmas**: `{}`",
+                        d.synthesized_theorems.join("`, `")
+                    )
+                };
                 let md = format!(
-                    "```polly\n{} {}{} : {}\n```\n\n- **Theorem 2.11 size bound**: `{}`\n- **Theorem 2.11 work cost**: `{}`",
+                    "```polly\n{} {}{} : {}\n```\n\n- **Theorem 2.11 size bound**: `{}`\n- **Theorem 2.11 work cost**: `{}`{}",
                     kw,
                     d.name,
                     format_params_sig(&d.params),
                     pretty_ty(&d.ret_ty),
                     d.size_poly,
-                    d.cost_poly
+                    d.cost_poly,
+                    synth_note
                 );
-                return JsonVal::obj(vec![(
-                    "contents",
-                    JsonVal::obj(vec![
-                        ("kind", JsonVal::Str("markdown".to_string())),
-                        ("value", JsonVal::Str(md)),
-                    ]),
-                )]);
+                return mk_md(md);
+            }
+            if let Some(w) = word.as_deref() {
+                if d.synthesized_theorems.iter().any(|s| s == w || word_short.as_deref() == Some(s.as_str())) {
+                    let md = format!(
+                        "**Synthesized Lemma** `{}`\n\nAuto-generated by `rec def {}` (line {}). Use directly in `rw`, `simp [{}]`, or `exact`.",
+                        w, d.name, d.span.line, d.name
+                    );
+                    return mk_md(md);
+                }
             }
         }
 
@@ -334,8 +721,12 @@ impl LspSession {
                 } else {
                     ""
                 };
+                let hint_note = match &t.footprint_hint {
+                    Some(h) => format!("\n- **Budget hint**: {}", h),
+                    None => String::new(),
+                };
                 let md = format!(
-                    "```polly\ntheorem [{}] {}{} : {}\n```\n\n- **Actual footprint**: `{}` (exported: `{}`, budget: `{}`)\n- **Delta^sub_0 goal**: `{}`\n- **Extractable**: Pi_2 witness = `{}`, KPT protocol = `{}`{}",
+                    "```polly\ntheorem [{}] {}{} : {}\n```\n\n- **Actual footprint**: `{}` (exported: `{}`, budget: `{}`)\n- **Delta^sub_0 goal**: `{}`\n- **Extractable**: Pi_2 witness = `{}`, KPT protocol = `{}`{}{}",
                     t.exported_theory.theory_name(),
                     t.name,
                     format_params_sig(&t.params),
@@ -346,15 +737,10 @@ impl LspSession {
                     t.is_delta0_goal,
                     t.extractable_pi2,
                     t.extractable_kpt,
-                    hole_note
+                    hole_note,
+                    hint_note
                 );
-                return JsonVal::obj(vec![(
-                    "contents",
-                    JsonVal::obj(vec![
-                        ("kind", JsonVal::Str("markdown".to_string())),
-                        ("value", JsonVal::Str(md)),
-                    ]),
-                )]);
+                return mk_md(md);
             }
         }
 
@@ -368,13 +754,76 @@ impl LspSession {
                     format!("({})", td.params.join(", "))
                 };
                 let md = format!("```polly\ntype {}{} := {}\n```", td.name, ps, td.body_pretty);
-                return JsonVal::obj(vec![(
-                    "contents",
-                    JsonVal::obj(vec![
-                        ("kind", JsonVal::Str("markdown".to_string())),
-                        ("value", JsonVal::Str(md)),
-                    ]),
-                )]);
+                return mk_md(md);
+            }
+        }
+
+        if let Some(w) = word.as_deref() {
+            if let Some(imp_d) = doc
+                .report
+                .imported_defs
+                .iter()
+                .find(|d| d.name == w || word_short.as_deref() == Some(d.name.as_str()))
+            {
+                let synth_note = if imp_d.synthesized_theorems.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "\n- **Synthesized lemmas**: `{}`",
+                        imp_d.synthesized_theorems.join("`, `")
+                    )
+                };
+                let md = format!(
+                    "**Imported def** `{}` : `{}`\n\n- **Size bound**: `{}`\n- **Work cost**: `{}`{}",
+                    imp_d.name,
+                    pretty_ty(&imp_d.ret_ty),
+                    imp_d.size_poly,
+                    imp_d.cost_poly,
+                    synth_note
+                );
+                return mk_md(md);
+            }
+            if let Some(imp_t) = doc
+                .report
+                .imported_theorems
+                .iter()
+                .find(|t| t.name == w || word_short.as_deref() == Some(t.name.as_str()))
+            {
+                let md = format!(
+                    "```polly\ntheorem [{}] {} : {}\n```\n\n*(imported theorem)*",
+                    imp_t.exported_theory.theory_name(),
+                    imp_t.name,
+                    imp_t.goal_pretty
+                );
+                return mk_md(md);
+            }
+        }
+
+        if let Some(ts) = self.find_tactic_state_at(&doc.report, target_line, target_col) {
+            let db_names: Vec<String> = ts.context.iter().rev().map(|(n, _)| n.clone()).collect();
+            if let Some(w) = word.as_deref() {
+                if let Some((vn, vty)) = ts.context.iter().find(|(n, _)| n == w) {
+                    let md = format!(
+                        "**Local variable** `{} : {}`\n\n```text\n{}\n```",
+                        vn,
+                        pretty_ty(vty),
+                        ts.formatted
+                    );
+                    return mk_md(md);
+                }
+                if let Some((hn, hfm)) = ts.hypotheses.iter().find(|(n, _)| n == w) {
+                    let md = format!(
+                        "**Hypothesis** `{} : {}`\n\n```text\n{}\n```",
+                        hn,
+                        pretty_kfm(&db_names, hfm),
+                        ts.formatted
+                    );
+                    return mk_md(md);
+                }
+            }
+            if ts.span.line == target_line {
+                let md = format!("**Tactic Goal** (`{}`)\n\n```text\n{}\n```", ts.tactic_head, ts.formatted);
+                return mk_md(md);
             }
         }
 
@@ -483,13 +932,28 @@ impl LspSession {
                             ),
                             ("hoverProvider", JsonVal::Bool(true)),
                             ("documentSymbolProvider", JsonVal::Bool(true)),
+                            (
+                                "completionProvider",
+                                JsonVal::obj(vec![(
+                                    "triggerCharacters",
+                                    JsonVal::Arr(vec![
+                                        JsonVal::Str(".".to_string()),
+                                        JsonVal::Str("?".to_string()),
+                                    ]),
+                                )]),
+                            ),
+                            ("definitionProvider", JsonVal::Bool(true)),
+                            ("codeActionProvider", JsonVal::Bool(true)),
                         ]),
                     ),
                     (
                         "serverInfo",
                         JsonVal::obj(vec![
                             ("name", JsonVal::Str("polly-lsp".to_string())),
-                            ("version", JsonVal::Str("0.1.0".to_string())),
+                            (
+                                "version",
+                                JsonVal::Str(env!("CARGO_PKG_VERSION").to_string()),
+                            ),
                         ]),
                     ),
                 ]);
@@ -593,6 +1057,95 @@ impl LspSession {
                 let res = match (uri, line0, char0) {
                     (Some(u), Some(l), Some(c)) => self.make_hover(u, l, c),
                     _ => JsonVal::Null,
+                };
+                vec![Self::jsonrpc_ok(req_id, res)]
+            }
+            "polly/goalsAtPosition" => {
+                let Some(req_id) = id else {
+                    return Vec::new();
+                };
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|td| td.get("uri"))
+                    .and_then(|v| v.as_str());
+                let pos = params.and_then(|p| p.get("position"));
+                let line0 = pos.and_then(|p| p.get("line")).and_then(|v| v.as_usize());
+                let char0 = pos
+                    .and_then(|p| p.get("character"))
+                    .and_then(|v| v.as_usize());
+                let res = match (uri, line0, char0) {
+                    (Some(u), Some(l), Some(c)) => self.make_goals_at_position(u, l, c),
+                    _ => JsonVal::obj(vec![
+                        ("found", JsonVal::Bool(false)),
+                        ("kind", JsonVal::Str("none".to_string())),
+                    ]),
+                };
+                vec![Self::jsonrpc_ok(req_id, res)]
+            }
+            "textDocument/completion" => {
+                let Some(req_id) = id else {
+                    return Vec::new();
+                };
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|td| td.get("uri"))
+                    .and_then(|v| v.as_str());
+                let pos = params.and_then(|p| p.get("position"));
+                let line0 = pos
+                    .and_then(|p| p.get("line"))
+                    .and_then(|v| v.as_usize())
+                    .unwrap_or(0);
+                let char0 = pos
+                    .and_then(|p| p.get("character"))
+                    .and_then(|v| v.as_usize())
+                    .unwrap_or(0);
+                let res = match uri {
+                    Some(u) => self.make_completions(u, line0, char0),
+                    None => JsonVal::Arr(Vec::new()),
+                };
+                vec![Self::jsonrpc_ok(req_id, res)]
+            }
+            "textDocument/definition" => {
+                let Some(req_id) = id else {
+                    return Vec::new();
+                };
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|td| td.get("uri"))
+                    .and_then(|v| v.as_str());
+                let pos = params.and_then(|p| p.get("position"));
+                let line0 = pos.and_then(|p| p.get("line")).and_then(|v| v.as_usize());
+                let char0 = pos
+                    .and_then(|p| p.get("character"))
+                    .and_then(|v| v.as_usize());
+                let res = match (uri, line0, char0) {
+                    (Some(u), Some(l), Some(c)) => self.make_definition(u, l, c),
+                    _ => JsonVal::Null,
+                };
+                vec![Self::jsonrpc_ok(req_id, res)]
+            }
+            "textDocument/codeAction" => {
+                let Some(req_id) = id else {
+                    return Vec::new();
+                };
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|td| td.get("uri"))
+                    .and_then(|v| v.as_str());
+                let rng = params.and_then(|p| p.get("range"));
+                let start_l0 = rng
+                    .and_then(|r| r.get("start"))
+                    .and_then(|p| p.get("line"))
+                    .and_then(|v| v.as_usize())
+                    .unwrap_or(0);
+                let end_l0 = rng
+                    .and_then(|r| r.get("end"))
+                    .and_then(|p| p.get("line"))
+                    .and_then(|v| v.as_usize())
+                    .unwrap_or(start_l0);
+                let res = match uri {
+                    Some(u) => self.make_code_actions(u, start_l0, end_l0),
+                    None => JsonVal::Arr(Vec::new()),
                 };
                 vec![Self::jsonrpc_ok(req_id, res)]
             }

@@ -224,7 +224,119 @@ async function activate(context) {
           return new vscode.DocumentSymbol(s.name, s.detail || "", kind, rng, sel);
         });
       },
-    })
+    }),
+    vscode.languages.registerCompletionItemProvider(
+      "polly",
+      {
+        async provideCompletionItems(doc, pos) {
+          const res = await client.request("textDocument/completion", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: pos.line, character: pos.character },
+          });
+          if (!Array.isArray(res)) return [];
+          return res.map((it) => {
+            const ci = new vscode.CompletionItem(
+              it.label,
+              it.kind === 3
+                ? vscode.CompletionItemKind.Method
+                : it.kind === 12
+                ? vscode.CompletionItemKind.Function
+                : it.kind === 23
+                ? vscode.CompletionItemKind.Struct
+                : it.kind === 6
+                ? vscode.CompletionItemKind.Variable
+                : it.kind === 4
+                ? vscode.CompletionItemKind.Constructor
+                : vscode.CompletionItemKind.Keyword
+            );
+            ci.detail = it.detail || "";
+            return ci;
+          });
+        },
+      },
+      ".",
+      "?"
+    ),
+    vscode.languages.registerDefinitionProvider("polly", {
+      async provideDefinition(doc, pos) {
+        const res = await client.request("textDocument/definition", {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: pos.line, character: pos.character },
+        });
+        if (!res || !res.uri || !res.range) return null;
+        return new vscode.Location(
+          vscode.Uri.parse(res.uri),
+          new vscode.Range(
+            res.range.start.line,
+            res.range.start.character,
+            res.range.end.line,
+            res.range.end.character
+          )
+        );
+      },
+    }),
+    vscode.languages.registerCodeActionsProvider("polly", {
+      async provideCodeActions(doc, range) {
+        const res = await client.request("textDocument/codeAction", {
+          textDocument: { uri: doc.uri.toString() },
+          range: {
+            start: { line: range.start.line, character: range.start.character },
+            end: { line: range.end.line, character: range.end.character },
+          },
+        });
+        if (!Array.isArray(res)) return [];
+        return res.map((act) => {
+          const ca = new vscode.CodeAction(act.title, vscode.CodeActionKind.QuickFix);
+          if (act.edit && act.edit.changes) {
+            const edit = new vscode.WorkspaceEdit();
+            for (const [uriStr, edits] of Object.entries(act.edit.changes)) {
+              const targetUri = vscode.Uri.parse(uriStr);
+              for (const e of edits) {
+                edit.replace(
+                  targetUri,
+                  new vscode.Range(
+                    e.range.start.line,
+                    e.range.start.character,
+                    e.range.end.line,
+                    e.range.end.character
+                  ),
+                  e.newText
+                );
+              }
+            }
+            ca.edit = edit;
+          }
+          return ca;
+        });
+      },
+    }),
+    (() => {
+      const goalChannel = vscode.window.createOutputChannel("Polly Goals (v0.1 pre-alpha)");
+      const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
+      status.text = "Polly v0.1-alpha";
+      status.tooltip = "Polly v0.1 (0.1.0-alpha — experimental pre-alpha/alpha prerelease; click to show Goals channel)";
+      const cmd = vscode.commands.registerCommand("polly.showGoals", () => goalChannel.show(true));
+      status.command = "polly.showGoals";
+      status.show();
+      const sub = vscode.window.onDidChangeTextEditorSelection(async (ev) => {
+        if (!ev.textEditor || ev.textEditor.document.languageId !== "polly") return;
+        const pos = ev.selections[0].active;
+        try {
+          const res = await client.request("polly/goalsAtPosition", {
+            textDocument: { uri: ev.textEditor.document.uri.toString() },
+            position: { line: pos.line, character: pos.character },
+          });
+          if (res && res.found) {
+            status.text = `Polly [${res.used || "muIPV"}] ${res.kind === "hole" ? "hole" : "goal"}`;
+            goalChannel.clear();
+            goalChannel.appendLine(res.formatted || res.goal || "");
+          } else {
+            status.text = "Polly v0.1-alpha";
+          }
+        } catch (_) {}
+      });
+      return vscode.Disposable.from(goalChannel, status, cmd, sub);
+    })()
   );
 }
 

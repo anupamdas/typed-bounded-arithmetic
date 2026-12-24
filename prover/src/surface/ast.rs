@@ -260,7 +260,34 @@ pub enum STm {
         step_body: Box<STm>,
         bound: Box<STm>,
     },
+    If(Span, Box<STm>, Box<STm>, Box<STm>),
+    Match {
+        span: Span,
+        scrut: Box<STm>,
+        arms: Vec<STmMatchArm>,
+    },
     Ann(Span, Box<STm>, STy),
+}
+
+#[derive(Debug, Clone)]
+pub enum STmMatchPat {
+    Ff,
+    Tt,
+    Zero,
+    Succ(String),
+    Nil,
+    Cons(String, String),
+    Leaf,
+    Node(String, String),
+    Inl(String),
+    Inr(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct STmMatchArm {
+    pub span: Span,
+    pub pat: STmMatchPat,
+    pub body: STm,
 }
 
 impl STm {
@@ -291,6 +318,8 @@ impl STm {
             | STm::Case { span: s, .. }
             | STm::Map { span: s, .. }
             | STm::Iter { span: s, .. }
+            | STm::If(s, _, _, _)
+            | STm::Match { span: s, .. }
             | STm::Ann(s, _, _) => *s,
         }
     }
@@ -406,12 +435,18 @@ pub struct SCasesArm {
 }
 
 #[derive(Debug, Clone)]
+pub struct SSimpArg {
+    pub reverse: bool,
+    pub proof: SProof,
+}
+
+#[derive(Debug, Clone)]
 pub enum STactic {
     Intro(Span, Vec<String>),
     BIntro(Span, String, String),
     Have(Span, String, SFm, SProof),
     Rw(Span, bool, SProof),
-    Simp(Span),
+    Simp(Span, Vec<SSimpArg>),
     N1Ring(Span),
     N1Linarith(Span),
     SubAuto(Span),
@@ -547,7 +582,7 @@ impl STactic {
             | STactic::BIntro(s, _, _)
             | STactic::Have(s, _, _, _)
             | STactic::Rw(s, _, _)
-            | STactic::Simp(s)
+            | STactic::Simp(s, _)
             | STactic::N1Ring(s)
             | STactic::N1Linarith(s)
             | STactic::SubAuto(s)

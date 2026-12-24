@@ -28,7 +28,7 @@ pub use rec_def::{compile_rec_def, ktm_drop_unused_var, ktm_uses_var, RecDefKind
 pub use simplify::{
     abstract_term_in_fm, abstract_term_in_tm, build_rw_step, fixed_mu_free_norm, is_mu_free,
     mu_free_bound_term, mu_free_max_norm, prove_closed_func_map_id, prove_cong,
-    prove_fixed_mu_free_norm_eq, reduce_term_eq,
+    prove_fixed_mu_free_norm_eq, reduce_term_eq, reduce_term_eq_d1,
 };
 pub use sub_auto::{prove_contradiction, prove_sub_auto};
 pub use sub_refl::prove_sub_refl;

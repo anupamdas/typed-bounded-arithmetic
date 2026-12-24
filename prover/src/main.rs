@@ -22,22 +22,24 @@ use polly_prover::semantics::{
 use polly_prover::surface::pretty::{pretty_kfm, pretty_ty};
 use polly_prover::surface::{
     inspect_polly_file, load_and_elaborate_polly_file, parse_and_elaborate_expr,
-    parse_and_elaborate_expr_in_file, LoadedProgram,
+    parse_and_elaborate_expr_in_file, suggest_hole_scaffolds, LoadedProgram,
 };
 
 fn usage() -> &'static str {
     "\
-polly - Multi-Sorted Bounded Arithmetic Prover (Kernel, Surface, LSP & Rocq Bridge)
+polly 0.1.0-alpha (Polly v0.1 — experimental pre-alpha/alpha prerelease; frozen v0 Layer 1 kernel)
+Multi-Sorted Bounded Arithmetic Prover (Kernel, Surface, LSP & Rocq Bridge)
 
 USAGE:
-  polly check <file.(polly|sexpr)> [-I <dir>]... [--report-json]
-  polly inspect <file.polly> [-I <dir>]... [--json]
+  polly check <file.(polly|sexpr)> [-I <dir>]... [--compact] [--raw-sexpr] [--report-json]
+  polly inspect <file.polly> [-I <dir>]... [--holes-only] [--errors-only] [--theorem <name>] [--hole <label>] [--raw-sexpr] [--json]
   polly elaborate <file.polly> [-I <dir>]... [-o <out.sexpr>]
   polly export-rocq <file.(polly|sexpr)> [-I <dir>]... [--theorem <name>]... [-o <out.v>] [--verify] [--rocq-theories <dir>]
   polly extract <file.(polly|sexpr)> [-I <dir>]... [--theorem <name>] [--mode (auto|witness|kpt)] [--target (rust|python|ocaml|lisp|haskell|ir)] [--force-neg-trans] [-o <out_file>]
   polly eval (<file.(polly|sexpr)> [--expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"]
   polly bounds (<file.(polly|sexpr)> [--def <name> | --expr <term>] | --expr <term>) [-I <dir>]... [--ctx \"(<ty>...)\"] [--json]
   polly lsp [-I <dir>]...
+  polly --version | -V | version
 "
 }
 
@@ -104,11 +106,15 @@ fn parse_expr_auto(ctx: &[Ty], expr_src: &str) -> Result<KTm, String> {
 fn cmd_check(args: &[String]) {
     let mut file: Option<&str> = None;
     let mut report_json = false;
+    let mut compact = false;
+    let mut raw_sexpr = false;
     let mut include_dirs: Vec<PathBuf> = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--report-json" => report_json = true,
+            "--compact" => compact = true,
+            "--raw-sexpr" => raw_sexpr = true,
             "-I" | "--include" => {
                 i += 1;
                 let val = args
@@ -129,11 +135,23 @@ fn cmd_check(args: &[String]) {
     }
     let path = file.unwrap_or_else(|| die("missing <file.(polly|sexpr)> for `check`"));
     let prog = load_program_from_file(path, &include_dirs).unwrap_or_else(|e| die(&e));
+    let is_polly = path.ends_with(".polly");
 
     if report_json {
         println!(
             "{}",
             format_check_report_json(&prog.root_module, &prog.checked)
+        );
+    } else if compact {
+        let mut max_fp = polly_prover::kernel::Footprint::mu_ipv();
+        for thm in &prog.checked {
+            max_fp = max_fp.join(thm.actual_footprint);
+        }
+        println!(
+            "OK: module `{}` verified ({} theorem(s), max footprint: {})",
+            prog.root_module,
+            prog.checked.len(),
+            polly_prover::surface::pretty::pretty_footprint(max_fp)
         );
     } else {
         println!(
@@ -142,11 +160,17 @@ fn cmd_check(args: &[String]) {
             prog.checked.len()
         );
         for (idx, thm) in prog.checked.iter().enumerate() {
+            let goal_str = if is_polly && !raw_sexpr {
+                let names: Vec<String> = (0..thm.ctx.len()).map(|k| format!("x{}", k)).collect();
+                pretty_kfm(&names, &thm.goal)
+            } else {
+                print_kfm(&thm.goal)
+            };
             println!(
                 "  [{}] {} : {} (actual={}, exported={})",
                 idx,
                 thm.name,
-                print_kfm(&thm.goal),
+                goal_str,
                 polly_prover::surface::pretty::pretty_footprint(thm.actual_footprint),
                 polly_prover::surface::pretty::pretty_footprint(thm.exported_footprint)
             );
@@ -436,11 +460,33 @@ fn span_json(line: usize, col: usize) -> JsonVal {
 fn cmd_inspect(args: &[String]) {
     let mut file: Option<&str> = None;
     let mut as_json = false;
+    let mut holes_only = false;
+    let mut errors_only = false;
+    let mut raw_sexpr = false;
+    let mut theorem_filter: Option<String> = None;
+    let mut hole_filter: Option<String> = None;
     let mut include_dirs: Vec<PathBuf> = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--json" | "--report-json" => as_json = true,
+            "--holes-only" => holes_only = true,
+            "--errors-only" => errors_only = true,
+            "--raw-sexpr" => raw_sexpr = true,
+            "--theorem" | "-t" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .unwrap_or_else(|| die("missing theorem name after `--theorem`"));
+                theorem_filter = Some(val.clone());
+            }
+            "--hole" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .unwrap_or_else(|| die("missing hole label after `--hole`"));
+                hole_filter = Some(val.strip_prefix('?').unwrap_or(val).to_string());
+            }
             "-I" | "--include" => {
                 i += 1;
                 let val = args
@@ -462,162 +508,248 @@ fn cmd_inspect(args: &[String]) {
     let path = file.unwrap_or_else(|| die("missing <file.polly> for `inspect`"));
     let report = inspect_polly_file(Path::new(path), &include_dirs).unwrap_or_else(|e| die(&e));
 
+    let filtered_theorems: Vec<_> = report
+        .theorems
+        .iter()
+        .filter(|t| theorem_filter.as_deref().map_or(true, |tf| t.name == tf))
+        .collect();
+    let filtered_holes: Vec<_> = report
+        .holes
+        .iter()
+        .filter(|h| theorem_filter.as_deref().map_or(true, |tf| h.theorem_name == tf))
+        .filter(|h| {
+            hole_filter
+                .as_deref()
+                .map_or(true, |hf| h.label.as_deref() == Some(hf))
+        })
+        .collect();
+    let filtered_warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| {
+            theorem_filter
+                .as_deref()
+                .map_or(true, |tf| w.message.contains(&format!("theorem `{}`", tf)))
+        })
+        .collect();
+    let lean_holes = holes_only || hole_filter.is_some();
+
     if as_json {
-        let type_defs_json = report
-            .type_defs
-            .iter()
-            .map(|td| {
-                JsonVal::obj(vec![
-                    ("name", JsonVal::Str(td.name.clone())),
-                    ("span", span_json(td.span.line, td.span.col)),
-                    (
-                        "params",
-                        JsonVal::Arr(td.params.iter().cloned().map(JsonVal::Str).collect()),
-                    ),
-                    ("body", JsonVal::Str(td.body_pretty.clone())),
-                ])
-            })
-            .collect();
-        let defs_json = report
-            .defs
-            .iter()
-            .map(|d| {
-                JsonVal::obj(vec![
-                    ("name", JsonVal::Str(d.name.clone())),
-                    ("span", span_json(d.span.line, d.span.col)),
-                    ("is_rec_def", JsonVal::Bool(d.is_rec_def)),
-                    (
-                        "params",
-                        JsonVal::Arr(
-                            d.params
-                                .iter()
-                                .map(|(n, ty)| {
-                                    JsonVal::obj(vec![
-                                        ("name", JsonVal::Str(n.clone())),
-                                        ("type", JsonVal::Str(pretty_ty(ty))),
-                                    ])
-                                })
-                                .collect(),
+        let type_defs_json = if errors_only || lean_holes || theorem_filter.is_some() {
+            Vec::new()
+        } else {
+            report
+                .type_defs
+                .iter()
+                .map(|td| {
+                    JsonVal::obj(vec![
+                        ("name", JsonVal::Str(td.name.clone())),
+                        ("span", span_json(td.span.line, td.span.col)),
+                        (
+                            "params",
+                            JsonVal::Arr(td.params.iter().cloned().map(JsonVal::Str).collect()),
                         ),
-                    ),
-                    ("ret_ty", JsonVal::Str(pretty_ty(&d.ret_ty))),
-                    ("size_poly", JsonVal::Str(d.size_poly.clone())),
-                    ("cost_poly", JsonVal::Str(d.cost_poly.clone())),
-                ])
-            })
-            .collect();
-        let thms_json = report
-            .theorems
-            .iter()
-            .map(|t| {
-                JsonVal::obj(vec![
-                    ("name", JsonVal::Str(t.name.clone())),
-                    ("span", span_json(t.span.line, t.span.col)),
-                    (
-                        "params",
-                        JsonVal::Arr(
-                            t.params
-                                .iter()
-                                .map(|(n, ty)| {
-                                    JsonVal::obj(vec![
-                                        ("name", JsonVal::Str(n.clone())),
-                                        ("type", JsonVal::Str(pretty_ty(ty))),
-                                    ])
-                                })
-                                .collect(),
+                        ("body", JsonVal::Str(td.body_pretty.clone())),
+                    ])
+                })
+                .collect()
+        };
+        let defs_json = if errors_only || lean_holes || theorem_filter.is_some() {
+            Vec::new()
+        } else {
+            report
+                .defs
+                .iter()
+                .map(|d| {
+                    JsonVal::obj(vec![
+                        ("name", JsonVal::Str(d.name.clone())),
+                        ("span", span_json(d.span.line, d.span.col)),
+                        ("is_rec_def", JsonVal::Bool(d.is_rec_def)),
+                        (
+                            "params",
+                            JsonVal::Arr(
+                                d.params
+                                    .iter()
+                                    .map(|(n, ty)| {
+                                        JsonVal::obj(vec![
+                                            ("name", JsonVal::Str(n.clone())),
+                                            ("type", JsonVal::Str(pretty_ty(ty))),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
                         ),
-                    ),
-                    ("goal", JsonVal::Str(t.goal_pretty.clone())),
-                    (
-                        "declared_budget",
-                        t.declared_theory
-                            .map(|b| JsonVal::Str(b.theory_name()))
-                            .unwrap_or(JsonVal::Null),
-                    ),
-                    (
-                        "actual_footprint",
-                        t.actual_footprint
-                            .map(|fp| {
-                                JsonVal::Str(polly_prover::surface::pretty::pretty_footprint(fp))
-                            })
-                            .unwrap_or(JsonVal::Null),
-                    ),
-                    (
-                        "exported_footprint",
-                        JsonVal::Str(t.exported_theory.theory_name()),
-                    ),
-                    ("has_holes", JsonVal::Bool(t.has_holes)),
-                    ("is_delta0_goal", JsonVal::Bool(t.is_delta0_goal)),
-                    ("extractable_pi2", JsonVal::Bool(t.extractable_pi2)),
-                    ("extractable_kpt", JsonVal::Bool(t.extractable_kpt)),
-                ])
-            })
-            .collect();
-        let holes_json = report
-            .holes
-            .iter()
-            .map(|hole| {
-                let db_names: Vec<String> =
-                    hole.context.iter().rev().map(|(n, _)| n.clone()).collect();
-                JsonVal::obj(vec![
-                    (
-                        "label",
-                        hole.label
-                            .as_ref()
-                            .map(|l| JsonVal::Str(l.clone()))
-                            .unwrap_or(JsonVal::Null),
-                    ),
-                    ("theorem", JsonVal::Str(hole.theorem_name.clone())),
-                    ("span", span_json(hole.span.line, hole.span.col)),
-                    (
-                        "budget",
-                        hole.budget_theory
-                            .map(|b| JsonVal::Str(b.theory_name()))
-                            .unwrap_or(JsonVal::Null),
-                    ),
-                    (
-                        "used_footprint",
-                        JsonVal::Str(hole.used_theory.theory_name()),
-                    ),
-                    (
-                        "context",
-                        JsonVal::Arr(
-                            hole.context
-                                .iter()
-                                .map(|(n, ty)| {
-                                    JsonVal::obj(vec![
-                                        ("name", JsonVal::Str(n.clone())),
-                                        ("type", JsonVal::Str(pretty_ty(ty))),
-                                    ])
-                                })
-                                .collect(),
+                        ("ret_ty", JsonVal::Str(pretty_ty(&d.ret_ty))),
+                        ("size_poly", JsonVal::Str(d.size_poly.clone())),
+                        ("cost_poly", JsonVal::Str(d.cost_poly.clone())),
+                        (
+                            "synthesized_theorems",
+                            JsonVal::Arr(
+                                d.synthesized_theorems
+                                    .iter()
+                                    .cloned()
+                                    .map(JsonVal::Str)
+                                    .collect(),
+                            ),
                         ),
-                    ),
-                    (
-                        "hypotheses",
-                        JsonVal::Arr(
-                            hole.hypotheses
-                                .iter()
-                                .map(|(h, hfm)| {
-                                    JsonVal::obj(vec![
-                                        ("name", JsonVal::Str(h.clone())),
-                                        (
-                                            "formula",
-                                            JsonVal::Str(pretty_kfm(&db_names, hfm)),
-                                        ),
-                                    ])
-                                })
-                                .collect(),
+                    ])
+                })
+                .collect()
+        };
+        let thms_json = if errors_only || lean_holes {
+            Vec::new()
+        } else {
+            filtered_theorems
+                .iter()
+                .map(|t| {
+                    let mut fields = vec![
+                        ("name", JsonVal::Str(t.name.clone())),
+                        ("span", span_json(t.span.line, t.span.col)),
+                        (
+                            "params",
+                            JsonVal::Arr(
+                                t.params
+                                    .iter()
+                                    .map(|(n, ty)| {
+                                        JsonVal::obj(vec![
+                                            ("name", JsonVal::Str(n.clone())),
+                                            ("type", JsonVal::Str(pretty_ty(ty))),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
                         ),
-                    ),
-                    (
-                        "goal",
-                        JsonVal::Str(pretty_kfm(&db_names, &hole.goal)),
-                    ),
-                    ("formatted", JsonVal::Str(hole.formatted.clone())),
-                ])
-            })
-            .collect();
+                        ("goal", JsonVal::Str(t.goal_pretty.clone())),
+                        (
+                            "declared_budget",
+                            t.declared_theory
+                                .map(|b| JsonVal::Str(b.theory_name()))
+                                .unwrap_or(JsonVal::Null),
+                        ),
+                        (
+                            "actual_footprint",
+                            t.actual_footprint
+                                .map(|fp| {
+                                    JsonVal::Str(polly_prover::surface::pretty::pretty_footprint(
+                                        fp,
+                                    ))
+                                })
+                                .unwrap_or(JsonVal::Null),
+                        ),
+                        (
+                            "exported_footprint",
+                            JsonVal::Str(t.exported_theory.theory_name()),
+                        ),
+                        ("has_holes", JsonVal::Bool(t.has_holes)),
+                        ("is_delta0_goal", JsonVal::Bool(t.is_delta0_goal)),
+                        ("extractable_pi2", JsonVal::Bool(t.extractable_pi2)),
+                        ("extractable_kpt", JsonVal::Bool(t.extractable_kpt)),
+                        (
+                            "footprint_hint",
+                            t.footprint_hint
+                                .as_ref()
+                                .map(|s| JsonVal::Str(s.clone()))
+                                .unwrap_or(JsonVal::Null),
+                        ),
+                    ];
+                    if raw_sexpr {
+                        fields.push(("raw_goal", JsonVal::Str(print_kfm(&t.goal))));
+                    }
+                    JsonVal::obj(fields)
+                })
+                .collect()
+        };
+        let holes_json = if errors_only {
+            Vec::new()
+        } else {
+            filtered_holes
+                .iter()
+                .map(|hole| {
+                    let db_names: Vec<String> =
+                        hole.context.iter().rev().map(|(n, _)| n.clone()).collect();
+                    let scaffolds_json = suggest_hole_scaffolds(hole)
+                        .into_iter()
+                        .map(|sc| {
+                            JsonVal::obj(vec![
+                                ("label", JsonVal::Str(sc.label)),
+                                ("snippet", JsonVal::Str(sc.snippet)),
+                            ])
+                        })
+                        .collect();
+                    JsonVal::obj(vec![
+                        (
+                            "label",
+                            hole.label
+                                .as_ref()
+                                .map(|l| JsonVal::Str(l.clone()))
+                                .unwrap_or(JsonVal::Null),
+                        ),
+                        ("theorem", JsonVal::Str(hole.theorem_name.clone())),
+                        ("span", span_json(hole.span.line, hole.span.col)),
+                        (
+                            "budget",
+                            hole.budget_theory
+                                .map(|b| JsonVal::Str(b.theory_name()))
+                                .unwrap_or(JsonVal::Null),
+                        ),
+                        (
+                            "used_footprint",
+                            JsonVal::Str(hole.used_theory.theory_name()),
+                        ),
+                        (
+                            "context",
+                            JsonVal::Arr(
+                                hole.context
+                                    .iter()
+                                    .map(|(n, ty)| {
+                                        JsonVal::obj(vec![
+                                            ("name", JsonVal::Str(n.clone())),
+                                            ("type", JsonVal::Str(pretty_ty(ty))),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                        (
+                            "hypotheses",
+                            JsonVal::Arr(
+                                hole.hypotheses
+                                    .iter()
+                                    .map(|(h, hfm)| {
+                                        JsonVal::obj(vec![
+                                            ("name", JsonVal::Str(h.clone())),
+                                            (
+                                                "formula",
+                                                JsonVal::Str(pretty_kfm(&db_names, hfm)),
+                                            ),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                        (
+                            "goal",
+                            JsonVal::Str(pretty_kfm(&db_names, &hole.goal)),
+                        ),
+                        ("formatted", JsonVal::Str(hole.formatted.clone())),
+                        ("scaffolds", JsonVal::Arr(scaffolds_json)),
+                    ])
+                })
+                .collect()
+        };
+        let warnings_json = if errors_only || lean_holes {
+            Vec::new()
+        } else {
+            filtered_warnings
+                .iter()
+                .map(|w| {
+                    JsonVal::obj(vec![
+                        ("span", span_json(w.span.line, w.span.col)),
+                        ("message", JsonVal::Str(w.message.clone())),
+                    ])
+                })
+                .collect()
+        };
         let errors_json = report
             .errors
             .iter()
@@ -629,6 +761,8 @@ fn cmd_inspect(args: &[String]) {
             })
             .collect();
         let obj = JsonVal::obj(vec![
+            ("version", JsonVal::Str(env!("CARGO_PKG_VERSION").to_string())),
+            ("stage", JsonVal::Str("pre-alpha".to_string())),
             (
                 "module",
                 report
@@ -645,6 +779,7 @@ fn cmd_inspect(args: &[String]) {
             ("defs", JsonVal::Arr(defs_json)),
             ("theorems", JsonVal::Arr(thms_json)),
             ("holes", JsonVal::Arr(holes_json)),
+            ("warnings", JsonVal::Arr(warnings_json)),
             ("errors", JsonVal::Arr(errors_json)),
             (
                 "ok",
@@ -652,28 +787,54 @@ fn cmd_inspect(args: &[String]) {
             ),
         ]);
         println!("{}", obj.to_json_string());
+    } else if errors_only {
+        if report.errors.is_empty() {
+            println!("0 errors.");
+        } else {
+            for e in &report.errors {
+                eprintln!("error:{}:{}: {}", e.span.line, e.span.col, e.message);
+            }
+        }
+    } else if lean_holes {
+        if filtered_holes.is_empty() && report.errors.is_empty() {
+            println!("0 open goal holes.");
+        }
+        for h in &filtered_holes {
+            println!("{}", h.formatted);
+        }
+        for e in &report.errors {
+            eprintln!("error:{}:{}: {}", e.span.line, e.span.col, e.message);
+        }
     } else {
         println!(
             "module `{}` (types={}, defs={}, theorems={}, holes={}, errors={})",
             report.module_name.as_deref().unwrap_or("<parse-error>"),
             report.type_defs.len(),
             report.defs.len(),
-            report.theorems.len(),
-            report.holes.len(),
+            filtered_theorems.len(),
+            filtered_holes.len(),
             report.errors.len()
         );
-        for d in &report.defs {
-            let kw = if d.is_rec_def { "rec def" } else { "def" };
-            println!(
-                "  {} {} : {} | size: {} | cost: {}",
-                kw,
-                d.name,
-                pretty_ty(&d.ret_ty),
-                d.size_poly,
-                d.cost_poly
-            );
+        if theorem_filter.is_none() {
+            for d in &report.defs {
+                let kw = if d.is_rec_def { "rec def" } else { "def" };
+                let synth = if d.synthesized_theorems.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [synthesized: {}]", d.synthesized_theorems.join(", "))
+                };
+                println!(
+                    "  {} {} : {} | size: {} | cost: {}{}",
+                    kw,
+                    d.name,
+                    pretty_ty(&d.ret_ty),
+                    d.size_poly,
+                    d.cost_poly,
+                    synth
+                );
+            }
         }
-        for t in &report.theorems {
+        for t in &filtered_theorems {
             println!(
                 "  theorem [{}] {} : {} [exported={}, d0={}, pi2={}, kpt={}, holes={}]",
                 t.exported_theory.theory_name(),
@@ -685,9 +846,18 @@ fn cmd_inspect(args: &[String]) {
                 t.extractable_kpt,
                 t.has_holes
             );
+            if raw_sexpr {
+                println!("    raw_goal: {}", print_kfm(&t.goal));
+            }
+            if let Some(hint) = &t.footprint_hint {
+                println!("    hint: {}", hint);
+            }
         }
-        for h in &report.holes {
+        for h in &filtered_holes {
             println!("{}", h.formatted);
+        }
+        for w in &filtered_warnings {
+            println!("warning:{}:{}: {}", w.span.line, w.span.col, w.message);
         }
         for e in &report.errors {
             eprintln!("error:{}:{}: {}", e.span.line, e.span.col, e.message);
@@ -1095,6 +1265,12 @@ fn cli_main() {
         "eval" => cmd_eval(&args[2..]),
         "bounds" => cmd_bounds(&args[2..]),
         "lsp" => cmd_lsp(&args[2..]),
+        "-V" | "--version" | "version" => {
+            println!(
+                "polly {} (Polly v0.1 — experimental pre-alpha/alpha prerelease; frozen v0 Layer 1 kernel)",
+                env!("CARGO_PKG_VERSION")
+            );
+        }
         "-h" | "--help" | "help" => print!("{}", usage()),
         other => {
             eprintln!("error: unknown subcommand `{}`\n\n{}", other, usage());

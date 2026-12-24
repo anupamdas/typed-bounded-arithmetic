@@ -38,7 +38,7 @@
       "patterns": [
         {
           "name": "keyword.control.polly",
-          "match": "\\b(module|import|as|type|rec|def|theorem|lemma|by|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|succ|default|absurd|emp)\\b"
+          "match": "\\b(module|import|as|type|rec|def|theorem|lemma|by|if|then|else|match|case|bounded_by|forall|exists|in|out|inl|inr|fst|snd|map|iter|nil|cons|leaf|node|succ|default|absurd|emp)\\b"
         }
       ]
     },

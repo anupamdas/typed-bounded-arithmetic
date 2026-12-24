@@ -556,9 +556,10 @@ pub(crate) fn prove_sub_auto_raw(
         &mut visited,
     )
     .ok_or_else(|| {
+        let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
         format!(
             "sub_auto: could not derive `{}`",
-            crate::format::print_kfm(goal)
+            crate::surface::pretty::pretty_kfm(&names, goal)
         )
     })?;
     Ok(transport_sub(
