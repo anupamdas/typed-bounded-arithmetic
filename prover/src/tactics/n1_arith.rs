@@ -1004,7 +1004,7 @@ fn inst_lem_imp(name: &str, args: &[KTm], prem: KProof) -> Result<(KFm, KProof),
             return Err(format!(
                 "bootstrap lemma `{}` did not have implication type, got {}",
                 name,
-                crate::format::print_kfm(&other)
+                crate::surface::pretty::pretty_kfm(&[], &other)
             ))
         }
     };
@@ -1024,7 +1024,7 @@ fn inst_lem_imp2(
             return Err(format!(
                 "bootstrap lemma `{}` expected 2nd implication, got {}",
                 name,
-                crate::format::print_kfm(&other)
+                crate::surface::pretty::pretty_kfm(&[], &other)
             ))
         }
     };
@@ -2251,10 +2251,11 @@ fn prove_n1_semiring_eq_raw(ctx: &[Ty], lhs: &KTm, rhs: &KTm) -> Result<KProof, 
     let (p_l, pf_l) = normalize_to_poly(&ext_ctx, &var_atoms, &lhs_abs)?;
     let (p_r, pf_r) = normalize_to_poly(&ext_ctx, &var_atoms, &rhs_abs)?;
     if p_l != p_r {
+        let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
         return Err(format!(
             "n1_ring: semiring normal forms differ (`{}` vs `{}`)",
-            crate::format::print_ktm(&ktm_of_poly(&atoms, &p_l)),
-            crate::format::print_ktm(&ktm_of_poly(&atoms, &p_r)),
+            crate::surface::pretty::pretty_ktm(&names, &ktm_of_poly(&atoms, &p_l)),
+            crate::surface::pretty::pretty_ktm(&names, &ktm_of_poly(&atoms, &p_r)),
         ));
     }
     let mut prf = eq_trans(pf_l, KProof::EqSym(Box::new(pf_r)));
@@ -3492,9 +3493,10 @@ fn prove_n1_linarith_raw_depth(
             if let Some(p_split) = try_prove_by_case_split(ctx, hyps, goal, depth) {
                 return Ok(p_split);
             }
+            let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
             Err(format!(
                 "n1_linarith: could not prove `{}`",
-                crate::format::print_kfm(goal)
+                crate::surface::pretty::pretty_kfm(&names, goal)
             ))
         }
         KFm::Eq(sig, lhs, rhs) if *sig == n1 => {
@@ -3535,9 +3537,10 @@ fn prove_n1_linarith_raw_depth(
             if let Some(p_split) = try_prove_by_case_split(ctx, hyps, goal, depth) {
                 return Ok(p_split);
             }
+            let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
             Err(format!(
                 "n1_linarith: could not prove `{}`",
-                crate::format::print_kfm(goal)
+                crate::surface::pretty::pretty_kfm(&names, goal)
             ))
         }
         KFm::And(a, b) => {
@@ -3570,9 +3573,10 @@ fn prove_n1_linarith_raw_depth(
             if let Some(p_split) = try_prove_by_case_split(ctx, hyps, goal, depth) {
                 return Ok(p_split);
             }
+            let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
             Err(format!(
                 "n1_linarith: unsupported goal `{}` (and hypotheses are consistent)",
-                crate::format::print_kfm(goal)
+                crate::surface::pretty::pretty_kfm(&names, goal)
             ))
         }
     }

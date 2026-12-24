@@ -14,7 +14,7 @@ use polly_prover::semantics::{
 use polly_prover::surface::pretty::{pretty_kfm, pretty_ty};
 use polly_prover::surface::{
     inspect_polly_str, load_and_elaborate_polly_str, parse_and_elaborate_expr_in_str,
-    InspectReport, LoadedProgram,
+    suggest_hole_scaffolds, InspectReport, LoadedProgram,
 };
 
 struct WasmSession {
@@ -219,6 +219,16 @@ fn format_inspect_json(report: &InspectReport) -> String {
                 ("ret_ty", JsonVal::Str(pretty_ty(&d.ret_ty))),
                 ("size_poly", JsonVal::Str(d.size_poly.clone())),
                 ("cost_poly", JsonVal::Str(d.cost_poly.clone())),
+                (
+                    "synthesized_theorems",
+                    JsonVal::Arr(
+                        d.synthesized_theorems
+                            .iter()
+                            .cloned()
+                            .map(JsonVal::Str)
+                            .collect(),
+                    ),
+                ),
             ])
         })
         .collect();
@@ -267,6 +277,13 @@ fn format_inspect_json(report: &InspectReport) -> String {
                 ("is_delta0_goal", JsonVal::Bool(t.is_delta0_goal)),
                 ("extractable_pi2", JsonVal::Bool(t.extractable_pi2)),
                 ("extractable_kpt", JsonVal::Bool(t.extractable_kpt)),
+                (
+                    "footprint_hint",
+                    t.footprint_hint
+                        .as_ref()
+                        .map(|s| JsonVal::Str(s.clone()))
+                        .unwrap_or(JsonVal::Null),
+                ),
             ])
         })
         .collect();
@@ -277,6 +294,15 @@ fn format_inspect_json(report: &InspectReport) -> String {
         .map(|hole| {
             let db_names: Vec<String> =
                 hole.context.iter().rev().map(|(n, _)| n.clone()).collect();
+            let scaffolds = suggest_hole_scaffolds(hole)
+                .into_iter()
+                .map(|s| {
+                    JsonVal::obj(vec![
+                        ("label", JsonVal::Str(s.label)),
+                        ("snippet", JsonVal::Str(s.snippet)),
+                    ])
+                })
+                .collect();
             JsonVal::obj(vec![
                 (
                     "label",
@@ -327,6 +353,18 @@ fn format_inspect_json(report: &InspectReport) -> String {
                 ),
                 ("goal", JsonVal::Str(pretty_kfm(&db_names, &hole.goal))),
                 ("formatted", JsonVal::Str(hole.formatted.clone())),
+                ("scaffolds", JsonVal::Arr(scaffolds)),
+            ])
+        })
+        .collect();
+
+    let warnings_json = report
+        .warnings
+        .iter()
+        .map(|w| {
+            JsonVal::obj(vec![
+                ("span", span_json(w.span.line, w.span.col)),
+                ("message", JsonVal::Str(w.message.clone())),
             ])
         })
         .collect();
@@ -345,6 +383,8 @@ fn format_inspect_json(report: &InspectReport) -> String {
     let verified = report.errors.is_empty() && report.holes.is_empty();
     JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
+        ("version", JsonVal::Str(env!("CARGO_PKG_VERSION").to_string())),
+        ("stage", JsonVal::Str("pre-alpha".to_string())),
         ("verified", JsonVal::Bool(verified)),
         (
             "module",
@@ -362,6 +402,7 @@ fn format_inspect_json(report: &InspectReport) -> String {
         ("defs", JsonVal::Arr(defs_json)),
         ("theorems", JsonVal::Arr(thms_json)),
         ("holes", JsonVal::Arr(holes_json)),
+        ("warnings", JsonVal::Arr(warnings_json)),
         ("errors", JsonVal::Arr(errors_json)),
     ])
     .to_json_string()
@@ -437,7 +478,9 @@ fn dispatch(req_str: &str) -> String {
         "ping" => JsonVal::obj(vec![
             ("ok", JsonVal::Bool(true)),
             ("engine", JsonVal::Str("polly-prover-wasm".to_string())),
-            ("version", JsonVal::Str("0.1.0".to_string())),
+            ("version", JsonVal::Str(env!("CARGO_PKG_VERSION").to_string())),
+            ("stage", JsonVal::Str("pre-alpha".to_string())),
+            ("kernel", JsonVal::Str("frozen-v0".to_string())),
         ])
         .to_json_string(),
 
@@ -449,6 +492,72 @@ fn dispatch(req_str: &str) -> String {
             let mut guard = session().lock().expect("session lock");
             let report = guard.get_or_inspect(source);
             format_inspect_json(report)
+        }
+
+        "goal_at" => {
+            let source = match req.get("source").and_then(|v| v.as_str()) {
+                Some(s) => s,
+                None => return err_json("missing `source`"),
+            };
+            let uri = req
+                .get("uri")
+                .and_then(|v| v.as_str())
+                .unwrap_or("file:///studio.polly");
+            let line1 = match req.get("line").and_then(|v| v.as_usize()) {
+                Some(l) => l,
+                None => return err_json("missing `line`"),
+            };
+            let col1 = req.get("col").and_then(|v| v.as_usize()).unwrap_or(1);
+            let line0 = line1.saturating_sub(1);
+            let char0 = col1.saturating_sub(1);
+            let mut guard = session().lock().expect("session lock");
+            guard.ensure_lsp_doc(uri, source);
+            let rpc_id = guard.next_rpc_id;
+            guard.next_rpc_id += 1;
+            let goal_req = JsonVal::obj(vec![
+                ("jsonrpc", JsonVal::Str("2.0".to_string())),
+                ("id", JsonVal::Int(rpc_id)),
+                ("method", JsonVal::Str("polly/goalsAtPosition".to_string())),
+                (
+                    "params",
+                    JsonVal::obj(vec![
+                        (
+                            "textDocument",
+                            JsonVal::obj(vec![("uri", JsonVal::Str(uri.to_string()))]),
+                        ),
+                        (
+                            "position",
+                            JsonVal::obj(vec![
+                                ("line", JsonVal::Int(line0 as i64)),
+                                ("character", JsonVal::Int(char0 as i64)),
+                            ]),
+                        ),
+                    ]),
+                ),
+            ]);
+            let replies = guard.lsp.handle_message(&goal_req);
+            if let Some(first) = replies.first() {
+                if let Ok(parsed) = parse_json(first) {
+                    if let Some(res) = parsed.get("result") {
+                        return JsonVal::obj(vec![
+                            ("ok", JsonVal::Bool(true)),
+                            ("state", res.clone()),
+                        ])
+                        .to_json_string();
+                    }
+                }
+            }
+            JsonVal::obj(vec![
+                ("ok", JsonVal::Bool(true)),
+                (
+                    "state",
+                    JsonVal::obj(vec![
+                        ("found", JsonVal::Bool(false)),
+                        ("kind", JsonVal::Str("none".to_string())),
+                    ]),
+                ),
+            ])
+            .to_json_string()
         }
 
         "hover" => {

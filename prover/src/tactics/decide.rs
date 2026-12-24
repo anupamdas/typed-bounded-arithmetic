@@ -1022,7 +1022,7 @@ fn prove_bforall_by_rhs(
             let _ = rhs_sh;
             Err(format!(
                 "decide: non-constructor ground bound `{}`",
-                crate::format::print_ktm(rhs_outer)
+                crate::surface::pretty::pretty_ktm(&[], rhs_outer)
             ))
         }
     }
@@ -1040,8 +1040,8 @@ fn decide_fm(ctx: &[Ty], fm: &KFm) -> Result<KProof, String> {
             } else {
                 Err(format!(
                     "decide: ground equality `{}` = `{}` is false",
-                    crate::format::print_ktm(&a_nf),
-                    crate::format::print_ktm(&b_nf)
+                    crate::surface::pretty::pretty_ktm(&[], &a_nf),
+                    crate::surface::pretty::pretty_ktm(&[], &b_nf)
                 ))
             }
         }
@@ -1068,7 +1068,7 @@ fn decide_fm(ctx: &[Ty], fm: &KFm) -> Result<KProof, String> {
             } else {
                 Err(format!(
                     "decide: ground substructure `{}` is false",
-                    crate::format::print_kfm(&sub_nf)
+                    crate::surface::pretty::pretty_kfm(&[], &sub_nf)
                 ))
             }
         }
@@ -1084,7 +1084,7 @@ fn decide_fm(ctx: &[Ty], fm: &KFm) -> Result<KProof, String> {
             } else {
                 Err(format!(
                     "decide: ground disjunction `{}` is false",
-                    crate::format::print_kfm(fm)
+                    crate::surface::pretty::pretty_kfm(&[], fm)
                 ))
             }
         }
@@ -1102,7 +1102,7 @@ fn decide_fm(ctx: &[Ty], fm: &KFm) -> Result<KProof, String> {
             } else {
                 Err(format!(
                     "decide: ground implication `{}` is false",
-                    crate::format::print_kfm(fm)
+                    crate::surface::pretty::pretty_kfm(&[], fm)
                 ))
             }
         }
@@ -1241,7 +1241,7 @@ fn decide_fm(ctx: &[Ty], fm: &KFm) -> Result<KProof, String> {
             }
             Err(format!(
                 "decide: ground existential `{}` is false",
-                crate::format::print_kfm(fm)
+                crate::surface::pretty::pretty_kfm(&[], fm)
             ))
         }
     }
@@ -1458,15 +1458,17 @@ fn refute_fm(ctx: &[Ty], fm: &KFm) -> Result<KProof, String> {
 /// Constructively decide any true ground `Delta^sub_0` formula in `[muIPV]`.
 pub fn prove_ground_decide(ctx: &[Ty], goal: &KFm) -> Result<KProof, String> {
     if !is_delta0(goal) {
+        let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
         return Err(format!(
             "decide: formula `{}` is not Delta^sub_0",
-            crate::format::print_kfm(goal)
+            crate::surface::pretty::pretty_kfm(&names, goal)
         ));
     }
     if kfm_has_free_vars(goal, 0) {
+        let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
         return Err(format!(
             "decide: goal `{}` must be ground (no free term variables)",
-            crate::format::print_kfm(goal)
+            crate::surface::pretty::pretty_kfm(&names, goal)
         ));
     }
     let _ = (kfm_shift, kfm_strict_sub);

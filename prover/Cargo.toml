@@ -1,8 +1,8 @@
 [package]
 name = "polly-prover"
-version = "0.1.0"
+version = "0.1.0-alpha"
 edition = "2021"
-description = "Proof checker, evaluator, polynomial complexity inspector, and Rocq certificate bridge for multi-sorted bounded arithmetic (muIPV, muPV, muIS^i_2, muS^i_2)"
+description = "Polly v0.1 (experimental pre-alpha/alpha prerelease): proof checker, evaluator, polynomial complexity inspector, and Rocq certificate bridge for multi-sorted bounded arithmetic (muIPV, muPV, muIS^i_2, muS^i_2) over the frozen v0 Layer 1 kernel"
 
 [lib]
 name = "polly_prover"

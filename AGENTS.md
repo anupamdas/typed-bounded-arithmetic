@@ -1,5 +1,7 @@
 # Contributor & Agent Guide (Polly Proof Assistant, `typed-bounded-arithmetic`)
 
+> **Version & Status:** Current codebase is **Polly Version 0.1 (`0.1.0-alpha` — experimental pre-alpha/alpha prerelease)** built over the **frozen Version 0 (`v0`) Layer 1 kernel** (`rocq/theories/KernelChecker.v` and `prover/src/kernel/`). Archived automechanisation trials under `benchmarks/exp{1,2,3}_*` evaluated **unmodified Polly `v0`** with no ergonomic, CLI, tactic, export, or extraction improvements made at all to the basic implementation; do not mutate those archived trial snapshots or logs.
+
 This repository contains the paper manuscript (`paper/`), the Coq/Rocq formalization of multi-sorted bounded arithmetic (`rocq/`), the standalone Rust proof checker & Rocq bridge (`prover/`), and the client-side WebAssembly Browser Proof Assistant & Case Studies Studio (`web/`, hosted on GitHub Pages and built via `make web`).
 
 ## 4-Layer Architecture

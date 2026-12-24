@@ -2109,6 +2109,161 @@ where
     }
 }
 
+fn cproof_uses_outer_hyp(p: &CProof, cutoff: usize) -> bool {
+    match p {
+        CProof::Ax(_) | CProof::Lemma { .. } | CProof::TopI | CProof::EqI(_) => false,
+        CProof::Hyp(h) => *h >= cutoff,
+        CProof::BotE(_, sub)
+        | CProof::AndE1(sub)
+        | CProof::AndE2(sub)
+        | CProof::OrI1(sub, _)
+        | CProof::OrI2(_, sub)
+        | CProof::ForallI(_, sub)
+        | CProof::ForallE(sub, _)
+        | CProof::ExistsI(_, _, _, sub) => cproof_uses_outer_hyp(sub, cutoff),
+        CProof::AndI(a, b) | CProof::ImpE(a, b) | CProof::EqE(_, a, b) => {
+            cproof_uses_outer_hyp(a, cutoff) || cproof_uses_outer_hyp(b, cutoff)
+        }
+        CProof::OrE(d, l, r) => {
+            cproof_uses_outer_hyp(d, cutoff)
+                || cproof_uses_outer_hyp(l, cutoff + 1)
+                || cproof_uses_outer_hyp(r, cutoff + 1)
+        }
+        CProof::ImpI(_, b) => cproof_uses_outer_hyp(b, cutoff + 1),
+        CProof::ExistsE(_, ex, body) => {
+            cproof_uses_outer_hyp(ex, cutoff) || cproof_uses_outer_hyp(body, cutoff + 1)
+        }
+    }
+}
+
+fn synth_checked_cproof_goal(
+    thm_env: &[InterpretedThm],
+    ctx: &[Ty],
+    delta: &[HypBinding],
+    p: &CProof,
+) -> Option<KFm> {
+    match p {
+        CProof::Ax(CAxiom::Base(ax)) => check_kaxiom(ctx, ax).ok().map(|(fm, _)| fm),
+        CProof::Ax(CAxiom::Ind {
+            ind_mode,
+            tau,
+            u,
+            orig_phi,
+            is_neg_translated,
+            ..
+        }) => {
+            let rho = infer_ktype(ctx, u)?;
+            let raw = sub_ind_fm(*ind_mode, tau, &rho, u, orig_phi);
+            Some(if *is_neg_translated {
+                gg_neg_fm(&raw)
+            } else {
+                raw
+            })
+        }
+        CProof::Hyp(i) => delta.get(*i).map(|h| (*h.fm).clone()),
+        CProof::Lemma {
+            id,
+            args,
+            neg_translated,
+        } => {
+            let lem = thm_env.get(*id)?;
+            let raw = kfm_inst_args(args, &lem.goal);
+            Some(if *neg_translated {
+                gg_neg_fm(&raw)
+            } else {
+                raw
+            })
+        }
+        CProof::TopI => Some(KFm::Top),
+        CProof::BotE(f, _) => Some(f.clone()),
+        CProof::AndI(a, b) => Some(KFm::And(
+            Box::new(synth_checked_cproof_goal(thm_env, ctx, delta, a)?),
+            Box::new(synth_checked_cproof_goal(thm_env, ctx, delta, b)?),
+        )),
+        CProof::AndE1(a) => match synth_checked_cproof_goal(thm_env, ctx, delta, a)? {
+            KFm::And(l, _) => Some(*l),
+            _ => None,
+        },
+        CProof::AndE2(a) => match synth_checked_cproof_goal(thm_env, ctx, delta, a)? {
+            KFm::And(_, r) => Some(*r),
+            _ => None,
+        },
+        CProof::OrI1(a, b) => Some(KFm::Or(
+            Box::new(synth_checked_cproof_goal(thm_env, ctx, delta, a)?),
+            Box::new(b.clone()),
+        )),
+        CProof::OrI2(a, b) => Some(KFm::Or(
+            Box::new(a.clone()),
+            Box::new(synth_checked_cproof_goal(thm_env, ctx, delta, b)?),
+        )),
+        CProof::OrE(d, l, _) => match synth_checked_cproof_goal(thm_env, ctx, delta, d)? {
+            KFm::Or(a, _) => {
+                let dl = push_hyp(
+                    delta,
+                    *a,
+                    VarId {
+                        id: 0,
+                        hint: String::new(),
+                    },
+                    HTy::Unit,
+                    HTy::Unit,
+                );
+                synth_checked_cproof_goal(thm_env, ctx, &dl, l)
+            }
+            _ => None,
+        },
+        CProof::ImpI(a, b) => {
+            let d1 = push_hyp(
+                delta,
+                a.clone(),
+                VarId {
+                    id: 0,
+                    hint: String::new(),
+                },
+                HTy::Unit,
+                HTy::Unit,
+            );
+            let fb = synth_checked_cproof_goal(thm_env, ctx, &d1, b)?;
+            Some(KFm::Imp(Box::new(a.clone()), Box::new(fb)))
+        }
+        CProof::ImpE(imp, _) => match synth_checked_cproof_goal(thm_env, ctx, delta, imp)? {
+            KFm::Imp(_, cons) => Some(*cons),
+            _ => None,
+        },
+        CProof::ForallI(sig, b) => {
+            let mut ext = Vec::with_capacity(ctx.len() + 1);
+            ext.push(sig.clone());
+            ext.extend_from_slice(ctx);
+            let ds: Vec<HypBinding> = delta
+                .iter()
+                .map(|h| HypBinding {
+                    fm: Arc::new(kfm_shift(&h.fm)),
+                    u_var: h.u_var.clone(),
+                    u_ty: h.u_ty.clone(),
+                    v_ty: h.v_ty.clone(),
+                    blame_ty_here: h.blame_ty_here.clone(),
+                })
+                .collect();
+            let fb = synth_checked_cproof_goal(thm_env, &ext, &ds, b)?;
+            Some(KFm::Forall(sig.clone(), Box::new(fb)))
+        }
+        CProof::ForallE(a, u) => match synth_checked_cproof_goal(thm_env, ctx, delta, a)? {
+            KFm::Forall(_, body) => Some(kfm_subst0(u, &body)),
+            _ => None,
+        },
+        CProof::ExistsI(sig, pred, _, _) => Some(KFm::Exists(sig.clone(), Box::new(pred.clone()))),
+        CProof::ExistsE(c, _, _) => Some(c.clone()),
+        CProof::EqI(t) => {
+            let sig = infer_ktype(ctx, t)?;
+            Some(KFm::Eq(sig, t.clone(), t.clone()))
+        }
+        CProof::EqE(m, peq, _) => match synth_checked_cproof_goal(thm_env, ctx, delta, peq)? {
+            KFm::Eq(_, _, b) => Some(kfm_subst0(&b, m)),
+            _ => None,
+        },
+    }
+}
+
 fn interpret_cproof(
     ng: &mut NameGen,
     thm_env: &[InterpretedThm],
@@ -2118,6 +2273,58 @@ fn interpret_cproof(
     p: &CProof,
 ) -> Result<InterpShared, String> {
     let b_ty = blame_ty(delta);
+    // IMP-09 fast paths (safe post check_cproof_entry): closed-delta subproofs depend on zero
+    // hypotheses in `delta`, so their blame is unconditionally `no_blame(delta)`.
+    if !matches!(p, CProof::Hyp(_) | CProof::TopI | CProof::EqI(_))
+        && !cproof_uses_outer_hyp(p, 0)
+    {
+        if let Some(g) = synth_checked_cproof_goal(thm_env, ctx, delta, p) {
+            if dialectica_types(&g) == (HTy::Unit, HTy::Unit) {
+                let c_tm = if b_ty == HTy::Unit {
+                    HTm::HUnit
+                } else {
+                    no_blame(delta)
+                };
+                return Ok(pack_wc(g, HTy::Unit, HTy::Unit, &b_ty, HTm::HUnit, c_tm));
+            }
+            if let KFm::Or(fa, fb) = &g {
+                if is_delta0(fa)
+                    && is_delta0(fb)
+                    && dialectica_types(fa) == (HTy::Unit, HTy::Unit)
+                    && dialectica_types(fb) == (HTy::Unit, HTy::Unit)
+                {
+                    if let Ok(cond_tm) = delta0_fm_to_htm(ng, ctx_vars, fa) {
+                        let wd = HTm::If(
+                            Box::new(cond_tm),
+                            Box::new(HTm::HInl(
+                                HTy::Unit,
+                                HTy::Unit,
+                                Box::new(HTm::HUnit),
+                            )),
+                            Box::new(HTm::HInr(
+                                HTy::Unit,
+                                HTy::Unit,
+                                Box::new(HTm::HUnit),
+                            )),
+                        );
+                        let c_tm = if b_ty == HTy::Unit {
+                            HTm::HUnit
+                        } else {
+                            no_blame(delta)
+                        };
+                        return Ok(pack_wc(
+                            g,
+                            HTy::sum(HTy::Unit, HTy::Unit),
+                            HTy::Unit,
+                            &b_ty,
+                            wd,
+                            c_tm,
+                        ));
+                    }
+                }
+            }
+        }
+    }
     match p {
         CProof::Ax(ax) => {
             let r = interpret_axiom(ng, ctx, ctx_vars, delta, ax)?;

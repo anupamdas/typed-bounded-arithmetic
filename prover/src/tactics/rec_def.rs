@@ -403,11 +403,12 @@ fn match_or_reduce_rhs(
     if ktm_eq_erased(lhs_nf, &rhs_nf) {
         return Ok(eq_trans(prf, KProof::EqSym(Box::new(p_rhs_nf))));
     }
+    let names: Vec<String> = (0..ctx.len()).map(|i| format!("x{}", i)).collect();
     Err(format!(
         "{}: `{}` vs `{}`",
         err_label,
-        crate::format::print_ktm(lhs_nf),
-        crate::format::print_ktm(&rhs_nf)
+        crate::surface::pretty::pretty_ktm(&names, lhs_nf),
+        crate::surface::pretty::pretty_ktm(&names, &rhs_nf)
     ))
 }
 
@@ -722,10 +723,11 @@ pub fn compile_rec_def(spec: &RecDefSpec) -> Result<CompiledRecDef, String> {
             ),
         )
         .map_err(|e| {
+            let names: Vec<String> = (0..spec.ctx.len()).map(|i| format!("x{}", i)).collect();
             format!(
                 "rec def `{}` bound check failed (`|{}| <= |...|`): {}",
                 spec.name,
-                crate::format::print_ktm(&canon_b),
+                crate::surface::pretty::pretty_ktm(&names, &canon_b),
                 e
             )
         })?;
@@ -1012,11 +1014,12 @@ pub fn compile_rec_def(spec: &RecDefSpec) -> Result<CompiledRecDef, String> {
                 },
             )
             .map_err(|e| {
+                let names: Vec<String> = (0..spec.ctx.len() + 2).map(|i| format!("x{}", i)).collect();
                 format!(
                     "rec def `{}` failed Cobham norm bound on `succ` step (`|{}| <= |{}|`): {}",
                     spec.name,
-                    crate::format::print_ktm(&cand_s_nf),
-                    crate::format::print_ktm(&bsk_s),
+                    crate::surface::pretty::pretty_ktm(&names, &cand_s_nf),
+                    crate::surface::pretty::pretty_ktm(&names, &bsk_s),
                     e
                 )
             })?;
@@ -1225,11 +1228,12 @@ pub fn compile_rec_def(spec: &RecDefSpec) -> Result<CompiledRecDef, String> {
                 },
             )
             .map_err(|e| {
+                let names: Vec<String> = (0..spec.ctx.len() + 3).map(|i| format!("x{}", i)).collect();
                 format!(
                     "rec def `{}` failed Cobham norm bound on `cons` step (`|{}| <= |{}|`): {}",
                     spec.name,
-                    crate::format::print_ktm(&cand_c_nf),
-                    crate::format::print_ktm(&bcons_c),
+                    crate::surface::pretty::pretty_ktm(&names, &cand_c_nf),
+                    crate::surface::pretty::pretty_ktm(&names, &bcons_c),
                     e
                 )
             })?;
@@ -1491,11 +1495,12 @@ pub fn compile_rec_def(spec: &RecDefSpec) -> Result<CompiledRecDef, String> {
                 },
             )
             .map_err(|e| {
+                let names: Vec<String> = (0..spec.ctx.len() + 4).map(|i| format!("x{}", i)).collect();
                 format!(
                     "rec def `{}` failed Cobham norm bound on `node` step (`|{}| <= |{}|`): {}",
                     spec.name,
-                    crate::format::print_ktm(&cand_nd_nf),
-                    crate::format::print_ktm(&bnode_nd),
+                    crate::surface::pretty::pretty_ktm(&names, &cand_nd_nf),
+                    crate::surface::pretty::pretty_ktm(&names, &bnode_nd),
                     e
                 )
             })?;

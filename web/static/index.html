@@ -25,8 +25,11 @@
     <div class="topbar-brand">
       <div class="brand-mark" aria-hidden="true">P</div>
       <div class="brand-copy">
-        <h1 class="brand-title">Polly Proof Assistant</h1>
-        <p class="brand-subtitle">Multi-Sorted Bounded Arithmetic · Layer 1 Kernel in WebAssembly</p>
+        <div class="brand-title-row">
+          <h1 class="brand-title">Polly Proof Assistant</h1>
+          <span class="version-badge" title="Experimental prerelease software at the pre-alpha / alpha stage; Layer 1 kernel frozen at v0">v0.1-alpha · Pre-Alpha</span>
+        </div>
+        <p class="brand-subtitle">Multi-Sorted Bounded Arithmetic · Experimental Pre-Alpha Studio · Frozen v0 Kernel in WebAssembly</p>
       </div>
     </div>
 
@@ -35,6 +38,11 @@
         <span class="status-dot" aria-hidden="true"></span>
         <span id="kernel-status-text">Initializing WASM kernel…</span>
       </div>
+
+      <label class="auto-check-toggle" for="chk-auto-check" title="Automatically re-verify 320ms after editing">
+        <input id="chk-auto-check" type="checkbox" checked />
+        <span>Auto-Check</span>
+      </label>
 
       <button id="btn-verify" class="btn btn-primary" type="button" title="Verify current module (Ctrl+Enter)">
         Verify Module
@@ -89,8 +97,8 @@
 
       <footer class="sidebar-footer">
         <div class="architecture-note">
-          <strong>4-Layer TCB Architecture</strong>
-          <span>Zero-dependency Rust kernel compiled cleanly to client-side <code>wasm32</code>, aligned with <code>KernelChecker.v</code>.</span>
+          <strong>Polly v0.1 (0.1.0-alpha · Pre-Alpha)</strong>
+          <span>Experimental pre-alpha/alpha prerelease software. Zero-dependency Rust kernel frozen at <code>v0</code>, compiled to <code>wasm32</code> and aligned with <code>KernelChecker.v</code>. Archived benchmark trials evaluated unmodified <code>v0</code>.</span>
         </div>
       </footer>
     </aside>
@@ -244,6 +252,13 @@
       <!-- Tab 1: Proofs & Goals -->
       <div id="tab-panel-proofs" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-proofs">
         <div id="verify-summary-card" class="summary-banner"></div>
+
+        <div id="infoview-section" class="panel-section">
+          <h3 class="section-subtitle">Live Goal at Cursor (Infoview)</h3>
+          <div id="infoview-card" class="infoview-card empty-state">
+            Move the editor cursor inside a theorem proof or onto a <code>?hole</code> to inspect the live sequent state.
+          </div>
+        </div>
 
         <div id="diagnostics-section" class="panel-section hidden">
           <h3 class="section-subtitle">Diagnostics</h3>

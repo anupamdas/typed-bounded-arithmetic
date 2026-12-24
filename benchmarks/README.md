@@ -1,9 +1,13 @@
-# Automechanisation Benchmarks & Experimental Survey
+# Automechanisation Benchmarks & Experimental Survey (Evaluated on Polly Version 0, `v0`)
 
-This directory archives the complete suite of **`65` controlled, blinded LLM automechanisation trials** evaluating **Polly** (`polly`) against deep object-language formalisations directly in **Lean 4** ([`lean_env/`](lean_env/)) and **Rocq** ([`../rocq/theories/`](../rocq/theories/)), together with all task prompts, verification harnesses, logged attempt histories, extracted Layer-4 programs, raw `tiktoken` telemetry, and analytical reports.
+> [!WARNING]
+> **Experimental Prerelease Software (Pre-Alpha / Alpha Stage) — Version Attribution**
+> All **`65` controlled trials**, demos, and Lean 4 / Rocq comparisons in this directory evaluated **Polly Version 0 (`v0`)** — experimental prerelease software at the **pre-alpha / alpha stage**. **No ergonomic, UI, CLI, tactic, pretty-printing, Rocq-export, or extraction improvements were made at all to the basic `v0` implementation** (and zero `import`s were permitted). Subsequent improvements (`IMP-01`–`IMP-10`) live in **Polly Version 0.1 (`0.1.0-alpha`, pre-alpha/alpha prerelease)** over the frozen `v0` Layer 1 kernel.
+
+This directory archives the complete suite of **`65` controlled, blinded LLM automechanisation trials** evaluating **Polly Version 0 (`v0`)** against deep object-language formalisations directly in **Lean 4** ([`lean_env/`](lean_env/)) and **Rocq** ([`../rocq/theories/`](../rocq/theories/)), together with all task prompts, verification harnesses, logged attempt histories, extracted Layer-4 programs, raw `tiktoken` telemetry, and analytical reports.
 
 > [!IMPORTANT]
-> **Unoptimised Baseline Caveat**: Virtually **no automechanisation-specific ergonomic, tactic, CLI, or code-generation improvements have been implemented in Polly yet**. Every trial ran on the unmodified prototype under a **zero-`import` constraint** (disallowing [`../prover/stdlib/`](../prover/stdlib/)), with known baseline rough edges catalogued in [`reports/polly_improvements_backlog.md`](reports/polly_improvements_backlog.md) (`IMP-01`–`IMP-10`). Despite this unoptimised floor, shallow object-theory formalisation inside Polly eliminated deep-embedding de Bruijn/well-formedness boilerplate and delivered `10×`–`25×+` lower token consumption alongside `100%` first-attempt verification across all `21` unique tasks.
+> **Unmodified `v0` Baseline Floor**: Every trial ran on unmodified **Polly `v0`** under a **zero-`import` constraint** (disallowing [`../prover/stdlib/`](../prover/stdlib/)), with baseline rough edges catalogued in [`reports/polly_improvements_backlog.md`](reports/polly_improvements_backlog.md) (`IMP-01`–`IMP-10`, now implemented in `v0.1` / `0.1.0-alpha` without touching the frozen `v0` kernel). Despite this completely unimproved `v0` floor, shallow object-theory formalisation inside Polly eliminated deep-embedding de Bruijn/well-formedness boilerplate and delivered `10×`–`25×+` lower token consumption alongside `100%` first-attempt verification across all `21` unique tasks.
 
 ---
 

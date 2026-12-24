@@ -14,7 +14,7 @@ use crate::kernel::{
     check_kaxiom, check_kfm, check_module, def_ktm, emp_ktm, f_list, f_n1, f_pure_tree,
     ind_hyp_ante, infer_ktype, is_closed, is_delta0, kfm_bexists_prec, kfm_bexists_strict_sub,
     kfm_bexists_sub, kfm_bforall_prec, kfm_bforall_strict_sub, kfm_bforall_sub, kfm_eq_erased,
-    kfm_iff, kfm_not, kfm_prec, kfm_ren, kfm_shift, kfm_strict_sub, kfm_subst0, ktm_cons,
+    kfm_iff, kfm_not, kfm_prec, kfm_ren, kfm_shift, kfm_strict_sub, kfm_subst, kfm_subst0, ktm_cons,
     ktm_eq_erased, ktm_ff, ktm_nat, ktm_nil, ktm_ren, ktm_shift, ktm_subst, ktm_subst0, ktm_succ,
     ktm_tt, ty_inst, ty_list, ty_n1, ty_pure_tree, ty_rose, ty_subst0, ty_two, ty_w2, unfold_mu,
     wf_ty, CheckedThm, Ctx, Footprint, IndTier, KAxiom, KFm, KProof, KThmEntry, KTm, Mode, Ty,
@@ -23,7 +23,10 @@ use crate::semantics::{cost_poly, format_mpoly_named, size_poly};
 use crate::surface::ast::*;
 use crate::surface::lexer::{Span, SurfaceError};
 use crate::surface::parser::{parse_surface_module, parse_surface_term};
-use crate::surface::pretty::{pretty_footprint, pretty_kfm, pretty_ty};
+use crate::surface::pretty::{
+    is_trivial_abbrev_body, ktm_node_count, pretty_footprint, pretty_kfm_with_abbrevs,
+    pretty_ktm_with_abbrevs, pretty_ty, PrettyAbbrev,
+};
 use crate::tactics::induct::{kproof_ren, select_constructive_ind_axiom};
 use crate::tactics::n1_arith::{
     finalize_bootstrap_module, is_bootstrap_sentinel, prove_n1_linarith_raw, prove_n1_ring_raw,
@@ -35,7 +38,7 @@ use crate::tactics::{
     ktm_uses_var, mu_free_bound_term, prove_cases_list, prove_cases_mu, prove_cases_n1,
     prove_cases_prod, prove_cases_pure_tree, prove_cases_sum, prove_cases_two, prove_cong,
     prove_delta0_lem, prove_ground_decide, prove_list_ind, prove_n1_ind, prove_pure_tree_ind,
-    prove_sub_ind, prove_sub_refl, reduce_term_eq, select_general_ind_axiom_with_spec,
+    prove_sub_ind, prove_sub_refl, reduce_term_eq_d1, select_general_ind_axiom_with_spec,
     RecDefKind, RecDefSpec,
 };
 
@@ -53,6 +56,284 @@ pub struct GoalHole {
     pub hypotheses: Vec<(String, KFm)>,
     pub goal: KFm,
     pub formatted: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct TacticStateSnapshot {
+    pub theorem_name: String,
+    pub span: Span,
+    pub tactic_head: String,
+    pub budget_theory: Option<STheoryBudget>,
+    pub used_theory: STheoryBudget,
+    pub context: Vec<(String, Ty)>,
+    pub hypotheses: Vec<(String, KFm)>,
+    pub goal: KFm,
+    pub goal_pretty: String,
+    pub formatted: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct HoleScaffold {
+    pub label: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportedDefInfo {
+    pub name: String,
+    pub params: Vec<Ty>,
+    pub ret_ty: Ty,
+    pub size_poly: String,
+    pub cost_poly: String,
+    pub synthesized_theorems: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportedThmInfo {
+    pub name: String,
+    pub ctx: Vec<Ty>,
+    pub goal_pretty: String,
+    pub exported_theory: STheoryBudget,
+}
+
+/// Generate goal-directed tactic skeleton suggestions for an open `?hole`.
+pub fn suggest_hole_scaffolds(hole: &GoalHole) -> Vec<HoleScaffold> {
+    let mut out = Vec::new();
+    match &hole.goal {
+        KFm::And(_, _) => out.push(HoleScaffold {
+            label: "Split conjunction".to_string(),
+            snippet: "split { ?left } { ?right }".to_string(),
+        }),
+        KFm::Or(_, _) => {
+            out.push(HoleScaffold {
+                label: "Prove left".to_string(),
+                snippet: "left; ?left".to_string(),
+            });
+            out.push(HoleScaffold {
+                label: "Prove right".to_string(),
+                snippet: "right; ?right".to_string(),
+            });
+        }
+        KFm::Imp(_, _) => out.push(HoleScaffold {
+            label: "Introduce hypothesis".to_string(),
+            snippet: "intro h; ?next".to_string(),
+        }),
+        KFm::Forall(_, body) => {
+            if matches!(body.as_ref(), KFm::Imp(_, _)) {
+                out.push(HoleScaffold {
+                    label: "Bounded intro".to_string(),
+                    snippet: "bintro x hx; ?next".to_string(),
+                });
+            }
+            out.push(HoleScaffold {
+                label: "Introduce variable".to_string(),
+                snippet: "intro x; ?next".to_string(),
+            });
+        }
+        KFm::Exists(_, body) => {
+            if matches!(body.as_ref(), KFm::And(_, _)) {
+                out.push(HoleScaffold {
+                    label: "Bounded witness".to_string(),
+                    snippet: "bexists _ { ?bound } { ?body }".to_string(),
+                });
+            } else {
+                out.push(HoleScaffold {
+                    label: "Provide witness".to_string(),
+                    snippet: "exists _; ?body".to_string(),
+                });
+            }
+        }
+        KFm::Eq(_, a, b) if ktm_eq_erased(a, b) => out.push(HoleScaffold {
+            label: "Close by refl".to_string(),
+            snippet: "refl".to_string(),
+        }),
+        KFm::Eq(_, _, _) => {
+            out.push(HoleScaffold {
+                label: "Simplify".to_string(),
+                snippet: "simp".to_string(),
+            });
+            out.push(HoleScaffold {
+                label: "Decide ground".to_string(),
+                snippet: "decide".to_string(),
+            });
+        }
+        KFm::Sub(_, _, _, _) => {
+            out.push(HoleScaffold {
+                label: "Auto substructure".to_string(),
+                snippet: "sub_auto".to_string(),
+            });
+            out.push(HoleScaffold {
+                label: "Linear N1 arith".to_string(),
+                snippet: "n1_linarith".to_string(),
+            });
+        }
+        KFm::Bot => out.push(HoleScaffold {
+            label: "Contradiction".to_string(),
+            snippet: "contradiction".to_string(),
+        }),
+        KFm::Top => out.push(HoleScaffold {
+            label: "Trivial".to_string(),
+            snippet: "trivial".to_string(),
+        }),
+    }
+
+    for (vname, vty) in &hole.context {
+        if *vty == ty_two() {
+            out.push(HoleScaffold {
+                label: format!("Case split `{}`", vname),
+                snippet: format!("cases {} {{ ff => ?ff_case | tt => ?tt_case }}", vname),
+            });
+            break;
+        }
+    }
+    for (vname, vty) in &hole.context {
+        if *vty == ty_n1() {
+            out.push(HoleScaffold {
+                label: format!("Induct on `{}`", vname),
+                snippet: format!(
+                    "n1_ind {} {{ zero => ?base | succ k ih => ?step }}",
+                    vname
+                ),
+            });
+            break;
+        }
+    }
+    for (vname, vty) in &hole.context {
+        if match_list_elem(vty).is_some() {
+            out.push(HoleScaffold {
+                label: format!("List induct on `{}`", vname),
+                snippet: format!(
+                    "list_ind {} {{ nil => ?base | cons h t ih => ?step }}",
+                    vname
+                ),
+            });
+            break;
+        }
+    }
+    for (vname, vty) in &hole.context {
+        if *vty == ty_pure_tree() {
+            out.push(HoleScaffold {
+                label: format!("Tree induct on `{}`", vname),
+                snippet: format!(
+                    "tree_ind {} {{ leaf => ?base | node l r ihl ihr => ?step }}",
+                    vname
+                ),
+            });
+            break;
+        }
+    }
+    out
+}
+
+fn ktm_leaf_pure_tree() -> KTm {
+    let pt = ty_pure_tree();
+    KTm::In(
+        f_pure_tree(),
+        Box::new(KTm::Inl(Ty::One, Ty::prod(pt.clone(), pt), Box::new(KTm::Unit))),
+    )
+}
+
+fn ktm_node_pure_tree(l: KTm, r: KTm) -> KTm {
+    let pt = ty_pure_tree();
+    KTm::In(
+        f_pure_tree(),
+        Box::new(KTm::Inr(
+            Ty::One,
+            Ty::prod(pt.clone(), pt),
+            Box::new(KTm::Pair(Box::new(l), Box::new(r))),
+        )),
+    )
+}
+
+fn build_pretty_abbrevs(term_defs: &HashMap<String, TermDef>) -> Vec<PrettyAbbrev> {
+    let mut best_by_body: Vec<(PrettyAbbrev, usize, usize)> = Vec::new();
+    let mut keys: Vec<&String> = term_defs.keys().collect();
+    keys.sort();
+    for name in keys {
+        let def = &term_defs[name];
+        if is_trivial_abbrev_body(&def.body) {
+            continue;
+        }
+        let dots = name.chars().filter(|&c| c == '.').count();
+        let node_cnt = ktm_node_count(&def.body);
+        let key_rank = (dots, name.len());
+        if let Some(pos) = best_by_body
+            .iter()
+            .position(|(a, _, _)| a.arity == def.params.len() && ktm_eq_erased(&a.body, &def.body))
+        {
+            let (_, _, existing_dots) = &best_by_body[pos];
+            let existing_name = &best_by_body[pos].0.name;
+            if key_rank < (*existing_dots, existing_name.len()) {
+                best_by_body[pos] = (
+                    PrettyAbbrev {
+                        name: name.clone(),
+                        arity: def.params.len(),
+                        body: def.body.clone(),
+                    },
+                    node_cnt,
+                    dots,
+                );
+            }
+        } else {
+            best_by_body.push((
+                PrettyAbbrev {
+                    name: name.clone(),
+                    arity: def.params.len(),
+                    body: def.body.clone(),
+                },
+                node_cnt,
+                dots,
+            ));
+        }
+    }
+    best_by_body.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)).then_with(|| a.0.name.cmp(&b.0.name)));
+    best_by_body.into_iter().map(|(a, _, _)| a).collect()
+}
+
+fn tactic_head_name(tac: &STactic) -> &'static str {
+    match tac {
+        STactic::Intro(..) => "intro",
+        STactic::BIntro(..) => "bintro",
+        STactic::Have(..) => "have",
+        STactic::Rw(..) => "rw",
+        STactic::Simp(..) => "simp",
+        STactic::N1Ring(..) => "n1_ring",
+        STactic::N1Linarith(..) => "n1_linarith",
+        STactic::SubAuto(..) => "sub_auto",
+        STactic::Contradiction(..) => "contradiction",
+        STactic::Decide(..) => "decide",
+        STactic::Delta0Lem(..) => "delta0_lem",
+        STactic::UnfoldIter(..) => "unfold_iter",
+        STactic::Cases { .. } => "cases",
+        STactic::Hole(..) => "?",
+        STactic::Sym(..) => "sym",
+        STactic::Left(..) => "left",
+        STactic::Right(..) => "right",
+        STactic::Exfalso(..) => "exfalso",
+        STactic::Exists(..) => "exists",
+        STactic::Exact(..) => "exact",
+        STactic::Assumption(..) => "assumption",
+        STactic::Trivial(..) => "trivial",
+        STactic::Refl(..) => "refl",
+        STactic::SimpEq(..) => "simp_eq",
+        STactic::Cong { .. } => "cong",
+        STactic::Trans(..) => "trans",
+        STactic::TransSub(..) => "trans_sub",
+        STactic::Split(..) => "split",
+        STactic::BExists(..) => "bexists",
+        STactic::Apply(..) => "apply",
+        STactic::CasesAnd { .. } => "cases_and",
+        STactic::CasesOr { .. } => "cases_or",
+        STactic::CasesExists { .. } => "cases_exists",
+        STactic::BCasesExists { .. } => "bcases_exists",
+        STactic::CasesSum { .. } => "cases_sum",
+        STactic::ByLem { .. } => "by_lem",
+        STactic::ByCases { .. } => "by_cases",
+        STactic::N1Ind { .. } => "n1_ind",
+        STactic::ListInd { .. } => "list_ind",
+        STactic::TreeInd { .. } => "tree_ind",
+        STactic::SubInd { .. } => "sub_ind",
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -241,6 +522,9 @@ impl<'a> TermScope<'a> {
                         ),
                     ));
                 }
+                if name == "leaf" {
+                    return Ok((ktm_leaf_pure_tree(), ty_pure_tree()));
+                }
                 Err(SurfaceError::new(
                     *sp,
                     format!("unbound term variable or definition `{}`", name),
@@ -258,6 +542,24 @@ impl<'a> TermScope<'a> {
                                     name
                                 ),
                             ));
+                        }
+                        if name == "leaf" && args.is_empty() {
+                            return Ok((ktm_leaf_pure_tree(), ty_pure_tree()));
+                        }
+                        if name == "node" {
+                            if args.len() != 2 {
+                                return Err(SurfaceError::new(
+                                    *sp,
+                                    format!(
+                                        "built-in constructor `node` expects 2 arguments, got {}",
+                                        args.len()
+                                    ),
+                                ));
+                            }
+                            let pt = ty_pure_tree();
+                            let kl = self.elab_tm_check(&args[0], &pt)?;
+                            let kr = self.elab_tm_check(&args[1], &pt)?;
+                            return Ok((ktm_node_pure_tree(kl, kr), pt));
                         }
                         return Err(SurfaceError::new(
                             *sp,
@@ -558,6 +860,22 @@ impl<'a> TermScope<'a> {
                     sigma,
                 ))
             }
+            STm::If(sp, cond, then_tm, else_tm) => {
+                let k_cond = self.elab_tm_check(cond, &ty_two())?;
+                let (k_then, t_ty) = self.elab_tm_infer(then_tm)?;
+                let k_else = self.elab_tm_check(else_tm, &t_ty)?;
+                // `Two = One + One` has `ff = inl(())` (left) and `tt = inr(())` (right).
+                let _ = sp;
+                Ok((
+                    KTm::Case(
+                        Box::new(k_cond),
+                        Box::new(ktm_shift(&k_else)),
+                        Box::new(ktm_shift(&k_then)),
+                    ),
+                    t_ty,
+                ))
+            }
+            STm::Match { span, scrut, arms } => self.elab_match_tm(*span, scrut, arms, None),
             STm::Ann(_, inner, sty) => {
                 let target = self.elab_closed_ty(sty)?;
                 let k = self.elab_tm_check(inner, &target)?;
@@ -566,8 +884,228 @@ impl<'a> TermScope<'a> {
         }
     }
 
+    fn elab_match_tm(
+        &mut self,
+        span: Span,
+        scrut: &STm,
+        arms: &[STmMatchArm],
+        expected: Option<&Ty>,
+    ) -> Result<(KTm, Ty), SurfaceError> {
+        let (k_scrut, s_ty) = self.elab_tm_infer(scrut)?;
+        if arms.len() != 2 {
+            return Err(SurfaceError::new(
+                span,
+                "term `match` requires exactly two exhaustive constructor branches",
+            ));
+        }
+        let check_pair = |this: &mut Self,
+                          b0: &STm,
+                          b1: &STm,
+                          exp: Option<&Ty>|
+         -> Result<(KTm, KTm, Ty), SurfaceError> {
+            match exp {
+                Some(ty) => Ok((
+                    this.elab_tm_check(b0, ty)?,
+                    this.elab_tm_check(b1, ty)?,
+                    ty.clone(),
+                )),
+                None => {
+                    let (k0, ty0) = this.elab_tm_infer(b0)?;
+                    let k1 = this.elab_tm_check(b1, &ty0)?;
+                    Ok((k0, k1, ty0))
+                }
+            }
+        };
+        let a0 = &arms[0];
+        let a1 = &arms[1];
+        match (&a0.pat, &a1.pat) {
+            (STmMatchPat::Ff, STmMatchPat::Tt) | (STmMatchPat::Tt, STmMatchPat::Ff) => {
+                if s_ty != ty_two() {
+                    return Err(SurfaceError::new(
+                        scrut.span(),
+                        format!("`ff`/`tt` match requires sort `Two`, got `{}`", s_ty),
+                    ));
+                }
+                let (ff_b, tt_b) = if matches!(a0.pat, STmMatchPat::Ff) {
+                    (&a0.body, &a1.body)
+                } else {
+                    (&a1.body, &a0.body)
+                };
+                let (k_ff, k_tt, out_ty) = check_pair(self, ff_b, tt_b, expected)?;
+                Ok((
+                    KTm::Case(
+                        Box::new(k_scrut),
+                        Box::new(ktm_shift(&k_ff)),
+                        Box::new(ktm_shift(&k_tt)),
+                    ),
+                    out_ty,
+                ))
+            }
+            (STmMatchPat::Zero, STmMatchPat::Succ(k))
+            | (STmMatchPat::Succ(k), STmMatchPat::Zero) => {
+                let n1 = ty_n1();
+                if s_ty != n1 {
+                    return Err(SurfaceError::new(
+                        scrut.span(),
+                        format!("`zero`/`succ` match requires sort `N1`, got `{}`", s_ty),
+                    ));
+                }
+                let (z_b, s_b) = if matches!(a0.pat, STmMatchPat::Zero) {
+                    (&a0.body, &a1.body)
+                } else {
+                    (&a1.body, &a0.body)
+                };
+                let (k_z, out_ty) = match expected {
+                    Some(ty) => (self.elab_tm_check(z_b, ty)?, ty.clone()),
+                    None => self.elab_tm_infer(z_b)?,
+                };
+                self.push_var(k.clone(), n1);
+                let s_res = self.elab_tm_check(s_b, &out_ty);
+                self.pop_var();
+                let k_s = s_res?;
+                Ok((
+                    KTm::Case(
+                        Box::new(KTm::Out(Box::new(k_scrut))),
+                        Box::new(ktm_shift(&k_z)),
+                        Box::new(k_s),
+                    ),
+                    out_ty,
+                ))
+            }
+            (STmMatchPat::Nil, STmMatchPat::Cons(h, t))
+            | (STmMatchPat::Cons(h, t), STmMatchPat::Nil) => {
+                let elem = match_list_elem(&s_ty).ok_or_else(|| {
+                    SurfaceError::new(
+                        scrut.span(),
+                        format!("`nil`/`cons` match requires `List` sort, got `{}`", s_ty),
+                    )
+                })?;
+                let (nil_b, cons_b) = if matches!(a0.pat, STmMatchPat::Nil) {
+                    (&a0.body, &a1.body)
+                } else {
+                    (&a1.body, &a0.body)
+                };
+                let (k_nil, out_ty) = match expected {
+                    Some(ty) => (self.elab_tm_check(nil_b, ty)?, ty.clone()),
+                    None => self.elab_tm_infer(nil_b)?,
+                };
+                self.push_var(h.clone(), elem);
+                self.push_var(t.clone(), s_ty);
+                let c_res = self.elab_tm_check(cons_b, &out_ty);
+                self.pop_var();
+                self.pop_var();
+                let c_raw = c_res?;
+                let k_cons = ktm_subst(&c_raw, &|i| {
+                    if i == 0 {
+                        KTm::Snd(Box::new(KTm::Var(0)))
+                    } else if i == 1 {
+                        KTm::Fst(Box::new(KTm::Var(0)))
+                    } else {
+                        KTm::Var(i - 1)
+                    }
+                });
+                Ok((
+                    KTm::Case(
+                        Box::new(KTm::Out(Box::new(k_scrut))),
+                        Box::new(ktm_shift(&k_nil)),
+                        Box::new(k_cons),
+                    ),
+                    out_ty,
+                ))
+            }
+            (STmMatchPat::Leaf, STmMatchPat::Node(l, r))
+            | (STmMatchPat::Node(l, r), STmMatchPat::Leaf) => {
+                let pt = ty_pure_tree();
+                if s_ty != pt {
+                    return Err(SurfaceError::new(
+                        scrut.span(),
+                        format!("`leaf`/`node` match requires sort `PureTree`, got `{}`", s_ty),
+                    ));
+                }
+                let (lf_b, nd_b) = if matches!(a0.pat, STmMatchPat::Leaf) {
+                    (&a0.body, &a1.body)
+                } else {
+                    (&a1.body, &a0.body)
+                };
+                let (k_lf, out_ty) = match expected {
+                    Some(ty) => (self.elab_tm_check(lf_b, ty)?, ty.clone()),
+                    None => self.elab_tm_infer(lf_b)?,
+                };
+                self.push_var(l.clone(), pt.clone());
+                self.push_var(r.clone(), pt);
+                let n_res = self.elab_tm_check(nd_b, &out_ty);
+                self.pop_var();
+                self.pop_var();
+                let n_raw = n_res?;
+                let k_nd = ktm_subst(&n_raw, &|i| {
+                    if i == 0 {
+                        KTm::Snd(Box::new(KTm::Var(0)))
+                    } else if i == 1 {
+                        KTm::Fst(Box::new(KTm::Var(0)))
+                    } else {
+                        KTm::Var(i - 1)
+                    }
+                });
+                Ok((
+                    KTm::Case(
+                        Box::new(KTm::Out(Box::new(k_scrut))),
+                        Box::new(ktm_shift(&k_lf)),
+                        Box::new(k_nd),
+                    ),
+                    out_ty,
+                ))
+            }
+            (STmMatchPat::Inl(lv), STmMatchPat::Inr(rv))
+            | (STmMatchPat::Inr(rv), STmMatchPat::Inl(lv)) => {
+                let (lty, rty) = match s_ty {
+                    Ty::Sum(a, b) => (*a, *b),
+                    other => {
+                        return Err(SurfaceError::new(
+                            scrut.span(),
+                            format!("`inl`/`inr` match requires sum sort, got `{}`", other),
+                        ))
+                    }
+                };
+                let (l_b, r_b) = if matches!(a0.pat, STmMatchPat::Inl(_)) {
+                    (&a0.body, &a1.body)
+                } else {
+                    (&a1.body, &a0.body)
+                };
+                self.push_var(lv.clone(), lty);
+                let l_res = match expected {
+                    Some(ty) => self.elab_tm_check(l_b, ty).map(|k| (k, ty.clone())),
+                    None => self.elab_tm_infer(l_b),
+                };
+                self.pop_var();
+                let (k_l, out_ty) = l_res?;
+                self.push_var(rv.clone(), rty);
+                let r_res = self.elab_tm_check(r_b, &out_ty);
+                self.pop_var();
+                let k_r = r_res?;
+                Ok((KTm::Case(Box::new(k_scrut), Box::new(k_l), Box::new(k_r)), out_ty))
+            }
+            _ => Err(SurfaceError::new(
+                span,
+                "mismatched constructor pair in term `match`",
+            )),
+        }
+    }
+
     fn elab_tm_check(&mut self, stm: &STm, expected: &Ty) -> Result<KTm, SurfaceError> {
         match stm {
+            STm::If(_, cond, then_tm, else_tm) => {
+                let k_cond = self.elab_tm_check(cond, &ty_two())?;
+                let k_then = self.elab_tm_check(then_tm, expected)?;
+                let k_else = self.elab_tm_check(else_tm, expected)?;
+                return Ok(KTm::Case(
+                    Box::new(k_cond),
+                    Box::new(ktm_shift(&k_else)),
+                    Box::new(ktm_shift(&k_then)),
+                ));
+            }
+            STm::Match { span, scrut, arms } => {
+                return Ok(self.elab_match_tm(*span, scrut, arms, Some(expected))?.0);
+            }
             STm::Inl(_, None, a) => {
                 if let Ty::Sum(lty, rty) = expected {
                     let ka = self.elab_tm_check(a, lty)?;
@@ -860,6 +1398,356 @@ fn list_ktm_subst(args: &[KTm], i: usize) -> KTm {
     kernel_list_ktm_subst(args, i)
 }
 
+fn ktm_try_unshift(tm: &KTm, depth: usize) -> Option<KTm> {
+    if depth == 0 {
+        return Some(tm.clone());
+    }
+    fn check_and_map(t: &KTm, bound: usize, drop: usize) -> Option<KTm> {
+        match t {
+            KTm::Var(v) => {
+                if *v < bound {
+                    Some(KTm::Var(*v))
+                } else if *v < bound + drop {
+                    None
+                } else {
+                    Some(KTm::Var(*v - drop))
+                }
+            }
+            KTm::Unit => Some(KTm::Unit),
+            KTm::Absurd(s, r) => Some(KTm::Absurd(s.clone(), Box::new(check_and_map(r, bound, drop)?))),
+            KTm::Pair(a, b) => Some(KTm::Pair(
+                Box::new(check_and_map(a, bound, drop)?),
+                Box::new(check_and_map(b, bound, drop)?),
+            )),
+            KTm::Fst(r) => Some(KTm::Fst(Box::new(check_and_map(r, bound, drop)?))),
+            KTm::Snd(r) => Some(KTm::Snd(Box::new(check_and_map(r, bound, drop)?))),
+            KTm::Inl(s, ty, r) => Some(KTm::Inl(
+                s.clone(),
+                ty.clone(),
+                Box::new(check_and_map(r, bound, drop)?),
+            )),
+            KTm::Inr(s, ty, r) => Some(KTm::Inr(
+                s.clone(),
+                ty.clone(),
+                Box::new(check_and_map(r, bound, drop)?),
+            )),
+            KTm::Case(r, u, v) => Some(KTm::Case(
+                Box::new(check_and_map(r, bound, drop)?),
+                Box::new(check_and_map(u, bound + 1, drop)?),
+                Box::new(check_and_map(v, bound + 1, drop)?),
+            )),
+            KTm::In(f, r) => Some(KTm::In(f.clone(), Box::new(check_and_map(r, bound, drop)?))),
+            KTm::Out(r) => Some(KTm::Out(Box::new(check_and_map(r, bound, drop)?))),
+            KTm::Map {
+                func_ty,
+                alphas,
+                arg,
+                branches,
+            } => {
+                let narg = check_and_map(arg, bound, drop)?;
+                let mut nb = Vec::with_capacity(branches.len());
+                for b in branches {
+                    nb.push(check_and_map(b, bound + 1, drop)?);
+                }
+                Some(KTm::Map {
+                    func_ty: func_ty.clone(),
+                    alphas: alphas.clone(),
+                    arg: Box::new(narg),
+                    branches: nb,
+                })
+            }
+            KTm::Norm(r) => Some(KTm::Norm(Box::new(check_and_map(r, bound, drop)?))),
+            KTm::Add(a, b) => Some(KTm::Add(
+                Box::new(check_and_map(a, bound, drop)?),
+                Box::new(check_and_map(b, bound, drop)?),
+            )),
+            KTm::Mul(a, b) => Some(KTm::Mul(
+                Box::new(check_and_map(a, bound, drop)?),
+                Box::new(check_and_map(b, bound, drop)?),
+            )),
+            KTm::Iter {
+                f_body,
+                target_ty,
+                scrut,
+                step,
+                bound: bnd,
+            } => Some(KTm::Iter {
+                f_body: f_body.clone(),
+                target_ty: target_ty.clone(),
+                scrut: Box::new(check_and_map(scrut, bound, drop)?),
+                step: Box::new(check_and_map(step, bound + 1, drop)?),
+                bound: Box::new(check_and_map(bnd, bound, drop)?),
+            }),
+        }
+    }
+    check_and_map(tm, 0, depth)
+}
+
+fn match_ktm_pattern(
+    pat: &KTm,
+    target: &KTm,
+    arity: usize,
+    depth: usize,
+    slots: &mut [Option<KTm>],
+) -> bool {
+    if let KTm::Var(idx) = pat {
+        if *idx < depth {
+            return matches!(target, KTm::Var(t) if *t == *idx);
+        }
+        if *idx < depth + arity {
+            let slot = *idx - depth;
+            let Some(unshifted) = ktm_try_unshift(target, depth) else {
+                return false;
+            };
+            if let Some(prev) = &slots[slot] {
+                return ktm_eq_erased(prev, &unshifted);
+            }
+            slots[slot] = Some(unshifted);
+            return true;
+        }
+        let outer = *idx - (depth + arity);
+        return matches!(target, KTm::Var(t) if *t == depth + outer);
+    }
+
+    match (pat, target) {
+        (KTm::Unit, KTm::Unit) => true,
+        (KTm::Absurd(_, r1), KTm::Absurd(_, r2)) => {
+            match_ktm_pattern(r1, r2, arity, depth, slots)
+        }
+        (KTm::Pair(a1, b1), KTm::Pair(a2, b2))
+        | (KTm::Add(a1, b1), KTm::Add(a2, b2))
+        | (KTm::Mul(a1, b1), KTm::Mul(a2, b2)) => {
+            match_ktm_pattern(a1, a2, arity, depth, slots)
+                && match_ktm_pattern(b1, b2, arity, depth, slots)
+        }
+        (KTm::Fst(r1), KTm::Fst(r2))
+        | (KTm::Snd(r1), KTm::Snd(r2))
+        | (KTm::Inl(_, _, r1), KTm::Inl(_, _, r2))
+        | (KTm::Inr(_, _, r1), KTm::Inr(_, _, r2))
+        | (KTm::In(_, r1), KTm::In(_, r2))
+        | (KTm::Out(r1), KTm::Out(r2))
+        | (KTm::Norm(r1), KTm::Norm(r2)) => match_ktm_pattern(r1, r2, arity, depth, slots),
+        (KTm::Case(r1, u1, v1), KTm::Case(r2, u2, v2)) => {
+            match_ktm_pattern(r1, r2, arity, depth, slots)
+                && match_ktm_pattern(u1, u2, arity, depth + 1, slots)
+                && match_ktm_pattern(v1, v2, arity, depth + 1, slots)
+        }
+        (
+            KTm::Map {
+                arg: a1,
+                branches: b1,
+                ..
+            },
+            KTm::Map {
+                arg: a2,
+                branches: b2,
+                ..
+            },
+        ) => {
+            b1.len() == b2.len()
+                && match_ktm_pattern(a1, a2, arity, depth, slots)
+                && b1
+                    .iter()
+                    .zip(b2.iter())
+                    .all(|(x, y)| match_ktm_pattern(x, y, arity, depth + 1, slots))
+        }
+        (
+            KTm::Iter {
+                scrut: s1,
+                step: st1,
+                bound: bn1,
+                ..
+            },
+            KTm::Iter {
+                scrut: s2,
+                step: st2,
+                bound: bn2,
+                ..
+            },
+        ) => {
+            match_ktm_pattern(s1, s2, arity, depth, slots)
+                && match_ktm_pattern(st1, st2, arity, depth + 1, slots)
+                && match_ktm_pattern(bn1, bn2, arity, depth, slots)
+        }
+        _ => false,
+    }
+}
+
+fn match_kfm_pattern(
+    pat: &KFm,
+    target: &KFm,
+    arity: usize,
+    depth: usize,
+    slots: &mut [Option<KTm>],
+) -> bool {
+    match (pat, target) {
+        (KFm::Bot, KFm::Bot) | (KFm::Top, KFm::Top) => true,
+        (KFm::Eq(s1, a1, b1), KFm::Eq(s2, a2, b2)) => {
+            s1 == s2
+                && match_ktm_pattern(a1, a2, arity, depth, slots)
+                && match_ktm_pattern(b1, b2, arity, depth, slots)
+        }
+        (KFm::Sub(s1, t1, a1, b1), KFm::Sub(s2, t2, a2, b2)) => {
+            s1 == s2
+                && t1 == t2
+                && match_ktm_pattern(a1, a2, arity, depth, slots)
+                && match_ktm_pattern(b1, b2, arity, depth, slots)
+        }
+        (KFm::And(a1, b1), KFm::And(a2, b2))
+        | (KFm::Or(a1, b1), KFm::Or(a2, b2))
+        | (KFm::Imp(a1, b1), KFm::Imp(a2, b2)) => {
+            match_kfm_pattern(a1, a2, arity, depth, slots)
+                && match_kfm_pattern(b1, b2, arity, depth, slots)
+        }
+        (KFm::Forall(s1, a1), KFm::Forall(s2, a2))
+        | (KFm::Exists(s1, a1), KFm::Exists(s2, a2)) => {
+            s1 == s2 && match_kfm_pattern(a1, a2, arity, depth + 1, slots)
+        }
+        _ => false,
+    }
+}
+
+fn collect_open_subterms_tm(tm: &KTm, depth: usize, out: &mut Vec<KTm>) {
+    if depth == 0 {
+        out.push(tm.clone());
+    } else if let Some(unsh) = ktm_try_unshift(tm, depth) {
+        out.push(unsh);
+    }
+    match tm {
+        KTm::Var(_) | KTm::Unit => {}
+        KTm::Absurd(_, r)
+        | KTm::Fst(r)
+        | KTm::Snd(r)
+        | KTm::Inl(_, _, r)
+        | KTm::Inr(_, _, r)
+        | KTm::In(_, r)
+        | KTm::Out(r)
+        | KTm::Norm(r) => collect_open_subterms_tm(r, depth, out),
+        KTm::Pair(a, b) | KTm::Add(a, b) | KTm::Mul(a, b) => {
+            collect_open_subterms_tm(a, depth, out);
+            collect_open_subterms_tm(b, depth, out);
+        }
+        KTm::Case(r, u, v) => {
+            collect_open_subterms_tm(r, depth, out);
+            collect_open_subterms_tm(u, depth + 1, out);
+            collect_open_subterms_tm(v, depth + 1, out);
+        }
+        KTm::Map { arg, branches, .. } => {
+            collect_open_subterms_tm(arg, depth, out);
+            for b in branches {
+                collect_open_subterms_tm(b, depth + 1, out);
+            }
+        }
+        KTm::Iter {
+            scrut, step, bound, ..
+        } => {
+            collect_open_subterms_tm(scrut, depth, out);
+            collect_open_subterms_tm(step, depth + 1, out);
+            collect_open_subterms_tm(bound, depth, out);
+        }
+    }
+}
+
+fn collect_open_subterms_fm(fm: &KFm, depth: usize, out: &mut Vec<KTm>) {
+    match fm {
+        KFm::Bot | KFm::Top => {}
+        KFm::Eq(_, a, b) | KFm::Sub(_, _, a, b) => {
+            collect_open_subterms_tm(a, depth, out);
+            collect_open_subterms_tm(b, depth, out);
+        }
+        KFm::And(a, b) | KFm::Or(a, b) | KFm::Imp(a, b) => {
+            collect_open_subterms_fm(a, depth, out);
+            collect_open_subterms_fm(b, depth, out);
+        }
+        KFm::Forall(_, a) | KFm::Exists(_, a) => {
+            collect_open_subterms_fm(a, depth + 1, out);
+        }
+    }
+}
+
+enum UnifTarget {
+    Hyp { idx: usize },
+    Lemma {
+        id: usize,
+        fp: Footprint,
+        theory: STheoryBudget,
+    },
+}
+
+struct UnifPlan {
+    name: String,
+    target: UnifTarget,
+    param_tys: Vec<Ty>,
+    pat_fm: KFm,
+    slots: Vec<Option<KTm>>,
+}
+
+impl UnifPlan {
+    fn instantiate_fm(&self, args: &[KTm]) -> KFm {
+        let arity = self.param_tys.len();
+        kfm_subst(&self.pat_fm, &|i| {
+            if i < arity {
+                args[i].clone()
+            } else {
+                KTm::Var(i - arity)
+            }
+        })
+    }
+
+    fn finalize_args(&self, sp: Span, ctx: &Ctx, slots: &[Option<KTm>]) -> Result<Vec<KTm>, SurfaceError> {
+        let mut args = Vec::with_capacity(self.param_tys.len());
+        for (i, (slot, pty)) in slots.iter().zip(self.param_tys.iter()).enumerate() {
+            let tm = match slot {
+                Some(t) => t.clone(),
+                None if *pty == Ty::One => KTm::Unit,
+                None => {
+                    return Err(SurfaceError::new(
+                        sp,
+                        format!(
+                            "cannot infer argument {} (of sort `{}`) of `{}`; supply it explicitly",
+                            i + 1,
+                            pretty_ty(pty),
+                            self.name
+                        ),
+                    ));
+                }
+            };
+            if infer_ktype(ctx, &tm).as_ref() != Some(pty) {
+                return Err(SurfaceError::new(
+                    sp,
+                    format!(
+                        "inferred argument {} of `{}` does not have expected sort `{}`",
+                        i + 1,
+                        self.name,
+                        pretty_ty(pty)
+                    ),
+                ));
+            }
+            args.push(tm);
+        }
+        Ok(args)
+    }
+
+    fn build_proof(&self, env: &ProofEnv<'_>, args: Vec<KTm>) -> KProof {
+        match &self.target {
+            UnifTarget::Hyp { idx } => {
+                let mut prf = KProof::Hyp(*idx);
+                for a in args {
+                    prf = KProof::ForallE(Box::new(prf), a);
+                }
+                prf
+            }
+            UnifTarget::Lemma { id, fp, theory } => {
+                env.note_fp(*fp);
+                env.note_theory(*theory);
+                KProof::Lemma(*id, args)
+            }
+        }
+    }
+}
+
+type KProofWrap = Box<dyn FnOnce(KProof) -> KProof>;
+
 #[derive(Debug, Clone)]
 struct ProofEnv<'a> {
     module_name: &'a str,
@@ -870,10 +1758,12 @@ struct ProofEnv<'a> {
     ambiguous_types: &'a HashSet<String>,
     ambiguous_terms: &'a HashSet<String>,
     ambiguous_thms: &'a HashSet<String>,
+    abbrevs: &'a [PrettyAbbrev],
     max_footprint: Option<STheoryBudget>,
     used_fp: &'a Cell<Footprint>,
     used_theory: &'a Cell<STheoryBudget>,
     holes: &'a RefCell<Vec<GoalHole>>,
+    tactic_states: Option<&'a RefCell<Vec<TacticStateSnapshot>>>,
     ctx: Ctx,
     var_names: Vec<String>,
     hyp_names: Vec<String>,
@@ -898,6 +1788,84 @@ impl<'a> ProofEnv<'a> {
                 }));
             }
         }
+    }
+
+    fn record_tactic_state(&self, sp: Span, tac_head: &str, goal: &KFm) {
+        let Some(ts) = self.tactic_states else {
+            return;
+        };
+        if sp.line == 0 {
+            return;
+        }
+        let budget_str = match self.max_footprint {
+            Some(fp) => fp.theory_name(),
+            None => "unbounded".to_string(),
+        };
+        let used_th = self.used_theory.get();
+        let goal_pretty = pretty_kfm_with_abbrevs(&self.var_names, goal, self.abbrevs);
+        let mut formatted = String::new();
+        let _ = writeln!(
+            formatted,
+            "{}:{}: `{}` in theorem `{}.{}` [budget: {}, used: {}]",
+            sp.line,
+            sp.col,
+            tac_head,
+            self.module_name,
+            self.theorem_name,
+            budget_str,
+            used_th.theory_name()
+        );
+        let _ = writeln!(formatted, "  context:");
+        if self.ctx.is_empty() {
+            let _ = writeln!(formatted, "    (empty)");
+        } else {
+            for (v, ty) in self.var_names.iter().rev().zip(self.ctx.iter().rev()) {
+                let _ = writeln!(formatted, "    {} : {}", v, pretty_ty(ty));
+            }
+        }
+        let _ = writeln!(formatted, "  hypotheses:");
+        if self.hyp_fms.is_empty() {
+            let _ = writeln!(formatted, "    (none)");
+        } else {
+            for (h, hfm) in self.hyp_names.iter().rev().zip(self.hyp_fms.iter().rev()) {
+                let _ = writeln!(
+                    formatted,
+                    "    {} : {}",
+                    h,
+                    pretty_kfm_with_abbrevs(&self.var_names, hfm, self.abbrevs)
+                );
+            }
+        }
+        let _ = writeln!(formatted, "  goal:");
+        let _ = write!(formatted, "    {}", goal_pretty);
+
+        let context: Vec<(String, Ty)> = self
+            .var_names
+            .iter()
+            .rev()
+            .cloned()
+            .zip(self.ctx.iter().rev().cloned())
+            .collect();
+        let hypotheses: Vec<(String, KFm)> = self
+            .hyp_names
+            .iter()
+            .rev()
+            .cloned()
+            .zip(self.hyp_fms.iter().rev().cloned())
+            .collect();
+
+        ts.borrow_mut().push(TacticStateSnapshot {
+            theorem_name: self.theorem_name.to_string(),
+            span: sp,
+            tactic_head: tac_head.to_string(),
+            budget_theory: self.max_footprint,
+            used_theory: used_th,
+            context,
+            hypotheses,
+            goal: goal.clone(),
+            goal_pretty,
+            formatted,
+        });
     }
 
     fn record_hole(&self, sp: Span, label: Option<&str>, goal: &KFm) -> KProof {
@@ -940,12 +1908,16 @@ impl<'a> ProofEnv<'a> {
                     formatted,
                     "    {} : {}",
                     h,
-                    pretty_kfm(&self.var_names, hfm)
+                    pretty_kfm_with_abbrevs(&self.var_names, hfm, self.abbrevs)
                 );
             }
         }
         let _ = writeln!(formatted, "  goal:");
-        let _ = write!(formatted, "    {}", pretty_kfm(&self.var_names, goal));
+        let _ = write!(
+            formatted,
+            "    {}",
+            pretty_kfm_with_abbrevs(&self.var_names, goal, self.abbrevs)
+        );
 
         let context: Vec<(String, Ty)> = self
             .var_names
@@ -1041,11 +2013,226 @@ impl<'a> ProofEnv<'a> {
         Ok(())
     }
 
+    fn sproof_needs_unif(&self, sprf: &SProof) -> bool {
+        let SProof::Ref(_, name, args) = sprf else {
+            return false;
+        };
+        if args
+            .iter()
+            .any(|a| matches!(a, STm::Ident(_, s) if s == "_"))
+        {
+            return true;
+        }
+        if args.is_empty() {
+            if let Some((_, hfm)) = self.lookup_hyp(name) {
+                return matches!(hfm, KFm::Forall(..));
+            }
+            if let Some(thm) = self.thms.get(name) {
+                return !thm.ctx.is_empty();
+            }
+        }
+        false
+    }
+
+    fn elab_unif_plan(&self, sprf: &SProof) -> Result<UnifPlan, SurfaceError> {
+        let SProof::Ref(sp, name, args) = sprf else {
+            return Err(SurfaceError::new(
+                sprf.span(),
+                "wildcard/omitted argument inference requires a hypothesis or lemma reference",
+            ));
+        };
+        if let Some((idx, fm)) = self.lookup_hyp(name) {
+            let m = if args.is_empty() {
+                let mut cur = fm;
+                let mut c = 0usize;
+                while let KFm::Forall(_, b) = cur {
+                    c += 1;
+                    cur = b;
+                }
+                c
+            } else {
+                args.len()
+            };
+            let mut cur_fm = kfm_ren(fm, &|i| i + m);
+            let mut param_tys = Vec::with_capacity(m);
+            for k in 0..m {
+                match cur_fm {
+                    KFm::Forall(sig, body) => {
+                        param_tys.push(sig);
+                        cur_fm = kfm_subst0(&KTm::Var(k), &body);
+                    }
+                    _ => {
+                        return Err(SurfaceError::new(
+                            *sp,
+                            format!(
+                                "hypothesis `{}` is not universally quantified (cannot apply {} argument(s))",
+                                name, m
+                            ),
+                        ));
+                    }
+                }
+            }
+            let mut slots = vec![None; m];
+            if !args.is_empty() {
+                for (i, arg_stm) in args.iter().enumerate() {
+                    if !matches!(arg_stm, STm::Ident(_, s) if s == "_") {
+                        slots[i] = Some(self.elab_tm_check(arg_stm, &param_tys[i])?);
+                    }
+                }
+            }
+            return Ok(UnifPlan {
+                name: name.clone(),
+                target: UnifTarget::Hyp { idx },
+                param_tys,
+                pat_fm: cur_fm,
+                slots,
+            });
+        }
+        let thm = match self.thms.get(name) {
+            Some(t) => t,
+            None => {
+                if self.ambiguous_thms.contains(name) {
+                    return Err(SurfaceError::new(
+                        *sp,
+                        format!(
+                            "ambiguous reference `{}` (imported from multiple modules; use qualified name)",
+                            name
+                        ),
+                    ));
+                }
+                return Err(SurfaceError::new(
+                    *sp,
+                    format!("unbound hypothesis or lemma `{}`", name),
+                ));
+            }
+        };
+        if !args.is_empty() && args.len() != thm.ctx.len() {
+            return Err(SurfaceError::new(
+                *sp,
+                format!(
+                    "lemma `{}` expects {} argument(s), got {}",
+                    name,
+                    thm.ctx.len(),
+                    args.len()
+                ),
+            ));
+        }
+        let arity = thm.ctx.len();
+        let pat_fm = kfm_ren(&thm.goal, &|i| i);
+        let mut slots = vec![None; arity];
+        if !args.is_empty() {
+            for (i, (arg_stm, pty)) in args.iter().zip(thm.ctx.iter()).enumerate() {
+                if !matches!(arg_stm, STm::Ident(_, s) if s == "_") {
+                    slots[i] = Some(self.elab_tm_check(arg_stm, pty)?);
+                }
+            }
+        }
+        Ok(UnifPlan {
+            name: name.clone(),
+            target: UnifTarget::Lemma {
+                id: thm.id,
+                fp: thm.exported_footprint,
+                theory: thm.exported_theory,
+            },
+            param_tys: thm.ctx.clone(),
+            pat_fm,
+            slots,
+        })
+    }
+
+    fn elab_rw_eq_for_goal(
+        &self,
+        sp: Span,
+        forward: bool,
+        sprf: &SProof,
+        goal: &KFm,
+    ) -> Result<(Ty, KTm, KTm, KProof), SurfaceError> {
+        if !self.sproof_needs_unif(sprf) {
+            let (eq_fm, p_eq) = self.elab_proof(sprf, None)?;
+            return match eq_fm {
+                KFm::Eq(sig, s, t) => Ok((sig, s, t, p_eq)),
+                _ => Err(SurfaceError::new(
+                    sprf.span(),
+                    "`rw` expects a proof of an equality `s = t`",
+                )),
+            };
+        }
+        let plan = self.elab_unif_plan(sprf)?;
+        let (sig, pat_l, pat_r) = match &plan.pat_fm {
+            KFm::Eq(s, l, r) => (s.clone(), l.clone(), r.clone()),
+            _ => {
+                return Err(SurfaceError::new(
+                    sprf.span(),
+                    "`rw` expects a proof of an equality `s = t`",
+                ));
+            }
+        };
+        let pat_side = if forward { &pat_l } else { &pat_r };
+        let repl_side = if forward { &pat_r } else { &pat_l };
+        let mut cands = Vec::new();
+        collect_open_subterms_fm(goal, 0, &mut cands);
+        let arity = plan.param_tys.len();
+        for cand in &cands {
+            let mut try_slots = plan.slots.clone();
+            if match_ktm_pattern(pat_side, cand, arity, 0, &mut try_slots) {
+                if let Ok(args) = plan.finalize_args(sp, &self.ctx, &try_slots) {
+                    let inst_fm = plan.instantiate_fm(&args);
+                    if let KFm::Eq(eq_sig, s, t) = inst_fm {
+                        let pat_inst = if forward { &s } else { &t };
+                        let repl_inst = if forward { &t } else { &s };
+                        if ktm_eq_erased(pat_inst, repl_inst) {
+                            let _ = repl_side;
+                            continue;
+                        }
+                        if abstract_term_in_fm(goal, pat_inst, 0).1 > 0 {
+                            let p_eq = plan.build_proof(self, args);
+                            return Ok((eq_sig, s, t, p_eq));
+                        }
+                    }
+                }
+            }
+        }
+        let _ = sig;
+        Err(SurfaceError::new(
+            sp,
+            format!(
+                "rw: could not match `{}` against any subterm of goal",
+                plan.name
+            ),
+        ))
+    }
+
     fn elab_proof(
         &self,
         sprf: &SProof,
         expected: Option<&KFm>,
     ) -> Result<(KFm, KProof), SurfaceError> {
+        if let Some(exp) = expected {
+            if self.sproof_needs_unif(sprf) {
+                let plan = self.elab_unif_plan(sprf)?;
+                let mut slots = plan.slots.clone();
+                if !match_kfm_pattern(&plan.pat_fm, exp, plan.param_tys.len(), 0, &mut slots) {
+                    return Err(SurfaceError::new(
+                        sprf.span(),
+                        format!(
+                            "`{}` does not match expected goal `{}`",
+                            plan.name,
+                            pretty_kfm_with_abbrevs(&self.var_names, exp, self.abbrevs)
+                        ),
+                    ));
+                }
+                let args = plan.finalize_args(sprf.span(), &self.ctx, &slots)?;
+                let res_fm = plan.instantiate_fm(&args);
+                if !kfm_eq_erased(&res_fm, exp) {
+                    return Err(SurfaceError::new(
+                        sprf.span(),
+                        format!("`{}` conclusion does not match expected goal", plan.name),
+                    ));
+                }
+                let prf = plan.build_proof(self, args);
+                return Ok((res_fm, prf));
+            }
+        }
         match sprf {
             SProof::Hole(sp, label) => {
                 let goal = expected.ok_or_else(|| {
@@ -1462,12 +2649,15 @@ impl<'a> ProofEnv<'a> {
                 Span::zero(),
                 format!(
                     "incomplete proof block; remaining goal: {}",
-                    crate::format::print_kfm(goal)
+                    pretty_kfm_with_abbrevs(&self.var_names, goal, self.abbrevs)
                 ),
             ));
         };
 
         let sp = first.span();
+        if !matches!(first, STactic::Hole(..)) {
+            self.record_tactic_state(sp, tactic_head_name(first), goal);
+        }
         let ensure_terminal = |name: &str| -> Result<(), SurfaceError> {
             if !rest.is_empty() {
                 Err(SurfaceError::new(
@@ -1545,16 +2735,7 @@ impl<'a> ProofEnv<'a> {
                 ))
             }
             STactic::Rw(_, forward, sprf) => {
-                let (eq_fm, p_eq) = self.elab_proof(sprf, None)?;
-                let (sig, s, t) = match eq_fm {
-                    KFm::Eq(sig, s, t) => (sig, s, t),
-                    _ => {
-                        return Err(SurfaceError::new(
-                            sprf.span(),
-                            "`rw` expects a proof of an equality `s = t`",
-                        ))
-                    }
-                };
+                let (sig, s, t, p_eq) = self.elab_rw_eq_for_goal(sp, *forward, sprf, goal)?;
                 let (pat, repl) = if *forward { (&s, &t) } else { (&t, &s) };
                 let (motive, count) = abstract_term_in_fm(goal, pat, 0);
                 if count == 0 {
@@ -1568,64 +2749,224 @@ impl<'a> ProofEnv<'a> {
                 build_rw_step(goal, &sig, &s, &t, *forward, p_eq, p_after)
                     .map_err(|msg| SurfaceError::new(sp, msg))
             }
-            STactic::Simp(_) => match goal {
-                KFm::Eq(sig, lhs, rhs) => {
-                    let (lhs_nf, p_l) =
-                        reduce_term_eq(&self.ctx, lhs, 64).map_err(|e| SurfaceError::new(sp, e))?;
-                    let (rhs_nf, p_r) =
-                        reduce_term_eq(&self.ctx, rhs, 64).map_err(|e| SurfaceError::new(sp, e))?;
-                    let next_goal = KFm::Eq(sig.clone(), lhs_nf.clone(), rhs_nf.clone());
-                    let p_mid = self.elab_tactic_seq(rest, &next_goal)?;
-                    let mut acc = if !ktm_eq_erased(lhs, &lhs_nf) {
-                        KProof::EqTrans(Box::new(p_l), Box::new(p_mid))
-                    } else {
-                        p_mid
+            STactic::Simp(_, items) => {
+                if items.is_empty() && !matches!(goal, KFm::Eq(..) | KFm::Sub(..)) {
+                    return Err(SurfaceError::new(
+                        sp,
+                        "`simp` expects an equality goal `lhs = rhs` or substructure goal `lhs <= rhs`",
+                    ));
+                }
+
+                // Expand bare `rec def` names into their synthesized equation lemmas.
+                let mut expanded: Vec<(bool, SProof)> = Vec::new();
+                for item in items {
+                    if let SProof::Ref(isp, name, args) = &item.proof {
+                        if args.is_empty()
+                            && !self.thms.contains_key(name)
+                            && self.lookup_hyp(name).is_none()
+                        {
+                            let eq_suffixes = ["_zero", "_succ", "_nil", "_cons", "_leaf", "_node"];
+                            let mut found = Vec::new();
+                            for suf in eq_suffixes {
+                                let cand = format!("{}{}", name, suf);
+                                if self.thms.contains_key(&cand) {
+                                    found.push(SProof::Ref(*isp, cand, Vec::new()));
+                                }
+                            }
+                            if !found.is_empty() {
+                                for f in found {
+                                    expanded.push((!item.reverse, f));
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    // Validate unknown names up front so typos fail loudly.
+                    if let SProof::Ref(isp, name, _) = &item.proof {
+                        if !self.thms.contains_key(name) && self.lookup_hyp(name).is_none() {
+                            if self.ambiguous_thms.contains(name) {
+                                return Err(SurfaceError::new(
+                                    *isp,
+                                    format!(
+                                        "ambiguous reference `{}` (imported from multiple modules; use qualified name)",
+                                        name
+                                    ),
+                                ));
+                            }
+                            return Err(SurfaceError::new(
+                                *isp,
+                                format!("simp: unknown lemma or hypothesis `{}`", name),
+                            ));
+                        }
+                    }
+                    expanded.push((!item.reverse, item.proof.clone()));
+                }
+
+                let mut cur_goal = goal.clone();
+                let mut wraps: Vec<KProofWrap> = Vec::new();
+
+                let reduce_step =
+                    |env: &ProofEnv<'_>, g: &KFm, wraps: &mut Vec<KProofWrap>| -> Result<KFm, SurfaceError> {
+                        match g {
+                            KFm::Eq(sig, lhs, rhs) => {
+                                let (lhs_nf, p_l) = reduce_term_eq_d1(&env.ctx, lhs, 64)
+                                    .map_err(|e| SurfaceError::new(sp, e))?;
+                                let (rhs_nf, p_r) = reduce_term_eq_d1(&env.ctx, rhs, 64)
+                                    .map_err(|e| SurfaceError::new(sp, e))?;
+                                let l_chg = !ktm_eq_erased(lhs, &lhs_nf);
+                                let r_chg = !ktm_eq_erased(rhs, &rhs_nf);
+                                if l_chg || r_chg {
+                                    wraps.push(Box::new(move |p_mid| {
+                                        let mut acc = if l_chg {
+                                            KProof::EqTrans(Box::new(p_l), Box::new(p_mid))
+                                        } else {
+                                            p_mid
+                                        };
+                                        if r_chg {
+                                            acc = KProof::EqTrans(
+                                                Box::new(acc),
+                                                Box::new(KProof::EqSym(Box::new(p_r))),
+                                            );
+                                        }
+                                        acc
+                                    }));
+                                }
+                                Ok(KFm::Eq(sig.clone(), lhs_nf, rhs_nf))
+                            }
+                            KFm::Sub(sig, tau, lhs, rhs) => {
+                                let (lhs_nf, p_l) = reduce_term_eq_d1(&env.ctx, lhs, 64)
+                                    .map_err(|e| SurfaceError::new(sp, e))?;
+                                let (rhs_nf, p_r) = reduce_term_eq_d1(&env.ctx, rhs, 64)
+                                    .map_err(|e| SurfaceError::new(sp, e))?;
+                                let l_chg = !ktm_eq_erased(lhs, &lhs_nf);
+                                let r_chg = !ktm_eq_erased(rhs, &rhs_nf);
+                                if l_chg || r_chg {
+                                    let sig_c = sig.clone();
+                                    let tau_c = tau.clone();
+                                    let lhs_nf_c = lhs_nf.clone();
+                                    let rhs_c = rhs.clone();
+                                    wraps.push(Box::new(move |mut acc| {
+                                        if r_chg {
+                                            let m_r = KFm::Sub(
+                                                sig_c.clone(),
+                                                tau_c.clone(),
+                                                ktm_shift(&lhs_nf_c),
+                                                KTm::Var(0),
+                                            );
+                                            acc = KProof::EqE(
+                                                m_r,
+                                                Box::new(KProof::EqSym(Box::new(p_r))),
+                                                Box::new(acc),
+                                            );
+                                        }
+                                        if l_chg {
+                                            let m_l = KFm::Sub(
+                                                sig_c,
+                                                tau_c,
+                                                KTm::Var(0),
+                                                ktm_shift(&rhs_c),
+                                            );
+                                            acc = KProof::EqE(
+                                                m_l,
+                                                Box::new(KProof::EqSym(Box::new(p_l))),
+                                                Box::new(acc),
+                                            );
+                                        }
+                                        acc
+                                    }));
+                                }
+                                Ok(KFm::Sub(sig.clone(), tau.clone(), lhs_nf, rhs_nf))
+                            }
+                            other => Ok(other.clone()),
+                        }
                     };
-                    if !ktm_eq_erased(rhs, &rhs_nf) {
-                        acc = KProof::EqTrans(Box::new(acc), Box::new(KProof::EqSym(Box::new(p_r))));
+
+                if expanded.is_empty() {
+                    cur_goal = reduce_step(self, &cur_goal, &mut wraps)?;
+                } else {
+                    for _outer in 0..8 {
+                        for _round in 0..48 {
+                            let mut progressed = false;
+                            for (forward, sprf) in &expanded {
+                                let saved_fp = self.used_fp.get();
+                                let saved_th = self.used_theory.get();
+                                let saved_holes = self.holes.borrow().len();
+                                let Ok((sig, s, t, p_eq)) =
+                                    self.elab_rw_eq_for_goal(sp, *forward, sprf, &cur_goal)
+                                else {
+                                    self.used_fp.set(saved_fp);
+                                    self.used_theory.set(saved_th);
+                                    self.holes.borrow_mut().truncate(saved_holes);
+                                    continue;
+                                };
+                                let (pat, repl) = if *forward { (&s, &t) } else { (&t, &s) };
+                                if ktm_eq_erased(pat, repl) {
+                                    self.used_fp.set(saved_fp);
+                                    self.used_theory.set(saved_th);
+                                    self.holes.borrow_mut().truncate(saved_holes);
+                                    continue;
+                                }
+                                let (motive, count) = abstract_term_in_fm(&cur_goal, pat, 0);
+                                if count == 0 {
+                                    self.used_fp.set(saved_fp);
+                                    self.used_theory.set(saved_th);
+                                    self.holes.borrow_mut().truncate(saved_holes);
+                                    continue;
+                                }
+                                let next_goal = kfm_subst0(repl, &motive);
+                                if kfm_eq_erased(&cur_goal, &next_goal) {
+                                    self.used_fp.set(saved_fp);
+                                    self.used_theory.set(saved_th);
+                                    self.holes.borrow_mut().truncate(saved_holes);
+                                    continue;
+                                }
+                                let prev_goal = cur_goal.clone();
+                                let fwd = *forward;
+                                wraps.push(Box::new(move |p_after| {
+                                    build_rw_step(&prev_goal, &sig, &s, &t, fwd, p_eq, p_after)
+                                        .expect("build_rw_step verified match in simp")
+                                }));
+                                cur_goal = next_goal;
+                                progressed = true;
+                                break;
+                            }
+                            if !progressed {
+                                break;
+                            }
+                        }
+                        let reduced_goal = reduce_step(self, &cur_goal, &mut wraps)?;
+                        let did_reduce = !kfm_eq_erased(&cur_goal, &reduced_goal);
+                        cur_goal = reduced_goal;
+                        if !did_reduce {
+                            break;
+                        }
                     }
-                    Ok(acc)
                 }
-                KFm::Sub(sig, tau, lhs, rhs) => {
-                    let (lhs_nf, p_l) =
-                        reduce_term_eq(&self.ctx, lhs, 64).map_err(|e| SurfaceError::new(sp, e))?;
-                    let (rhs_nf, p_r) =
-                        reduce_term_eq(&self.ctx, rhs, 64).map_err(|e| SurfaceError::new(sp, e))?;
-                    let next_goal = KFm::Sub(sig.clone(), tau.clone(), lhs_nf.clone(), rhs_nf.clone());
-                    let mut acc = self.elab_tactic_seq(rest, &next_goal)?;
-                    if !ktm_eq_erased(rhs, &rhs_nf) {
-                        let m_r = KFm::Sub(
-                            sig.clone(),
-                            tau.clone(),
-                            ktm_shift(&lhs_nf),
-                            KTm::Var(0),
-                        );
-                        acc = KProof::EqE(
-                            m_r,
-                            Box::new(KProof::EqSym(Box::new(p_r))),
-                            Box::new(acc),
-                        );
+
+                let mut acc = if rest.is_empty() {
+                    match &cur_goal {
+                        KFm::Eq(_, a, b) if ktm_eq_erased(a, b) => KProof::EqI(a.clone()),
+                        KFm::Sub(s, t, a, b) if s == t && ktm_eq_erased(a, b) => {
+                            prove_sub_refl(&self.ctx, a).map_err(|e| SurfaceError::new(sp, e))?
+                        }
+                        _ => {
+                            return Err(SurfaceError::new(
+                                sp,
+                                format!(
+                                    "incomplete proof block; remaining goal: {}",
+                                    pretty_kfm_with_abbrevs(&self.var_names, &cur_goal, self.abbrevs)
+                                ),
+                            ));
+                        }
                     }
-                    if !ktm_eq_erased(lhs, &lhs_nf) {
-                        let m_l = KFm::Sub(
-                            sig.clone(),
-                            tau.clone(),
-                            KTm::Var(0),
-                            ktm_shift(rhs),
-                        );
-                        acc = KProof::EqE(
-                            m_l,
-                            Box::new(KProof::EqSym(Box::new(p_l))),
-                            Box::new(acc),
-                        );
-                    }
-                    Ok(acc)
+                } else {
+                    self.elab_tactic_seq(rest, &cur_goal)?
+                };
+                for w in wraps.into_iter().rev() {
+                    acc = w(acc);
                 }
-                _ => Err(SurfaceError::new(
-                    sp,
-                    "`simp` expects an equality goal `lhs = rhs` or substructure goal `lhs <= rhs`",
-                )),
-            },
+                Ok(acc)
+            }
             STactic::N1Ring(_) => {
                 ensure_terminal("n1_ring")?;
                 match goal {
@@ -1886,17 +3227,17 @@ impl<'a> ProofEnv<'a> {
                 ensure_terminal("simp_eq")?;
                 match goal {
                     KFm::Eq(_, lhs, rhs) => {
-                        let (lhs_nf, p_l) = reduce_term_eq(&self.ctx, lhs, 64)
+                        let (lhs_nf, p_l) = reduce_term_eq_d1(&self.ctx, lhs, 64)
                             .map_err(|e| SurfaceError::new(sp, e))?;
-                        let (rhs_nf, p_r) = reduce_term_eq(&self.ctx, rhs, 64)
+                        let (rhs_nf, p_r) = reduce_term_eq_d1(&self.ctx, rhs, 64)
                             .map_err(|e| SurfaceError::new(sp, e))?;
                         if !ktm_eq_erased(&lhs_nf, &rhs_nf) {
                             return Err(SurfaceError::new(
                                 sp,
                                 format!(
                                     "simp_eq: normal forms differ (`{}` vs `{}`)",
-                                    crate::format::print_ktm(&lhs_nf),
-                                    crate::format::print_ktm(&rhs_nf)
+                                    pretty_ktm_with_abbrevs(&self.var_names, &lhs_nf, self.abbrevs),
+                                    pretty_ktm_with_abbrevs(&self.var_names, &rhs_nf, self.abbrevs)
                                 ),
                             ));
                         }
@@ -2057,49 +3398,113 @@ impl<'a> ProofEnv<'a> {
             }
             STactic::Apply(_, sprf, arg_blocks) => {
                 ensure_terminal("apply")?;
-                let (orig_fm, orig_prf) = self.elab_proof(sprf, None)?;
-                let try_peel = |mut cur_fm: KFm, mut cur_prf: KProof| -> Option<(KProof, Vec<KFm>)> {
-                    let mut sub_goals = Vec::with_capacity(arg_blocks.len());
-                    for _ in arg_blocks {
-                        match cur_fm {
-                            KFm::Imp(ante, cons) => {
-                                sub_goals.push(*ante);
-                                cur_fm = *cons;
+                let (mut cur_prf, sub_goals) = if self.sproof_needs_unif(sprf) {
+                    let plan = self.elab_unif_plan(sprf)?;
+                    let arity = plan.param_tys.len();
+                    let try_peel_unif = |mut cur_fm: KFm,
+                                         proj: u8|
+                     -> Option<(Vec<KTm>, Vec<KFm>)> {
+                        let mut pat_subs = Vec::with_capacity(arg_blocks.len());
+                        for _ in arg_blocks {
+                            match cur_fm {
+                                KFm::Imp(ante, cons) => {
+                                    pat_subs.push(*ante);
+                                    cur_fm = *cons;
+                                }
+                                _ => return None,
                             }
-                            _ => return None,
                         }
-                    }
-                    if kfm_eq_erased(&cur_fm, goal) {
-                        Some((cur_prf, sub_goals))
-                    } else {
-                        let _ = &mut cur_prf;
-                        None
-                    }
-                };
-                let (mut cur_prf, sub_goals) = if let Some(res) =
-                    try_peel(orig_fm.clone(), orig_prf.clone())
-                {
-                    res
-                } else if let KFm::And(l, r) = orig_fm {
-                    if let Some(res) =
-                        try_peel(*l, KProof::AndE1(Box::new(orig_prf.clone())))
-                    {
-                        res
-                    } else if let Some(res) =
-                        try_peel(*r, KProof::AndE2(Box::new(orig_prf)))
-                    {
-                        res
+                        let mut try_slots = plan.slots.clone();
+                        if !match_kfm_pattern(&cur_fm, goal, arity, 0, &mut try_slots) {
+                            return None;
+                        }
+                        let args = plan.finalize_args(sp, &self.ctx, &try_slots).ok()?;
+                        let inst_fm = |f: &KFm| -> KFm {
+                            kfm_subst(f, &|i| {
+                                if i < arity {
+                                    args[i].clone()
+                                } else {
+                                    KTm::Var(i - arity)
+                                }
+                            })
+                        };
+                        let concl = inst_fm(&cur_fm);
+                        if !kfm_eq_erased(&concl, goal) {
+                            return None;
+                        }
+                        let _ = proj;
+                        let subs: Vec<KFm> = pat_subs.iter().map(inst_fm).collect();
+                        Some((args, subs))
+                    };
+                    if let Some((args, subs)) = try_peel_unif(plan.pat_fm.clone(), 0) {
+                        (plan.build_proof(self, args), subs)
+                    } else if let KFm::And(l, r) = plan.pat_fm.clone() {
+                        if let Some((args, subs)) = try_peel_unif(*l, 1) {
+                            (KProof::AndE1(Box::new(plan.build_proof(self, args))), subs)
+                        } else if let Some((args, subs)) = try_peel_unif(*r, 2) {
+                            (KProof::AndE2(Box::new(plan.build_proof(self, args))), subs)
+                        } else {
+                            return Err(SurfaceError::new(
+                                sp,
+                                format!(
+                                    "`apply {}` does not match goal `{}`",
+                                    plan.name,
+                                    pretty_kfm_with_abbrevs(&self.var_names, goal, self.abbrevs)
+                                ),
+                            ));
+                        }
                     } else {
                         return Err(SurfaceError::new(
                             sp,
-                            "`apply` lemma/biconditional does not match goal",
+                            format!(
+                                "`apply {}` does not match goal `{}` with given argument blocks",
+                                plan.name,
+                                pretty_kfm_with_abbrevs(&self.var_names, goal, self.abbrevs)
+                            ),
                         ));
                     }
                 } else {
-                    return Err(SurfaceError::new(
-                        sp,
-                        "`apply` lemma does not match goal with given argument blocks",
-                    ));
+                    let (orig_fm, orig_prf) = self.elab_proof(sprf, None)?;
+                    let try_peel = |mut cur_fm: KFm, cur_prf: KProof| -> Option<(KProof, Vec<KFm>)> {
+                        let mut sub_goals = Vec::with_capacity(arg_blocks.len());
+                        for _ in arg_blocks {
+                            match cur_fm {
+                                KFm::Imp(ante, cons) => {
+                                    sub_goals.push(*ante);
+                                    cur_fm = *cons;
+                                }
+                                _ => return None,
+                            }
+                        }
+                        if kfm_eq_erased(&cur_fm, goal) {
+                            Some((cur_prf, sub_goals))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(res) = try_peel(orig_fm.clone(), orig_prf.clone()) {
+                        res
+                    } else if let KFm::And(l, r) = orig_fm {
+                        if let Some(res) =
+                            try_peel(*l, KProof::AndE1(Box::new(orig_prf.clone())))
+                        {
+                            res
+                        } else if let Some(res) =
+                            try_peel(*r, KProof::AndE2(Box::new(orig_prf)))
+                        {
+                            res
+                        } else {
+                            return Err(SurfaceError::new(
+                                sp,
+                                "`apply` lemma/biconditional does not match goal",
+                            ));
+                        }
+                    } else {
+                        return Err(SurfaceError::new(
+                            sp,
+                            "`apply` lemma does not match goal with given argument blocks",
+                        ));
+                    }
                 };
                 for (blk, sg) in arg_blocks.iter().zip(sub_goals.iter()) {
                     let arg_prf = self.elab_tactic_seq(blk, sg)?;
@@ -2270,17 +3675,68 @@ impl<'a> ProofEnv<'a> {
                 let (motive, _) = abstract_term_in_fm(goal, &k_scrut, 0);
                 let motive_lifted = kfm_ren(&motive, &|i| up_ren(&|j| j + 1, i));
 
-                let env_l = self.with_term_binder(l_var.clone(), sig.clone());
-                let goal_l = kfm_subst0(
-                    &KTm::Inl(sig.clone(), tau.clone(), Box::new(KTm::Var(0))),
-                    &motive_lifted,
-                );
-                let pl = env_l.elab_tactic_seq(l_tacs, &goal_l)?;
+                let elab_sum_branch = |var_name: &str,
+                                       branch_ty: &Ty,
+                                       inj_var: KTm,
+                                       inj_unit: KTm,
+                                       tacs: &[STactic]|
+                 -> Result<KProof, SurfaceError> {
+                    let env_b = self.with_term_binder(var_name.to_string(), branch_ty.clone());
+                    let raw_goal = kfm_subst0(&inj_var, &motive_lifted);
+                    let try_unit_norm = || -> Result<KProof, SurfaceError> {
+                        let norm_goal = kfm_subst0(&inj_unit, &motive_lifted);
+                        let p_norm = env_b.elab_tactic_seq(tacs, &norm_goal)?;
+                        if kfm_eq_erased(&raw_goal, &norm_goal) {
+                            Ok(p_norm)
+                        } else {
+                            build_rw_step(
+                                &raw_goal,
+                                &Ty::One,
+                                &KTm::Var(0),
+                                &KTm::Unit,
+                                true,
+                                KProof::Ax(KAxiom::D1One(KTm::Var(0))),
+                                p_norm,
+                            )
+                            .map_err(|msg| SurfaceError::new(sp, msg))
+                        }
+                    };
+                    if *branch_ty == Ty::One && var_name == "_" {
+                        return try_unit_norm();
+                    }
+                    let saved_fp = self.used_fp.get();
+                    let saved_th = self.used_theory.get();
+                    let saved_holes = self.holes.borrow().len();
+                    let saved_ts = self.tactic_states.map(|t| t.borrow().len());
+                    match env_b.elab_tactic_seq(tacs, &raw_goal) {
+                        Ok(p) => Ok(p),
+                        Err(orig_err) if *branch_ty == Ty::One => {
+                            self.used_fp.set(saved_fp);
+                            self.used_theory.set(saved_th);
+                            self.holes.borrow_mut().truncate(saved_holes);
+                            if let (Some(ts), Some(len)) = (self.tactic_states, saved_ts) {
+                                ts.borrow_mut().truncate(len);
+                            }
+                            try_unit_norm().map_err(|_| orig_err)
+                        }
+                        Err(e) => Err(e),
+                    }
+                };
 
-                let env_r = self.with_term_binder(r_var.clone(), tau.clone());
-                let goal_r =
-                    kfm_subst0(&KTm::Inr(sig, tau, Box::new(KTm::Var(0))), &motive_lifted);
-                let pr = env_r.elab_tactic_seq(r_tacs, &goal_r)?;
+                let pl = elab_sum_branch(
+                    l_var,
+                    &sig,
+                    KTm::Inl(sig.clone(), tau.clone(), Box::new(KTm::Var(0))),
+                    KTm::Inl(sig.clone(), tau.clone(), Box::new(KTm::Unit)),
+                    l_tacs,
+                )?;
+                let pr = elab_sum_branch(
+                    r_var,
+                    &tau,
+                    KTm::Inr(sig.clone(), tau.clone(), Box::new(KTm::Var(0))),
+                    KTm::Inr(sig, tau.clone(), Box::new(KTm::Unit)),
+                    r_tacs,
+                )?;
 
                 Ok(KProof::SumCases {
                     scrut: k_scrut,
@@ -2913,6 +4369,7 @@ struct ExportedModule {
     type_defs: HashMap<String, TypeDef>,
     term_defs: HashMap<String, TermDef>,
     thms: HashMap<String, ThmSig>,
+    rec_def_synthesized: HashMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -2920,6 +4377,7 @@ struct LinkEnv {
     type_defs: HashMap<String, TypeDef>,
     term_defs: HashMap<String, TermDef>,
     thms: HashMap<String, ThmSig>,
+    rec_def_synthesized: HashMap<String, Vec<String>>,
     ambiguous_types: HashSet<String>,
     ambiguous_terms: HashSet<String>,
     ambiguous_thms: HashSet<String>,
@@ -2967,17 +4425,27 @@ impl LinkEnv {
         for (k, v) in &dep.term_defs {
             for p in &prefixes {
                 self.term_defs.insert(format!("{}.{}", p, k), v.clone());
+                if let Some(syn) = dep.rec_def_synthesized.get(k) {
+                    self.rec_def_synthesized.insert(
+                        format!("{}.{}", p, k),
+                        syn.iter().map(|s| format!("{}.{}", p, s)).collect(),
+                    );
+                }
             }
             if imp.alias.is_none() {
                 match self.unqual_term_owners.get(k).copied() {
                     Some(prev_id) if prev_id != dep_id => {
                         self.term_defs.remove(k);
+                        self.rec_def_synthesized.remove(k);
                         self.ambiguous_terms.insert(k.clone());
                     }
                     _ => {
                         if !self.ambiguous_terms.contains(k) {
                             self.unqual_term_owners.insert(k.clone(), dep_id);
                             self.term_defs.insert(k.clone(), v.clone());
+                            if let Some(syn) = dep.rec_def_synthesized.get(k) {
+                                self.rec_def_synthesized.insert(k.clone(), syn.clone());
+                            }
                         }
                     }
                 }
@@ -3053,10 +4521,14 @@ fn elaborate_single_parsed_module(
     entry_fps: &mut Vec<Footprint>,
     entry_spans: &mut HashMap<String, Span>,
     holes_out: &mut Vec<GoalHole>,
+    tactic_states_out: Option<&mut Vec<TacticStateSnapshot>>,
 ) -> Result<ExportedModule, SurfaceError> {
     let mut local_types: HashMap<String, TypeDef> = HashMap::new();
     let mut local_terms: HashMap<String, TermDef> = HashMap::new();
     let mut local_thms: HashMap<String, ThmSig> = HashMap::new();
+    let mut rec_def_synthesized: HashMap<String, Vec<String>> = HashMap::new();
+    let mut rec_def_owners: HashMap<String, (String, Span)> = HashMap::new();
+    let tactic_states_cell = RefCell::new(Vec::new());
 
     for decl in &smod.decls {
         match decl {
@@ -3557,6 +5029,7 @@ fn elaborate_single_parsed_module(
                 link.term_defs.insert(name.clone(), tdef.clone());
                 local_terms.insert(name.clone(), tdef);
 
+                let mut synth_names = Vec::new();
                 for (thm_short, entry) in compiled.generated_thms {
                     if local_thms.contains_key(&thm_short) {
                         return Err(SurfaceError::new(
@@ -3564,6 +5037,8 @@ fn elaborate_single_parsed_module(
                             format!("generated theorem `{}` conflicts with existing declaration", thm_short),
                         ));
                     }
+                    synth_names.push(thm_short.clone());
+                    rec_def_owners.insert(thm_short.clone(), (name.clone(), *span));
                     let thm_ctx = entry.ctx.clone();
                     let thm_goal = entry.goal.clone();
                     let thm_name_full = entry.name.clone();
@@ -3607,6 +5082,7 @@ fn elaborate_single_parsed_module(
                     link.thms.insert(thm_short.clone(), sig.clone());
                     local_thms.insert(thm_short, sig);
                 }
+                rec_def_synthesized.insert(name.clone(), synth_names);
             }
             SDecl::Theorem {
                 span,
@@ -3617,6 +5093,23 @@ fn elaborate_single_parsed_module(
                 proof,
             } => {
                 if local_thms.contains_key(name) {
+                    if let Some((fn_name, fn_span)) = rec_def_owners.get(name) {
+                        if let Some(existing_sig) = local_thms.get(name) {
+                            let abbrevs = build_pretty_abbrevs(&link.term_defs);
+                            let pnames: Vec<String> = (0..existing_sig.ctx.len())
+                                .map(|i| format!("x{}", i))
+                                .collect();
+                            let sig_str =
+                                pretty_kfm_with_abbrevs(&pnames, &existing_sig.goal, &abbrevs);
+                            return Err(SurfaceError::new(
+                                *span,
+                                format!(
+                                    "duplicate theorem `{}`: already auto-synthesized by `rec def {}` (line {}) as `{}`; remove this declaration or rename it, and use `{}` directly in proofs",
+                                    name, fn_name, fn_span.line, sig_str, name
+                                ),
+                            ));
+                        }
+                    }
                     return Err(SurfaceError::new(
                         *span,
                         format!("duplicate theorem `{}`", name),
@@ -3640,6 +5133,12 @@ fn elaborate_single_parsed_module(
                 let used_fp = Cell::new(Footprint::mu_ipv());
                 let used_theory = Cell::new(STheoryBudget::ipv());
                 let thm_holes = RefCell::new(Vec::new());
+                let abbrevs = build_pretty_abbrevs(&link.term_defs);
+                let ts_opt = if tactic_states_out.is_some() {
+                    Some(&tactic_states_cell)
+                } else {
+                    None
+                };
                 let proof_env = ProofEnv {
                     module_name: &smod.name,
                     theorem_name: name,
@@ -3649,10 +5148,12 @@ fn elaborate_single_parsed_module(
                     ambiguous_types: &link.ambiguous_types,
                     ambiguous_terms: &link.ambiguous_terms,
                     ambiguous_thms: &link.ambiguous_thms,
+                    abbrevs: &abbrevs,
                     max_footprint: *max_footprint,
                     used_fp: &used_fp,
                     used_theory: &used_theory,
                     holes: &thm_holes,
+                    tactic_states: ts_opt,
                     ctx: ctx.clone(),
                     var_names,
                     hyp_names: Vec::new(),
@@ -3752,12 +5253,16 @@ fn elaborate_single_parsed_module(
         }
     }
 
+    if let Some(out) = tactic_states_out {
+        out.extend(tactic_states_cell.into_inner());
+    }
     let _ = (f_n1(), f_list(&Ty::One));
     Ok(ExportedModule {
         module_name: smod.name.clone(),
         type_defs: local_types,
         term_defs: local_terms,
         thms: local_thms,
+        rec_def_synthesized,
     })
 }
 
@@ -3844,6 +5349,7 @@ fn load_and_link_recursive(
         entry_fps,
         entry_spans,
         holes_out,
+        None,
     )
     .map_err(|e| format!("{}: {}", key, e))?;
 
@@ -4080,6 +5586,7 @@ pub fn elaborate_module(
         &mut entry_fps,
         &mut entry_spans,
         &mut holes,
+        None,
     )?;
     if !holes.is_empty() {
         return Err(format_holes_error(&holes));
@@ -4171,6 +5678,7 @@ pub fn collect_goal_holes(input: &str) -> Result<Vec<GoalHole>, SurfaceError> {
         &mut entry_fps,
         &mut entry_spans,
         &mut holes,
+        None,
     )?;
     if holes.is_empty() {
         finalize_bootstrap_module(&mut entries, Some(&mut entry_fps));
@@ -4266,6 +5774,7 @@ pub struct InspectedDef {
     pub body: KTm,
     pub size_poly: String,
     pub cost_poly: String,
+    pub synthesized_theorems: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -4284,6 +5793,7 @@ pub struct InspectedThm {
     pub is_delta0_goal: bool,
     pub extractable_pi2: bool,
     pub extractable_kpt: bool,
+    pub footprint_hint: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -4301,6 +5811,10 @@ pub struct InspectReport {
     pub theorems: Vec<InspectedThm>,
     pub holes: Vec<GoalHole>,
     pub errors: Vec<InspectDiagnostic>,
+    pub warnings: Vec<InspectDiagnostic>,
+    pub tactic_states: Vec<TacticStateSnapshot>,
+    pub imported_defs: Vec<ImportedDefInfo>,
+    pub imported_theorems: Vec<ImportedThmInfo>,
 }
 
 fn classify_thm_extractability(goal: &KFm, fp: Footprint, has_holes: bool) -> (bool, bool) {
@@ -4350,6 +5864,10 @@ fn inspect_polly_str_inner(
                     span: se.span,
                     message: se.message,
                 }],
+                warnings: Vec::new(),
+                tactic_states: Vec::new(),
+                imported_defs: Vec::new(),
+                imported_theorems: Vec::new(),
             };
         }
     };
@@ -4422,11 +5940,54 @@ fn inspect_polly_str_inner(
             theorems: Vec::new(),
             holes: Vec::new(),
             errors,
+            warnings: Vec::new(),
+            tactic_states: Vec::new(),
+            imported_defs: Vec::new(),
+            imported_theorems: Vec::new(),
         };
     }
 
+    let imp_abbrevs = build_pretty_abbrevs(&link.term_defs);
+    let mut imported_defs: Vec<ImportedDefInfo> = Vec::new();
+    let mut imp_def_names: Vec<String> = link.term_defs.keys().cloned().collect();
+    imp_def_names.sort();
+    for name in imp_def_names {
+        let tdef = &link.term_defs[&name];
+        let pnames: Vec<String> = (0..tdef.params.len()).map(|i| format!("x{}", i)).collect();
+        let sp = format_mpoly_named(&size_poly(&tdef.body), &pnames);
+        let cp = format_mpoly_named(&cost_poly(&tdef.body), &pnames);
+        let syn = link
+            .rec_def_synthesized
+            .get(&name)
+            .cloned()
+            .unwrap_or_default();
+        imported_defs.push(ImportedDefInfo {
+            name,
+            params: tdef.params.clone(),
+            ret_ty: tdef.ret.clone(),
+            size_poly: sp,
+            cost_poly: cp,
+            synthesized_theorems: syn,
+        });
+    }
+    let mut imported_theorems: Vec<ImportedThmInfo> = Vec::new();
+    let mut imp_thm_names: Vec<String> = link.thms.keys().cloned().collect();
+    imp_thm_names.sort();
+    for name in imp_thm_names {
+        let tsig = &link.thms[&name];
+        let pnames: Vec<String> = (0..tsig.ctx.len()).map(|i| format!("x{}", i)).collect();
+        imported_theorems.push(ImportedThmInfo {
+            name,
+            ctx: tsig.ctx.clone(),
+            goal_pretty: pretty_kfm_with_abbrevs(&pnames, &tsig.goal, &imp_abbrevs),
+            exported_theory: tsig.exported_theory,
+        });
+    }
+    let mut all_term_defs_for_pretty = link.term_defs.clone();
+
     let root_holes_start = holes.len();
     let root_entries_start = entries.len();
+    let mut tactic_states: Vec<TacticStateSnapshot> = Vec::new();
     let exported = match elaborate_single_parsed_module(
         &smod,
         link,
@@ -4435,6 +5996,7 @@ fn inspect_polly_str_inner(
         &mut entry_fps,
         &mut entry_spans,
         &mut holes,
+        Some(&mut tactic_states),
     ) {
         Ok(exp) => exp,
         Err(se) => {
@@ -4452,9 +6014,18 @@ fn inspect_polly_str_inner(
                 theorems: Vec::new(),
                 holes: root_holes,
                 errors,
+                warnings: Vec::new(),
+                tactic_states,
+                imported_defs,
+                imported_theorems,
             };
         }
     };
+
+    for (k, v) in &exported.term_defs {
+        all_term_defs_for_pretty.insert(k.clone(), v.clone());
+    }
+    let mod_abbrevs = build_pretty_abbrevs(&all_term_defs_for_pretty);
 
     let root_holes = holes[root_holes_start..].to_vec();
     let mut checked_owned: Vec<CheckedThm> = Vec::new();
@@ -4489,6 +6060,7 @@ fn inspect_polly_str_inner(
     let mut type_defs = Vec::new();
     let mut defs = Vec::new();
     let mut theorems = Vec::new();
+    let mut warnings = Vec::new();
 
     for decl in &smod.decls {
         match decl {
@@ -4531,6 +6103,7 @@ fn inspect_polly_str_inner(
                         body: tdef.body.clone(),
                         size_poly: sp,
                         cost_poly: cp,
+                        synthesized_theorems: Vec::new(),
                     });
                 }
             }
@@ -4549,6 +6122,11 @@ fn inspect_polly_str_inner(
                         .collect();
                     let sp = format_mpoly_named(&size_poly(&tdef.body), &param_names);
                     let cp = format_mpoly_named(&cost_poly(&tdef.body), &param_names);
+                    let synthesized_theorems = exported
+                        .rec_def_synthesized
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_default();
                     defs.push(InspectedDef {
                         name: name.clone(),
                         span: *span,
@@ -4558,6 +6136,7 @@ fn inspect_polly_str_inner(
                         body: tdef.body.clone(),
                         size_poly: sp,
                         cost_poly: cp,
+                        synthesized_theorems,
                     });
                 }
             }
@@ -4585,12 +6164,41 @@ fn inspect_polly_str_inner(
                     let is_d0 = crate::kernel::is_delta0(&tsig.goal);
                     let (ext_pi2, ext_kpt) =
                         classify_thm_extractability(&tsig.goal, effective_fp, has_holes);
+                    let footprint_hint = if !has_holes {
+                        if let (Some(decl_th), Some(act_fp)) = (*max_footprint, actual_fp) {
+                            let act_th = STheoryBudget::Exact(act_fp);
+                            let looser = match decl_th {
+                                STheoryBudget::Exact(dfp) => act_fp.le(dfp) && act_fp != dfp,
+                                STheoryBudget::S2 => act_fp.mode == Mode::Intuitionistic,
+                                STheoryBudget::IS2 => false,
+                            };
+                            if looser {
+                                let hint = format!(
+                                    "theorem `{}` declares budget [{}], but its proof only uses [{}]",
+                                    name,
+                                    decl_th.theory_name(),
+                                    act_th.theory_name()
+                                );
+                                warnings.push(InspectDiagnostic {
+                                    span: *span,
+                                    message: hint.clone(),
+                                });
+                                Some(hint)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     theorems.push(InspectedThm {
                         name: name.clone(),
                         span: *span,
                         params: typed_params,
                         goal: tsig.goal.clone(),
-                        goal_pretty: pretty_kfm(&param_names, &tsig.goal),
+                        goal_pretty: pretty_kfm_with_abbrevs(&param_names, &tsig.goal, &mod_abbrevs),
                         declared_budget: max_footprint.and_then(|b| b.exact_footprint()),
                         declared_theory: *max_footprint,
                         actual_footprint: actual_fp,
@@ -4600,6 +6208,7 @@ fn inspect_polly_str_inner(
                         is_delta0_goal: is_d0,
                         extractable_pi2: ext_pi2,
                         extractable_kpt: ext_kpt,
+                        footprint_hint,
                     });
                 }
             }
@@ -4614,6 +6223,10 @@ fn inspect_polly_str_inner(
         theorems,
         holes: root_holes,
         errors,
+        warnings,
+        tactic_states,
+        imported_defs,
+        imported_theorems,
     }
 }
 
@@ -4702,6 +6315,7 @@ fn parse_and_elaborate_expr_in_str_inner(
         &mut entry_fps,
         &mut entry_spans,
         &mut holes,
+        None,
     )
     .map_err(|e| e.to_string())?;
 

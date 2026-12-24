@@ -1,8 +1,8 @@
 [package]
 name = "polly-wasm"
-version = "0.1.0"
+version = "0.1.0-alpha"
 edition = "2021"
-description = "Zero-dependency WebAssembly bridge for the polly-prover bounded arithmetic proof assistant"
+description = "Polly v0.1 (experimental pre-alpha/alpha prerelease): zero-dependency WebAssembly bridge for polly-prover over the frozen v0 Layer 1 kernel"
 
 [lib]
 name = "polly_wasm"

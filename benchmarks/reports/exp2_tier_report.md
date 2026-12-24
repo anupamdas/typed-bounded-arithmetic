@@ -1,6 +1,9 @@
-# Experiment 2: Stratified 4-Tier Bounded Arithmetic & Proof-Complexity Benchmark
+# Experiment 2: Stratified 4-Tier Bounded Arithmetic & Proof-Complexity Benchmark (Polly `v0`)
 
-This report evaluates automechanization efficiency across **four bounded-arithmetic proof-complexity tiers** (`Tier 1`: `[IPV]` finite algebra; `Tier 2`: `[IPV]` multi-sorted Cobham recursion; `Tier 3`: `[PV]` KPT Student–Teacher protocols; `Tier 4`: `[IS12]` / `[S12]` bounded $\Sigma^{\prec}_1$ witnessing) across **Polly** (`polly`), **Direct Lean 4** (`MuPVLean`), and **Direct Rocq** (`MuPV`) under the strict zero-import / zero-axiom equalized baseline from [`automech_pilot_report.md`](./exp1_exp4_pilot_report.md). All 36 trial logs and aggregations are recorded in [`results_exp2.json`](../exp2_stratified/results_exp2.json) and Layer-4 extraction oracle telemetry in [`extraction_results_exp2.json`](../exp2_stratified/extraction_results_exp2.json).
+> [!WARNING]
+> **Version & Pre-Alpha Status**: All Polly trials reported here evaluated **Polly Version 0 (`v0`)** — experimental **pre-alpha / alpha prerelease software** — with **no ergonomic, UI, CLI, tactic, pretty-printing, Rocq-export, or extraction improvements made at all to the basic `v0` implementation** (and zero `import`s allowed). Subsequent `IMP-01`–`IMP-10` upgrades reside in **Polly `v0.1` (`0.1.0-alpha`, pre-alpha/alpha prerelease)** over the frozen `v0` Layer 1 kernel.
+
+This report evaluates automechanization efficiency across **four bounded-arithmetic proof-complexity tiers** (`Tier 1`: `[IPV]` finite algebra; `Tier 2`: `[IPV]` multi-sorted Cobham recursion; `Tier 3`: `[PV]` KPT Student–Teacher protocols; `Tier 4`: `[IS12]` / `[S12]` bounded $\Sigma^{\prec}_1$ witnessing) across **Polly `v0`** (`polly`), **Direct Lean 4** (`MuPVLean`), and **Direct Rocq** (`MuPV`) under the strict zero-import / zero-axiom equalized baseline from [`automech_pilot_report.md`](./exp1_exp4_pilot_report.md). All 36 trial logs and aggregations are recorded in [`results_exp2.json`](../exp2_stratified/results_exp2.json) and Layer-4 extraction oracle telemetry in [`extraction_results_exp2.json`](../exp2_stratified/extraction_results_exp2.json).
 
 > [!IMPORTANT]
 > **Headline Benchmark Result (36 Blinded Trials)**:

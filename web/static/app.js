@@ -26,6 +26,7 @@ const STATE = {
   wasmReady: false,
   busy: false,
   hoverTimer: null,
+  autoCheckTimer: null,
   lastCursorKey: "",
   pendingVerifySeq: 0,
   lastExtractCode: "",
@@ -37,6 +38,7 @@ const STATE = {
 const els = {
   kernelStatus: document.getElementById("kernel-status"),
   kernelStatusText: document.getElementById("kernel-status-text"),
+  chkAutoCheck: document.getElementById("chk-auto-check"),
   btnVerify: document.getElementById("btn-verify"),
   btnNewScratch: document.getElementById("btn-new-scratch"),
   btnTheme: document.getElementById("btn-theme"),
@@ -70,6 +72,7 @@ const els = {
   tabBadgeProofs: document.getElementById("tab-badge-proofs"),
 
   verifySummaryCard: document.getElementById("verify-summary-card"),
+  infoviewCard: document.getElementById("infoview-card"),
   diagnosticsSection: document.getElementById("diagnostics-section"),
   diagnosticsList: document.getElementById("diagnostics-list"),
   holesSection: document.getElementById("holes-section"),
@@ -281,6 +284,71 @@ function jumpToLineCol(line1, col1) {
   updateCursorAndHover();
 }
 
+function applyHoleScaffold(hole, snippet) {
+  const text = els.sourceEditor.value;
+  const lines = text.split("\n");
+  const l0 = (hole.span?.line || 1) - 1;
+  if (l0 < 0 || l0 >= lines.length) return;
+  let offset = 0;
+  for (let i = 0; i < l0; i++) offset += lines[i].length + 1;
+  const c0 = (hole.span?.col || 1) - 1;
+  const tokLen = 1 + (hole.label ? hole.label.length : 0);
+  const start = offset + c0;
+  const end = start + tokLen;
+  if (text.slice(start, end).startsWith("?")) {
+    els.sourceEditor.value = `${text.slice(0, start)}${snippet}${text.slice(end)}`;
+    els.sourceEditor.focus();
+    els.sourceEditor.setSelectionRange(start, start + snippet.length);
+    els.sourceEditor.dispatchEvent(new Event("input"));
+    verifyCurrentSource();
+  }
+}
+
+function renderInfoviewState(st) {
+  if (!els.infoviewCard) return;
+  if (!st || !st.found) {
+    els.infoviewCard.className = "infoview-card empty-state";
+    els.infoviewCard.innerHTML =
+      "Move the editor cursor inside a theorem proof or onto a <code>?hole</code> to inspect the live sequent state.";
+    return;
+  }
+  els.infoviewCard.className = "infoview-card";
+  els.infoviewCard.innerHTML = "";
+  const meta = document.createElement("div");
+  meta.className = "infoview-meta";
+  const lbl =
+    st.kind === "hole"
+      ? `Hole ${st.label ? "?" + st.label : "?"} in ${st.theorem}`
+      : `Tactic \`${st.tactic || ""}\` in ${st.theorem}`;
+  meta.innerHTML = `<strong>${escapeHtml(lbl)}</strong><span>budget: ${escapeHtml(st.budget || "inferred")} · used: ${escapeHtml(st.used || "IPV")}</span>`;
+  els.infoviewCard.appendChild(meta);
+
+  const pre = document.createElement("pre");
+  pre.className = "hole-sequent";
+  pre.textContent = st.formatted || st.goal || "";
+  els.infoviewCard.appendChild(pre);
+
+  if (Array.isArray(st.scaffolds) && st.scaffolds.length > 0 && st.kind === "hole") {
+    const holeMatch = (STATE.lastReport?.holes || []).find(
+      (h) => h.theorem === st.theorem && (h.label || null) === (st.label || null)
+    );
+    if (holeMatch) {
+      const row = document.createElement("div");
+      row.className = "scaffold-row";
+      for (const sc of st.scaffolds) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "scaffold-chip";
+        chip.textContent = sc.label;
+        chip.title = sc.snippet;
+        chip.addEventListener("click", () => applyHoleScaffold(holeMatch, sc.snippet));
+        row.appendChild(chip);
+      }
+      els.infoviewCard.appendChild(row);
+    }
+  }
+}
+
 function updateCursorAndHover() {
   const { line0, char0 } = getCursorLineCol();
   els.editorCursorPos.textContent = `Ln ${line0 + 1}, Col ${char0 + 1}`;
@@ -293,21 +361,32 @@ function updateCursorAndHover() {
   STATE.hoverTimer = setTimeout(async () => {
     const src = els.sourceEditor.value;
     try {
-      const { result } = await rpcCall("hover", {
-        source: src,
-        uri: "file:///studio.polly",
-        line: line0,
-        character: char0,
-      });
+      const [hoverRes, goalRes] = await Promise.all([
+        rpcCall("hover", {
+          source: src,
+          uri: "file:///studio.polly",
+          line: line0,
+          character: char0,
+        }),
+        rpcCall("goal_at", {
+          source: src,
+          uri: "file:///studio.polly",
+          line: line0 + 1,
+          col: char0 + 1,
+        }),
+      ]);
       if (els.sourceEditor.value !== src) return;
-      if (result.ok && result.contents) {
-        els.hoverContent.textContent = result.contents;
+      if (hoverRes.result.ok && hoverRes.result.contents) {
+        els.hoverContent.textContent = hoverRes.result.contents;
       } else {
         els.hoverContent.textContent =
-          "No symbol info at cursor. Place cursor on a `def`, `rec def`, `theorem`, or `?hole`.";
+          "No symbol info at cursor. Place cursor on a `def`, `rec def`, `theorem`, local variable, or `?hole`.";
+      }
+      if (goalRes.result.ok) {
+        renderInfoviewState(goalRes.result.state);
       }
     } catch (_err) {
-      // Non-fatal hover failure
+      // Non-fatal hover/infoview failure
     }
   }, 150);
 }
@@ -598,6 +677,20 @@ function renderInspectReport(report, elapsedMs) {
       pre.textContent = hole.formatted || `⊢ ${hole.goal}`;
       card.appendChild(head);
       card.appendChild(pre);
+      if (Array.isArray(hole.scaffolds) && hole.scaffolds.length > 0) {
+        const srow = document.createElement("div");
+        srow.className = "scaffold-row";
+        for (const sc of hole.scaffolds) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "scaffold-chip";
+          btn.textContent = sc.label;
+          btn.title = sc.snippet;
+          btn.addEventListener("click", () => applyHoleScaffold(hole, sc.snippet));
+          srow.appendChild(btn);
+        }
+        card.appendChild(srow);
+      }
       els.holesList.appendChild(card);
     }
   } else {
@@ -655,6 +748,13 @@ function renderInspectReport(report, elapsedMs) {
     const paramSig = (thm.params || []).map((p) => `(${p.name} : ${p.type})`).join(" ");
     goal.textContent = `${paramSig ? paramSig + " ⊢ " : ""}${thm.goal}`;
     card.appendChild(goal);
+
+    if (thm.footprint_hint) {
+      const hint = document.createElement("p");
+      hint.className = "thm-hint";
+      hint.textContent = `Hint: ${thm.footprint_hint}`;
+      card.appendChild(hint);
+    }
 
     if (!thm.has_holes && errs.length === 0) {
       const acts = document.createElement("div");
@@ -716,8 +816,12 @@ function renderInspectReport(report, elapsedMs) {
     for (const d of defs) {
       const tr = document.createElement("tr");
       const kind = d.is_rec_def ? "rec def" : "def";
+      const synHtml =
+        Array.isArray(d.synthesized_theorems) && d.synthesized_theorems.length > 0
+          ? `<span class="synth-tag">auto: ${escapeHtml(d.synthesized_theorems.join(", "))}</span>`
+          : "";
       tr.innerHTML = `
-        <td><button type="button" class="thm-name">${escapeHtml(d.name)}</button><div class="muted-count">${kind} · Ln ${d.span?.line || 1}</div></td>
+        <td><button type="button" class="thm-name">${escapeHtml(d.name)}</button><div class="muted-count">${kind} · Ln ${d.span?.line || 1}</div>${synHtml}</td>
         <td class="mono">${escapeHtml(d.ret_ty)}</td>
         <td class="mono">${escapeHtml(d.size_poly)}</td>
         <td class="mono">${escapeHtml(d.cost_poly)}</td>
@@ -951,6 +1055,12 @@ function wireEvents() {
     els.dirtyIndicator.classList.toggle("hidden", !STATE.isDirty);
     els.btnResetSource.classList.toggle("hidden", !STATE.isDirty);
     renderEditorHighlightAndGutter();
+    clearTimeout(STATE.autoCheckTimer);
+    if (els.chkAutoCheck && els.chkAutoCheck.checked && STATE.wasmReady) {
+      STATE.autoCheckTimer = setTimeout(() => {
+        verifyCurrentSource();
+      }, 320);
+    }
   });
 
   els.sourceEditor.addEventListener("scroll", syncEditorScroll);

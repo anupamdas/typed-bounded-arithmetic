@@ -1,28 +1,30 @@
-# Polly Improvement Backlog (Empirical Findings from Experiments 1, 2, 3 & 4)
+# Polly Improvement Backlog (Empirical Findings on `v0` -> Implemented in `v0.1` / `0.1.0-alpha`)
 
-This backlog tracks concrete improvements to **Polly** (`prover/`) surfaced directly by blinded LLM automechanization agents across **65 controlled trials**:
+> [!WARNING]
+> **Experimental Prerelease Software (Pre-Alpha / Alpha Stage)**
+> All empirical findings below were surfaced on **Polly Version 0 (`v0`)** — experimental **pre-alpha / alpha prerelease software** with **no improvements made at all to the basic implementation**. All ten items (`IMP-01`–`IMP-10`) are now **implemented in Polly Version 0.1 (`0.1.0-alpha`, pre-alpha/alpha prerelease)** with **zero modifications to the frozen `v0` Layer 1 kernel** (`rocq/theories/` and `prover/src/kernel/`). The original `v0` diagnoses are preserved below verbatim for archival reproducibility.
+
+This backlog tracks concrete improvements to **Polly** (`prover/`) surfaced directly by blinded LLM automechanization agents across **65 controlled `v0` trials**:
 - **Experiments 1 & 4** ([`automech_pilot_report.md`](./exp1_exp4_pilot_report.md)): `T1`–`T4` comparative study (`12` main + `2` batch-ablation trials),
 - **Experiment 3** ([`automech_exp3_scaling_report.md`](./exp3_scaling_report.md)): `D1`–`D5` composition-depth scaling (`15` trials, `d = 1…5`), and
 - **Experiment 2** ([`automech_exp2_tier_report.md`](./exp2_tier_report.md)): `S1_1`–`S4_3` stratified 4-tier benchmark (`36` trials across `[IPV]`, `[PV]`, `[IS12]`, `[S12]` + Layer-4 extraction oracles).
-
-All items below are strictly deferred while keeping the baseline repository clean (`git status --short` empty).
 
 ---
 
 ## Summary Priority Matrix
 
-| ID | Priority | Component | Empirical Trigger & Cost Impact |
-| :--- | :---: | :--- | :--- |
-| **`IMP-01`** | **P0** | `rocq_bridge/export.rs` & `tactics/rec_def.rs` | `D3`–`D5` emit `119.6–136.4 MB` unshared `.v` files (`> 7.35 GiB` RAM); multi-`rec def` `PureTree` (`S2_2`) hits `20.97 MB` / `130.7 s` `coqc`, and `S3_1`–`S3_2`/`S4_2` hit `10.1`–`10.7 MB` / `~64–66 s`. |
-| **`IMP-02`** | **P1** | `surface/mod.rs` (`polly inspect`) | `inspect` dumps `~1,900–2,000` tokens per call (`2×` dynamic token tax on `T2`/`T4`; caused Polly on flat Tier-1 `S1_2` to spend `9.75k` interaction tokens vs. `5.09k` Lean 4, and `5.49k` across `10` calls on `S3_2`). |
-| **`IMP-09`** | **P1** | `extract/dialectica.rs` & `tactics/delta0_lem.rs` | Inductive `by_cases` + `n1_linarith` inside `S4_3` (`isqrt_exists`) extracts `8` nested `_bounded_ind_dp` tables (`66.1 KB` Py / `429 KB` Rust), scaling steeply past `n = 4` (`1.53 s` Py / `0.67 s` Rust `-O` at `n = 4`, `> 14 s` at `n = 5`). |
-| **`IMP-03`** | **P1** | `tactics/simplify.rs` / `rec_def.rs` | Repeated `rw <fn>_nil()` / `rw <fn>_cons(...)` chains with full explicit arguments across `D1`–`D5` and `S2_1`–`S4_2`. |
-| **`IMP-04`** | **P1** | `tactics/cases.rs` / `simplify.rs` | `cases_sum` / `simp` fails to normalize `(u : One) = unit` (`D1`, `S1_1`–`S1_3`, `S2_1`), forcing explicit `rw ax_d1_one(u)` in every `Two` branch. |
-| **`IMP-05`** | **P1** | `surface/pretty.rs` & diagnostics | Goal/error messages print raw de Bruijn kernel S-expressions `(eq w2 (in (sum 1 ...)))` instead of surface syntax. |
-| **`IMP-06`** | **P2** | `tactics/simplify.rs` | `simp` normalizes `t = t` without auto-closing via `refl`, causing `incomplete proof block` retries (`T1`, `T2`, `T4`, `D5`). |
-| **`IMP-07`** | **P2** | `surface/elab.rs` (`rec def`) | Blinded agents repeatedly hit `duplicate theorem` redeclaring auto-synthesized `<fn>_nil`/`_cons`/`_leaf`/`_node` (must be suppressed explicitly in `PROMPT.md`). |
-| **`IMP-08`** | **P2** | `tactics/` (`rw`, `exact`, `apply`) | Lack of `_` argument wildcards / unification forces verbose term repetition in `rw f_cons(case ..., f(t))` (`D1`–`D5`, `S2_1`). |
-| **`IMP-10`** | **P2** | `surface/elab.rs` (diagnostic for `by_cases`) | Clarify when `by_cases` (Tier-0 $\Delta^{\sqsubset}_0$ LEM) keeps footprint within `muIPV`/`muIS^1_2` vs. classical `by_lem`, so `[S12]` vs. `[IS12]` intent stays transparent during extraction (`S4_3`). |
+| ID | Priority | Status (`v0.1-alpha`) | Component | Empirical Trigger on `v0` & Cost Impact |
+| :--- | :---: | :---: | :--- | :--- |
+| **`IMP-01`** | **P0** | Implemented (`v0.1-alpha`) | `rocq_bridge/export.rs` | `D3`–`D5` emitted `119.6–136.4 MB` unshared `.v` files (`> 7.35 GiB` RAM); multi-`rec def` `PureTree` (`S2_2`) hit `20.97 MB` / `130.7 s` `coqc`. |
+| **`IMP-02`** | **P1** | Implemented (`v0.1-alpha`) | `main.rs` (`polly inspect`/`check`) | `inspect` dumped `~1,900–2,000` tokens per call (`2×` dynamic token tax on `T2`/`T4`). |
+| **`IMP-09`** | **P1** | Implemented (`v0.1-alpha`) | `extract/dialectica.rs` | Inductive `by_cases` + `n1_linarith` inside `S4_3` (`isqrt_exists`) extracted `8` nested `_bounded_ind_dp` tables (`66.1 KB` Py / `429 KB` Rust). |
+| **`IMP-03`** | **P1** | Implemented (`v0.1-alpha`) | `surface/parser.rs`, `elab.rs` | Repeated `rw <fn>_nil()` / `rw <fn>_cons(...)` chains across `D1`–`D5` and `S2_1`–`S4_2`. |
+| **`IMP-04`** | **P1** | Implemented (`v0.1-alpha`) | `tactics/simplify.rs`, `elab.rs` | `cases_sum` / `simp` failed to normalize `(u : One) = unit` (`D1`, `S1_1`–`S1_3`, `S2_1`). |
+| **`IMP-05`** | **P1** | Implemented (`v0.1-alpha`) | `surface/pretty.rs` & tactics | Goal/error messages printed raw de Bruijn kernel S-expressions instead of surface syntax. |
+| **`IMP-06`** | **P2** | Implemented (`v0.1-alpha`) | `surface/elab.rs` (`simp`) | `simp` normalized `t = t` without auto-closing via `refl` (`T1`, `T2`, `T4`, `D5`). |
+| **`IMP-07`** | **P2** | Implemented (`v0.1-alpha`) | `surface/elab.rs` (`rec def`) | Blinded agents hit `duplicate theorem` redeclaring auto-synthesized `<fn>_nil`/`_cons`/`_leaf`/`_node`. |
+| **`IMP-08`** | **P2** | Implemented (`v0.1-alpha`) | `surface/elab.rs` (`rw`, `exact`, `apply`) | Lack of `_` argument wildcards / unification forced verbose term repetition (`D1`–`D5`, `S2_1`). |
+| **`IMP-10`** | **P2** | Implemented (`v0.1-alpha`) | `surface/elab.rs`, `main.rs`, LSP/Web | Clarified constructive `[IPV]`/`[IS12]` vs. classical `[PV]`/`[S12]` footprint tightening hints. |
 
 ---
 

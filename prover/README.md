@@ -1,6 +1,17 @@
-# Polly (`polly-prover`, `prover/`)
+# Polly (`polly-prover`, `prover/`) — `v0.1` (`0.1.0-alpha`)
+
+> [!WARNING]
+> **Experimental Prerelease Software (Pre-Alpha / Alpha Stage)**
+> Polly `v0.1` (`0.1.0-alpha`) is experimental prerelease software at the **pre-alpha / alpha stage**. All Layer 2–4 ergonomic, CLI, Rocq-export, extraction, and LSP upgrades in `v0.1` compile down to the **frozen `v0` Layer 1 kernel** (`src/kernel/` and [`rocq/theories/KernelChecker.v`](../rocq/theories/KernelChecker.v)). All archived automechanisation benchmark trials under [`../benchmarks/`](../benchmarks/) evaluated **unmodified Polly `v0`** with no improvements made at all to the basic implementation.
 
 Trust-minimized proof checker, standard-model evaluator, Cobham polynomial complexity analyzer, certified Rocq exporter, and polynomial-time program extractor for multi-sorted bounded arithmetic ($\mu\mathsf{IPV}$, $\mu\mathsf{PV}$, $\mu\mathsf{IS}^i_2$, $\mu\mathsf{S}^i_2$).
+
+## `v0.1` (`0.1.0-alpha`) Additions over Frozen `v0`
+
+- **CLI (`IMP-02`):** `polly --version`, `polly inspect --holes-only | --errors-only | --theorem <name> | --hole <label> | --raw-sexpr`, `polly check --compact | --raw-sexpr`, `synthesized_theorems`, `footprint_hint`, `warnings`, and hole `scaffolds`.
+- **Surface & Tactics (`IMP-03`–`IMP-08`, `IMP-10`):** `if c then t else e`, non-recursive `match`, `leaf`/`node(l, r)` sugar and pretty-printing with definition folding, `simp [eqs...]` with bare `rec def` expansion and terminal auto-`refl`, `(D1)` unit normalization in `simp` and `cases_sum`, first-order `_` / omitted-arg unification in `rw`/`apply`/`exact`, `rec def` duplicate collision diagnostics, and constructive footprint tightening hints.
+- **Rocq Export & Layer 4 (`IMP-01`, `IMP-09`):** Bottom-up DAG `let`-sharing (`RocqDag`) in `export.rs` (shrinking large `D3`–`D5` exports dramatically) and post-`check_cproof_entry` closed-`delta` `(Unit, Unit)` and `by_cases` `HTm::If` fast paths in `dialectica.rs`.
+- **LSP & VS Code:** `polly/goalsAtPosition`, local/imported/synthesized hover, `completion`, `definition`, and `?hole` scaffold `codeAction`s.
 
 ## Architecture
 
