@@ -307,18 +307,33 @@ fn is_inhabited_depth(ty: &Ty, env_inhab: &[bool]) -> bool {
     }
 }
 
-fn default_val(ty: &Ty) -> Val {
+fn default_val_open(ty: &Ty, env_inhab: &[bool]) -> Val {
     match ty {
         Ty::Zero | Ty::One | Ty::Var(_) => Val::Unit,
-        Ty::Prod(a, b) => Val::Pair(Box::new(default_val(a)), Box::new(default_val(b))),
+        Ty::Prod(a, b) => Val::Pair(
+            Box::new(default_val_open(a, env_inhab)),
+            Box::new(default_val_open(b, env_inhab)),
+        ),
         Ty::Sum(a, b) => {
-            if is_inhabited_depth(a, &[]) {
-                Val::Inl(Box::new(default_val(a)))
+            if is_inhabited_depth(a, env_inhab) {
+                Val::Inl(Box::new(default_val_open(a, env_inhab)))
             } else {
-                Val::Inr(Box::new(default_val(b)))
+                Val::Inr(Box::new(default_val_open(b, env_inhab)))
             }
         }
-        Ty::Mu(body) => Val::Fold(Box::new(default_val(&unfold_mu(body)))),
+        Ty::Mu(body) => {
+            let mut ext0 = vec![false];
+            ext0.extend_from_slice(env_inhab);
+            Val::Fold(Box::new(default_val_open(body, &ext0)))
+        }
+    }
+}
+
+fn default_val(ty: &Ty) -> Val {
+    if is_inhabited_depth(ty, &[]) {
+        default_val_open(ty, &[])
+    } else {
+        Val::Unit
     }
 }
 
@@ -358,7 +373,7 @@ fn enum_subs_bottom_up(b: &Val, sub_ty: &Ty, sup_ty: &Ty) -> Vec<Val> {
 
 fn eval_map(br: &dyn Fn(usize, &Val) -> Val, v: &Val, func_ty: &Ty) -> Val {
     match func_ty {
-        Ty::Zero | Ty::One => v.clone(),
+        Ty::Zero | Ty::One => Val::Unit,
         Ty::Var(i) => br(*i, v),
         Ty::Prod(g1, g2) => match v {
             Val::Pair(v1, v2) => Val::Pair(Box::new(eval_map(br, v1, g1)), Box::new(eval_map(br, v2, g2))),
@@ -387,25 +402,27 @@ fn eval_map(br: &dyn Fn(usize, &Val) -> Val, v: &Val, func_ty: &Ty) -> Val {
 
 fn eval_iter(
     f_body: &Ty,
-    fuel: usize,
+    b_limit: usize,
     d0: &Val,
     step: &dyn Fn(&Val) -> Val,
     u: &Val,
 ) -> Val {
-    if fuel == 0 {
-        return d0.clone();
-    }
     match u {
         Val::Fold(z) => {
             let lifted = |i: usize, x: &Val| -> Val {
                 if i == 0 {
-                    eval_iter(f_body, fuel - 1, d0, step, x)
+                    eval_iter(f_body, b_limit, d0, step, x)
                 } else {
                     x.clone()
                 }
             };
             let mapped = eval_map(&lifted, z, f_body);
-            step(&mapped)
+            let r = step(&mapped);
+            if val_size(&r) <= b_limit {
+                r
+            } else {
+                d0.clone()
+            }
         }
         _ => d0.clone(),
     }
@@ -658,7 +675,7 @@ fn emit_rust_htm(tm: &HTm, scope: &HashSet<VarId>) -> String {
             }
             let step_s = emit_rust_htm(step, &next);
             format!(
-                "{{ let _scr = {}; let _fuel = val_size(&{}); let _d0 = default_val(&{}); let _fb = {}; {} eval_iter(&_fb, _fuel, &_d0, &|_it_z: &Val| -> Val {{ let {} = _it_z.clone(); {} }}, &_scr) }}",
+                "{{ let _scr = {}; let _b_limit = val_size(&{}); let _d0 = default_val(&{}); let _fb = {}; {} eval_iter(&_fb, _b_limit, &_d0, &|_it_z: &Val| -> Val {{ let {} = _it_z.clone(); {} }}, &_scr) }}",
                 scr_s,
                 bnd_s,
                 emit_rust_ty(target_ty),
@@ -1061,17 +1078,29 @@ def _is_inhabited(ty, env=()):
         return _is_inhabited(ty[1], (False,) + env)
     return False
 
-def _default_val(ty):
+def _f_fst(p):
+    return p[1] if p[0] == "pair" else ("unit",)
+
+def _f_snd(p):
+    return p[2] if p[0] == "pair" else ("unit",)
+
+def _f_out(a):
+    return a[1] if a[0] == "fold" else ("unit",)
+
+def _default_val_open(ty, env=()):
     k = ty[0]
     if k in ("zero", "one", "var"):
         return ("unit",)
     if k == "prod":
-        return ("pair", _default_val(ty[1]), _default_val(ty[2]))
+        return ("pair", _default_val_open(ty[1], env), _default_val_open(ty[2], env))
     if k == "sum":
-        return ("inl", _default_val(ty[1])) if _is_inhabited(ty[1]) else ("inr", _default_val(ty[2]))
+        return ("inl", _default_val_open(ty[1], env)) if _is_inhabited(ty[1], env) else ("inr", _default_val_open(ty[2], env))
     if k == "mu":
-        return ("fold", _default_val(_unfold_mu(ty[1])))
+        return ("fold", _default_val_open(ty[1], (False,) + env))
     return ("unit",)
+
+def _default_val(ty):
+    return _default_val_open(ty, ()) if _is_inhabited(ty, ()) else ("unit",)
 
 def _sem_sub(a, sig, b, tau):
     if sig == tau and a == b:
@@ -1106,7 +1135,7 @@ def _enum_subs_bottom_up(b, sub_ty, sup_ty):
 def _eval_map(br, v, func_ty):
     k = func_ty[0]
     if k in ("zero", "one"):
-        return v
+        return ("unit",)
     if k == "var":
         return br(func_ty[1], v)
     if k == "prod" and v[0] == "pair":
@@ -1120,11 +1149,12 @@ def _eval_map(br, v, func_ty):
         return ("fold", _eval_map(lambda i, x: _eval_map(br, x, func_ty) if i == 0 else br(i - 1, x), v[1], func_ty[1]))
     return ("unit",)
 
-def _eval_iter(f_body, fuel, d0, step_fn, u):
-    if fuel == 0 or u[0] != "fold":
+def _eval_iter(f_body, b_limit, d0, step_fn, u):
+    if u[0] != "fold":
         return d0
-    mapped = _eval_map(lambda i, x: _eval_iter(f_body, fuel - 1, d0, step_fn, x) if i == 0 else x, u[1], f_body)
-    return step_fn(mapped)
+    mapped = _eval_map(lambda i, x: _eval_iter(f_body, b_limit, d0, step_fn, x) if i == 0 else x, u[1], f_body)
+    r = step_fn(mapped)
+    return r if val_size(r) <= b_limit else d0
 
 def _list_lookup(tbl, key, default_val):
     for k, w in tbl:
@@ -1226,8 +1256,8 @@ fn emit_py_htm(tm: &HTm) -> String {
         HTm::FUnit => "(\"unit\",)".to_string(),
         HTm::FConstVal(_, val) => emit_py_val(val),
         HTm::FPair(a, b) => format!("(\"pair\", {}, {})", emit_py_htm(a), emit_py_htm(b)),
-        HTm::FFst(p) => format!("({})[1]", emit_py_htm(p)),
-        HTm::FSnd(p) => format!("({})[2]", emit_py_htm(p)),
+        HTm::FFst(p) => format!("_f_fst({})", emit_py_htm(p)),
+        HTm::FSnd(p) => format!("_f_snd({})", emit_py_htm(p)),
         HTm::FInl(_, _, a) => format!("(\"inl\", {})", emit_py_htm(a)),
         HTm::FInr(_, _, b) => format!("(\"inr\", {})", emit_py_htm(b)),
         HTm::FCase(s, lv, _, l, rv, _, r) => {
@@ -1241,7 +1271,7 @@ fn emit_py_htm(tm: &HTm) -> String {
             )
         }
         HTm::FIn(_, a) => format!("(\"fold\", {})", emit_py_htm(a)),
-        HTm::FOut(a) => format!("({})[1]", emit_py_htm(a)),
+        HTm::FOut(a) => format!("_f_out({})", emit_py_htm(a)),
         HTm::FMap {
             func_ty,
             arg,
@@ -1625,13 +1655,17 @@ let rec _is_inhabited_depth (ty : polly_ty) (env_inhab : bool list) : bool =
   | TySum (a, b) -> _is_inhabited_depth a env_inhab || _is_inhabited_depth b env_inhab
   | TyMu body -> _is_inhabited_depth body (false :: env_inhab)
 
-let rec _default_val (ty : polly_ty) : polly_val =
+let rec _default_val_open (ty : polly_ty) (env_inhab : bool list) : polly_val =
   match ty with
   | TyZero | TyOne | TyVar _ -> VUnit
-  | TyProd (a, b) -> VPair (_default_val a, _default_val b)
+  | TyProd (a, b) -> VPair (_default_val_open a env_inhab, _default_val_open b env_inhab)
   | TySum (a, b) ->
-      if _is_inhabited_depth a [] then VInl (_default_val a) else VInr (_default_val b)
-  | TyMu body -> VFold (_default_val (_unfold_mu body))
+      if _is_inhabited_depth a env_inhab then VInl (_default_val_open a env_inhab)
+      else VInr (_default_val_open b env_inhab)
+  | TyMu body -> VFold (_default_val_open body (false :: env_inhab))
+
+let _default_val (ty : polly_ty) : polly_val =
+  if _is_inhabited_depth ty [] then _default_val_open ty [] else VUnit
 
 let rec _sem_sub (a : polly_val) (sig_ty : polly_ty) (b : polly_val) (tau : polly_ty) : bool =
   if ty_eq sig_ty tau && val_eq a b then true
@@ -1666,7 +1700,7 @@ let _enum_subs_bottom_up (b : polly_val) (sub_ty : polly_ty) (sup_ty : polly_ty)
 
 let rec _eval_map (br : int -> polly_val -> polly_val) (v : polly_val) (func_ty : polly_ty) : polly_val =
   match func_ty with
-  | TyZero | TyOne -> v
+  | TyZero | TyOne -> VUnit
   | TyVar i -> br i v
   | TyProd (g1, g2) -> (
       match v with
@@ -1688,20 +1722,19 @@ let rec _eval_map (br : int -> polly_val -> polly_val) (v : polly_val) (func_ty 
 
 let rec _eval_iter
     (f_body : polly_ty)
-    (fuel : int)
+    (b_limit : int)
     (d0 : polly_val)
     (step : polly_val -> polly_val)
     (u : polly_val) : polly_val =
-  if fuel <= 0 then d0
-  else
-    match u with
-    | VFold z ->
-        let lifted (i : int) (x : polly_val) : polly_val =
-          if i = 0 then _eval_iter f_body (fuel - 1) d0 step x else x
-        in
-        let mapped = _eval_map lifted z f_body in
-        step mapped
-    | _ -> d0
+  match u with
+  | VFold z ->
+      let lifted (i : int) (x : polly_val) : polly_val =
+        if i = 0 then _eval_iter f_body b_limit d0 step x else x
+      in
+      let mapped = _eval_map lifted z f_body in
+      let r = step mapped in
+      if val_size r <= b_limit then r else d0
+  | _ -> d0
 
 let rec _list_lookup (tbl : (polly_val * 'w) list) (key : polly_val) (default : 'w) : 'w =
   match tbl with
@@ -2323,19 +2356,22 @@ const LISP_PRELUDE: &str = r#";;;; Auto-generated by `polly extract --target lis
        (_is-inhabited (second ty) (cons nil env)))
       (t nil))))
 
-(defun _default-val (ty)
+(defun _default-val-open (ty &optional env)
   (let ((k (first ty)))
     (cond
       ((or (eq k :zero) (eq k :one) (eq k :var)) '(:unit))
       ((eq k :prod)
-       (list :pair (_default-val (second ty)) (_default-val (third ty))))
+       (list :pair (_default-val-open (second ty) env) (_default-val-open (third ty) env)))
       ((eq k :sum)
-       (if (_is-inhabited (second ty))
-           (list :inl (_default-val (second ty)))
-           (list :inr (_default-val (third ty)))))
+       (if (_is-inhabited (second ty) env)
+           (list :inl (_default-val-open (second ty) env))
+           (list :inr (_default-val-open (third ty) env))))
       ((eq k :mu)
-       (list :fold (_default-val (_unfold-mu (second ty)))))
+       (list :fold (_default-val-open (second ty) (cons nil env))))
       (t '(:unit)))))
+
+(defun _default-val (ty)
+  (if (_is-inhabited ty nil) (_default-val-open ty nil) '(:unit)))
 
 (defun _sem-sub (a sig b tau)
   (cond
@@ -2375,7 +2411,7 @@ const LISP_PRELUDE: &str = r#";;;; Auto-generated by `polly extract --target lis
 (defun _eval-map (br v func-ty)
   (let ((k (first func-ty)))
     (cond
-      ((or (eq k :zero) (eq k :one)) v)
+      ((or (eq k :zero) (eq k :one)) '(:unit))
       ((eq k :var) (funcall br (second func-ty) v))
       ((and (eq k :prod) (consp v) (eq (first v) :pair))
        (list :pair
@@ -2398,19 +2434,20 @@ const LISP_PRELUDE: &str = r#";;;; Auto-generated by `polly extract --target lis
               (second func-ty))))
       (t '(:unit)))))
 
-(defun _eval-iter (f-body fuel d0 step-fn u)
-  (if (or (<= fuel 0) (not (and (consp u) (eq (first u) :fold))))
+(defun _eval-iter (f-body b-limit d0 step-fn u)
+  (if (not (and (consp u) (eq (first u) :fold)))
       d0
-      (let ((mapped
-             (_eval-map
-              (lambda (i x)
-                (declare (ignorable i x))
-                (if (= i 0)
-                    (_eval-iter f-body (1- fuel) d0 step-fn x)
-                    x))
-              (second u)
-              f-body)))
-        (funcall step-fn mapped))))
+      (let* ((mapped
+              (_eval-map
+               (lambda (i x)
+                 (declare (ignorable i x))
+                 (if (= i 0)
+                     (_eval-iter f-body b-limit d0 step-fn x)
+                     x))
+               (second u)
+               f-body))
+             (r (funcall step-fn mapped)))
+        (if (<= (val-size r) b-limit) r d0))))
 
 (defun _list-lookup (tbl key default-val)
   (dolist (entry tbl default-val)
@@ -2987,14 +3024,17 @@ isInhabitedDepth ty env = case ty of
   TySum a b  -> isInhabitedDepth a env || isInhabitedDepth b env
   TyMu body  -> isInhabitedDepth body (False : env)
 
-defaultVal :: Ty -> Val
-defaultVal ty = case ty of
+defaultValOpen :: Ty -> [Bool] -> Val
+defaultValOpen ty env = case ty of
   TyZero     -> VUnit
   TyOne      -> VUnit
   TyVar _    -> VUnit
-  TyProd a b -> VPair (defaultVal a) (defaultVal b)
-  TySum a b  -> if isInhabitedDepth a [] then VInl (defaultVal a) else VInr (defaultVal b)
-  TyMu body  -> VFold (defaultVal (unfoldMu body))
+  TyProd a b -> VPair (defaultValOpen a env) (defaultValOpen b env)
+  TySum a b  -> if isInhabitedDepth a env then VInl (defaultValOpen a env) else VInr (defaultValOpen b env)
+  TyMu body  -> VFold (defaultValOpen body (False : env))
+
+defaultVal :: Ty -> Val
+defaultVal ty = if isInhabitedDepth ty [] then defaultValOpen ty [] else VUnit
 
 semSub :: Val -> Ty -> Val -> Ty -> Bool
 semSub a sig b tau
@@ -3023,8 +3063,8 @@ enumSubsBottomUp b subTy supTy = reverse (go b supTy [])
 
 evalMap :: (Int -> Val -> Val) -> Val -> Ty -> Val
 evalMap br v funcTy = case funcTy of
-  TyZero       -> v
-  TyOne        -> v
+  TyZero       -> VUnit
+  TyOne        -> VUnit
   TyVar i      -> br i v
   TyProd g1 g2 -> case v of
     VPair v1 v2 -> VPair (evalMap br v1 g1) (evalMap br v2 g2)
@@ -3040,14 +3080,13 @@ evalMap br v funcTy = case funcTy of
     _ -> VUnit
 
 evalIter :: Ty -> Int -> Val -> (Val -> Val) -> Val -> Val
-evalIter fBody fuel d0 step u
-  | fuel <= 0 = d0
-  | otherwise = case u of
-      VFold z ->
-        let lifted i x = if i == 0 then evalIter fBody (fuel - 1) d0 step x else x
-            mapped = evalMap lifted z fBody
-        in step mapped
-      _ -> d0
+evalIter fBody bLimit d0 step u = case u of
+  VFold z ->
+    let lifted i x = if i == 0 then evalIter fBody bLimit d0 step x else x
+        mapped = evalMap lifted z fBody
+        r = step mapped
+    in if valSize r <= bLimit then r else d0
+  _ -> d0
 
 listLookup :: [(Val, w)] -> Val -> w -> w
 listLookup [] _ d = d
