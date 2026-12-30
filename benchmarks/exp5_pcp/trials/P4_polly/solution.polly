@@ -1,0 +1,466 @@
+module exp5_p4
+
+rec def sum_vals (vs : List(N1)) : N1 bounded_by vs :=
+  match vs { nil => 0 | cons v rest rec => v + rec }
+
+rec def count_pos (vs : List(N1)) : N1 bounded_by vs :=
+  match vs { nil => 0 | cons v rest rec => case out(v) { inl u => rec | inr k => succ(rec) } }
+
+def sum_sq_at (cap : N1) (vs : List(N1)) : N1 :=
+  iter[N1](vs, z => case z { inl u => 0 | inr p => (fst(p) * fst(p)) + snd(p) }, cap)
+
+def sum_sq_vals (vs : List(N1)) : N1 :=
+  sum_sq_at(sum_vals(vs) * sum_vals(vs), vs)
+
+def pred_n1 (n : N1) : N1 :=
+  case out(n) { inl u => 0 | inr k => k }
+
+def monus (x : N1) (y : N1) : N1 :=
+  iter[N1](y, z => case z { inl u => x | inr r => pred_n1(r) }, x)
+
+theorem [IPV] pred_n1_le (n : N1) : pred_n1(n) <= n := by {
+  n1_ind n {
+    zero =>
+      have h0 : pred_n1(0) = 0 := by { simp_eq };
+      rw h0;
+      n1_linarith
+  | succ m ih =>
+      have hs : pred_n1(succ(m)) = m := by { simp_eq };
+      rw hs;
+      n1_linarith
+  }
+}
+
+theorem [IPV] monus_zero (x : N1) : monus(x, 0) = x := by {
+  unfold_iter { n1_linarith };
+  simp_eq
+}
+
+theorem [IPV] monus_succ_raw (x : N1) (k : N1) :
+  pred_n1(monus(x, k)) <= x ->
+  monus(x, succ(k)) = pred_n1(monus(x, k)) := by {
+  intro h;
+  unfold_iter { n1_linarith };
+  simp_eq
+}
+
+theorem [IPV] monus_le (x : N1) (y : N1) : monus(x, y) <= x := by {
+  n1_ind y {
+    zero =>
+      rw monus_zero(x);
+      n1_linarith
+  | succ k ih =>
+      have hp : pred_n1(monus(x, k)) <= monus(x, k) := by {
+        exact pred_n1_le(monus(x, k))
+      };
+      have hpx : pred_n1(monus(x, k)) <= x := by { n1_linarith };
+      have hs : monus(x, succ(k)) = pred_n1(monus(x, k)) := by {
+        apply monus_succ_raw(x, k) { exact hpx }
+      };
+      n1_linarith
+  }
+}
+
+theorem [IPV] monus_succ (x : N1) (k : N1) :
+  monus(x, succ(k)) = pred_n1(monus(x, k)) := by {
+  have hm : monus(x, k) <= x := by { exact monus_le(x, k) };
+  have hp : pred_n1(monus(x, k)) <= monus(x, k) := by {
+    exact pred_n1_le(monus(x, k))
+  };
+  have hpx : pred_n1(monus(x, k)) <= x := by { n1_linarith };
+  apply monus_succ_raw(x, k) { exact hpx }
+}
+
+theorem [IPV] sum_sq_at_nil (cap : N1) : sum_sq_at(cap, nil[N1]) = 0 := by {
+  unfold_iter { n1_linarith };
+  simp_eq
+}
+
+theorem [IPV] sum_sq_at_cons_raw (cap : N1) (v : N1) (rest : List(N1)) :
+  (v * v) + sum_sq_at(cap, rest) <= cap ->
+  sum_sq_at(cap, cons(v, rest)) = (v * v) + sum_sq_at(cap, rest) := by {
+  intro h;
+  unfold_iter { n1_linarith };
+  simp_eq
+}
+
+theorem [IPV] sum_sq_at_le_sq_sum (cap : N1) (ws : List(N1)) :
+  sum_vals(ws) * sum_vals(ws) <= cap ->
+  sum_sq_at(cap, ws) <= sum_vals(ws) * sum_vals(ws) := by {
+  list_ind ws {
+    nil =>
+      intro h;
+      rw sum_sq_at_nil(cap);
+      n1_linarith
+  | cons u tl ih =>
+      intro h;
+      have h_exp : sum_vals(cons(u, tl)) * sum_vals(cons(u, tl)) = (u * u) + ((u * sum_vals(tl)) + ((u * sum_vals(tl)) + (sum_vals(tl) * sum_vals(tl)))) := by {
+        rw sum_vals_cons(u, tl);
+        n1_ring
+      };
+      have h_tl_cap : sum_vals(tl) * sum_vals(tl) <= cap := by {
+        n1_linarith
+      };
+      have h_ih : sum_sq_at(cap, tl) <= sum_vals(tl) * sum_vals(tl) := by {
+        apply ih { exact h_tl_cap }
+      };
+      have h_cand_cap : (u * u) + sum_sq_at(cap, tl) <= cap := by {
+        n1_linarith
+      };
+      have h_unfold : sum_sq_at(cap, cons(u, tl)) = (u * u) + sum_sq_at(cap, tl) := by {
+        apply sum_sq_at_cons_raw(cap, u, tl) { exact h_cand_cap }
+      };
+      n1_linarith
+  }
+}
+
+theorem [IPV] sum_sq_at_cons (cap : N1) (v : N1) (rest : List(N1)) :
+  sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) <= cap ->
+  sum_sq_at(cap, cons(v, rest)) = (v * v) + sum_sq_at(cap, rest) := by {
+  intro h;
+  have h_exp : sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) = (v * v) + ((v * sum_vals(rest)) + ((v * sum_vals(rest)) + (sum_vals(rest) * sum_vals(rest)))) := by {
+    rw sum_vals_cons(v, rest);
+    n1_ring
+  };
+  have h_rest_cap : sum_vals(rest) * sum_vals(rest) <= cap := by {
+    n1_linarith
+  };
+  have h_rest_sq : sum_sq_at(cap, rest) <= sum_vals(rest) * sum_vals(rest) := by {
+    apply sum_sq_at_le_sq_sum(cap, rest) { exact h_rest_cap }
+  };
+  have h_cand_cap : (v * v) + sum_sq_at(cap, rest) <= cap := by {
+    n1_linarith
+  };
+  apply sum_sq_at_cons_raw(cap, v, rest) { exact h_cand_cap }
+}
+
+theorem [IPV] sum_sq_at_irrel (cap1 : N1) (cap2 : N1) (vs : List(N1)) :
+  sum_vals(vs) * sum_vals(vs) <= cap1 ->
+  sum_vals(vs) * sum_vals(vs) <= cap2 ->
+  sum_sq_at(cap1, vs) = sum_sq_at(cap2, vs) := by {
+  list_ind vs {
+    nil =>
+      intros h1 h2;
+      rw sum_sq_at_nil(cap1);
+      rw sum_sq_at_nil(cap2);
+      refl
+  | cons v rest ih =>
+      intros h1 h2;
+      have h_exp : sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) = (v * v) + ((v * sum_vals(rest)) + ((v * sum_vals(rest)) + (sum_vals(rest) * sum_vals(rest)))) := by {
+        rw sum_vals_cons(v, rest);
+        n1_ring
+      };
+      have h1_rest : sum_vals(rest) * sum_vals(rest) <= cap1 := by { n1_linarith };
+      have h2_rest : sum_vals(rest) * sum_vals(rest) <= cap2 := by { n1_linarith };
+      have h_c1 : sum_sq_at(cap1, cons(v, rest)) = (v * v) + sum_sq_at(cap1, rest) := by {
+        apply sum_sq_at_cons(cap1, v, rest) { exact h1 }
+      };
+      have h_c2 : sum_sq_at(cap2, cons(v, rest)) = (v * v) + sum_sq_at(cap2, rest) := by {
+        apply sum_sq_at_cons(cap2, v, rest) { exact h2 }
+      };
+      have h_eq : sum_sq_at(cap1, rest) = sum_sq_at(cap2, rest) := by {
+        apply ih { exact h1_rest } { exact h2_rest }
+      };
+      rw h_c1;
+      rw h_c2;
+      rw h_eq;
+      refl
+  }
+}
+
+theorem [IPV] sum_sq_vals_nil : sum_sq_vals(nil[N1]) = 0 := by {
+  exact sum_sq_at_nil(sum_vals(nil[N1]) * sum_vals(nil[N1]))
+}
+
+theorem [IPV] sum_sq_vals_cons (v : N1) (rest : List(N1)) :
+  sum_sq_vals(cons(v, rest)) = (v * v) + sum_sq_vals(rest) := by {
+  have h_self : sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) <= sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) := by {
+    n1_linarith
+  };
+  have h_step : sum_sq_vals(cons(v, rest)) = (v * v) + sum_sq_at(sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)), rest) := by {
+    apply sum_sq_at_cons(sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)), v, rest) { exact h_self }
+  };
+  have h_exp : sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) = (v * v) + ((v * sum_vals(rest)) + ((v * sum_vals(rest)) + (sum_vals(rest) * sum_vals(rest)))) := by {
+    rw sum_vals_cons(v, rest);
+    n1_ring
+  };
+  have h_c1 : sum_vals(rest) * sum_vals(rest) <= sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) := by {
+    n1_linarith
+  };
+  have h_c2 : sum_vals(rest) * sum_vals(rest) <= sum_vals(rest) * sum_vals(rest) := by {
+    n1_linarith
+  };
+  have h_irr : sum_sq_at(sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)), rest) = sum_sq_vals(rest) := by {
+    apply sum_sq_at_irrel(sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)), sum_vals(rest) * sum_vals(rest), rest) { exact h_c1 } { exact h_c2 }
+  };
+  rw h_step;
+  rw h_irr;
+  refl
+}
+
+theorem [IPV] step_pred_add (x : N1) (k : N1) (d : N1) :
+  succ(k) <= x -> k + d = x -> succ(k) + pred_n1(d) = x := by {
+  n1_ind d {
+    zero =>
+      intros h1 h2;
+      n1_linarith
+  | succ m ih_d =>
+      intros h1 h2;
+      have hp : pred_n1(succ(m)) = m := by { simp_eq };
+      rw hp;
+      n1_linarith
+  }
+}
+
+theorem [IPV] le_add_monus (x : N1) (y : N1) :
+  y <= x -> y + monus(x, y) = x := by {
+  n1_ind y {
+    zero =>
+      intro h;
+      rw monus_zero(x);
+      n1_ring
+  | succ k ih =>
+      intro h;
+      have hk_le : k <= x := by { n1_linarith };
+      have hk_eq : k + monus(x, k) = x := by {
+        apply ih { exact hk_le }
+      };
+      rw monus_succ(x, k);
+      apply step_pred_add(x, k, monus(x, k)) { exact h } { exact hk_eq }
+  }
+}
+
+theorem [IPV] le_step_from_diff (a : N1) (k : N1) (d : N1) :
+  k + d = a -> a <= succ(k) \/ succ(k) <= a := by {
+  n1_ind d {
+    zero =>
+      intro h;
+      left;
+      n1_linarith
+  | succ m ih_d =>
+      intro h;
+      right;
+      n1_linarith
+  }
+}
+
+theorem [IPV] n1_le_total (a : N1) (b : N1) : a <= b \/ b <= a := by {
+  n1_ind b {
+    zero =>
+      right;
+      n1_linarith
+  | succ k ih =>
+      cases_or ih {
+        hak =>
+          left;
+          n1_linarith
+      | hka =>
+          have hd : k + monus(a, k) = a := by {
+            apply le_add_monus(a, k) { exact hka }
+          };
+          apply le_step_from_diff(a, k, monus(a, k)) { exact hd }
+      }
+  }
+}
+
+theorem [IPV] sq_diff_le (a : N1) (b : N1) (d : N1) :
+  a + d = b -> (a * b) + (a * b) <= (a * a) + (b * b) := by {
+  intro hd;
+  have hid : (((a * b) + (a * b)) + (d * d)) = ((a * a) + (b * b)) := by {
+    rw <- hd;
+    n1_ring
+  };
+  n1_linarith
+}
+
+theorem [IPV] two_ab_le_sq_add_sq (a : N1) (b : N1) :
+  (a * b) + (a * b) <= (a * a) + (b * b) := by {
+  have htot : a <= b \/ b <= a := by { exact n1_le_total(a, b) };
+  cases_or htot {
+    hab =>
+      have hd : a + monus(b, a) = b := by {
+        apply le_add_monus(b, a) { exact hab }
+      };
+      apply sq_diff_le(a, b, monus(b, a)) { exact hd }
+  | hba =>
+      have hd : b + monus(a, b) = a := by {
+        apply le_add_monus(a, b) { exact hba }
+      };
+      have hsym : (b * a) + (b * a) <= (b * b) + (a * a) := by {
+        apply sq_diff_le(b, a, monus(a, b)) { exact hd }
+      };
+      have hc1 : (a * b) + (a * b) = (b * a) + (b * a) := by { n1_ring };
+      have hc2 : (a * a) + (b * b) = (b * b) + (a * a) := by { n1_ring };
+      n1_linarith
+  }
+}
+
+theorem [IPV] mul_le_from_diff (c : N1) (x : N1) (y : N1) (d : N1) :
+  x + d = y -> c * x <= c * y := by {
+  intro hd;
+  have hid : (c * x) + (c * d) = c * y := by {
+    rw <- hd;
+    n1_ring
+  };
+  n1_linarith
+}
+
+theorem [IPV] mul_le_mul_left (c : N1) (x : N1) (y : N1) :
+  x <= y -> c * x <= c * y := by {
+  intro h;
+  have hd : x + monus(y, x) = y := by {
+    apply le_add_monus(y, x) { exact h }
+  };
+  apply mul_le_from_diff(c, x, y, monus(y, x)) { exact hd }
+}
+
+theorem [IPV] mul_le_cancel_left_succ_diff (c : N1) (x : N1) (y : N1) (d : N1) :
+  y + d = x -> succ(c) * x <= succ(c) * y -> x <= y := by {
+  n1_ind d {
+    zero =>
+      intros hd hmul;
+      n1_linarith
+  | succ e ih_d =>
+      intros hd hmul;
+      have hid : succ(c) * x = (succ(c) * y) + succ((c * succ(e)) + e) := by {
+        rw <- hd;
+        n1_ring
+      };
+      n1_linarith
+  }
+}
+
+theorem [IPV] mul_le_cancel_left_succ (c : N1) (x : N1) (y : N1) :
+  succ(c) * x <= succ(c) * y -> x <= y := by {
+  intro hmul;
+  have htot : x <= y \/ y <= x := by { exact n1_le_total(x, y) };
+  cases_or htot {
+    hxy => exact hxy
+  | hyx =>
+      have hd : y + monus(x, y) = x := by {
+        apply le_add_monus(x, y) { exact hyx }
+      };
+      apply mul_le_cancel_left_succ_diff(c, x, y, monus(x, y)) { exact hd } { exact hmul }
+  }
+}
+
+theorem [IPV] pz_step_zero_c (v : N1) (s : N1) (q : N1) :
+  s * s <= 0 * q -> (v + s) * (v + s) <= succ(0) * ((v * v) + q) := by {
+  n1_ind s {
+    zero =>
+      intro h;
+      have hl : (v + 0) * (v + 0) = v * v := by { n1_ring };
+      have hr : succ(0) * ((v * v) + q) = (v * v) + q := by { n1_ring };
+      n1_linarith
+  | succ m ih_s =>
+      intro h;
+      have hsq : succ(m) * succ(m) = succ((m * succ(m)) + m) := by { n1_ring };
+      have hz : 0 * q = 0 := by { n1_ring };
+      n1_linarith
+  }
+}
+
+theorem [IPV] pz_step_pos (v : N1) (s : N1) (c : N1) (q : N1) :
+  s * s <= c * q -> (v + s) * (v + s) <= succ(c) * ((v * v) + q) := by {
+  n1_ind c {
+    zero =>
+      intro h;
+      apply pz_step_zero_c(v, s, q) { exact h }
+  | succ c0 ih_c =>
+      intro h;
+      have h_amgm : (((succ(c0) * v) * s) + ((succ(c0) * v) * s)) <= (((succ(c0) * v) * (succ(c0) * v)) + (s * s)) := by {
+        exact two_ab_le_sq_add_sq(succ(c0) * v, s)
+      };
+      have h_cmul : succ(c0) * (s * s) <= succ(c0) * (succ(c0) * q) := by {
+        apply mul_le_mul_left(succ(c0), s * s, succ(c0) * q) { exact h }
+      };
+      have h_lhs : succ(c0) * ((v + s) * (v + s)) = (succ(c0) * (v * v)) + ((((succ(c0) * v) * s) + ((succ(c0) * v) * s)) + (succ(c0) * (s * s))) := by {
+        n1_ring
+      };
+      have h_rhs : succ(c0) * (succ(succ(c0)) * ((v * v) + q)) = (succ(c0) * (v * v)) + ((((succ(c0) * v) * (succ(c0) * v)) + (succ(c0) * q)) + (succ(c0) * (succ(c0) * q))) := by {
+        n1_ring
+      };
+      have h_scaled : succ(c0) * ((v + s) * (v + s)) <= succ(c0) * (succ(succ(c0)) * ((v * v) + q)) := by {
+        n1_linarith
+      };
+      apply mul_le_cancel_left_succ(c0, (v + s) * (v + s), succ(succ(c0)) * ((v * v) + q)) { exact h_scaled }
+  }
+}
+
+theorem [IPV] count_pos_cons_zero (rest : List(N1)) :
+  count_pos(cons(0, rest)) = count_pos(rest) := by {
+  rw count_pos_cons(0, rest);
+  simp_eq
+}
+
+theorem [IPV] count_pos_cons_succ (m : N1) (rest : List(N1)) :
+  count_pos(cons(succ(m), rest)) = succ(count_pos(rest)) := by {
+  rw count_pos_cons(succ(m), rest);
+  simp_eq
+}
+
+theorem [IPV] pz_cons_step (v : N1) (rest : List(N1)) :
+  sum_vals(rest) * sum_vals(rest) <= count_pos(rest) * sum_sq_vals(rest) ->
+  sum_vals(cons(v, rest)) * sum_vals(cons(v, rest)) <= count_pos(cons(v, rest)) * sum_sq_vals(cons(v, rest)) := by {
+  n1_ind v {
+    zero =>
+      intro ih;
+      rw sum_sq_vals_cons(0, rest);
+      rw sum_vals_cons(0, rest);
+      rw count_pos_cons_zero(rest);
+      have hl : (0 + sum_vals(rest)) * (0 + sum_vals(rest)) = sum_vals(rest) * sum_vals(rest) := by { n1_ring };
+      have hr : count_pos(rest) * ((0 * 0) + sum_sq_vals(rest)) = count_pos(rest) * sum_sq_vals(rest) := by { n1_ring };
+      n1_linarith
+  | succ m ih_v =>
+      intro ih;
+      rw sum_sq_vals_cons(succ(m), rest);
+      rw sum_vals_cons(succ(m), rest);
+      rw count_pos_cons_succ(m, rest);
+      apply pz_step_pos(succ(m), sum_vals(rest), count_pos(rest), sum_sq_vals(rest)) { exact ih }
+  }
+}
+
+theorem [IPV] paley_zygmund_second_moment (vs : List(N1)) :
+  sum_vals(vs) * sum_vals(vs) <= count_pos(vs) * sum_sq_vals(vs) := by {
+  list_ind vs {
+    nil =>
+      rw sum_sq_vals_nil;
+      rw sum_vals_nil;
+      rw count_pos_nil;
+      have hl : 0 * 0 = 0 := by { n1_ring };
+      n1_linarith
+  | cons v rest ih =>
+      apply pz_cons_step(v, rest) { exact ih }
+  }
+}
+
+theorem [IPV] dinur_cancel (s : N1) (kc : N1) :
+  s * s <= s * kc -> s <= kc := by {
+  n1_ind s {
+    zero =>
+      intro h;
+      n1_linarith
+  | succ m ih_s =>
+      intro h;
+      apply mul_le_cancel_left_succ(m, succ(m), kc) { exact h }
+  }
+}
+
+theorem [IPV] dinur_walk_amplification (vs : List(N1)) (k : N1) :
+  sum_sq_vals(vs) <= k * sum_vals(vs) ->
+  sum_vals(vs) <= k * count_pos(vs) := by {
+  intro h;
+  have hpz : sum_vals(vs) * sum_vals(vs) <= count_pos(vs) * sum_sq_vals(vs) := by {
+    exact paley_zygmund_second_moment(vs)
+  };
+  have hmul : count_pos(vs) * sum_sq_vals(vs) <= count_pos(vs) * (k * sum_vals(vs)) := by {
+    apply mul_le_mul_left(count_pos(vs), sum_sq_vals(vs), k * sum_vals(vs)) { exact h }
+  };
+  have hcomm : count_pos(vs) * (k * sum_vals(vs)) = sum_vals(vs) * (k * count_pos(vs)) := by {
+    n1_ring
+  };
+  have hsq : sum_vals(vs) * sum_vals(vs) <= sum_vals(vs) * (k * count_pos(vs)) := by {
+    n1_linarith
+  };
+  apply dinur_cancel(sum_vals(vs), k * count_pos(vs)) { exact hsq }
+}

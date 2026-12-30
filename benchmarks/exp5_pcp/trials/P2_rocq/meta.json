@@ -1,0 +1,9 @@
+{
+  "trial_id": "P2_rocq",
+  "experiment": "exp5_pcp",
+  "task": "P2",
+  "budget": "IPV",
+  "system": "rocq",
+  "solution_file": "Solution.v",
+  "allow_polly_tools": false
+}

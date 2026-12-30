@@ -1,0 +1,9 @@
+{
+  "trial_id": "P5_lean4",
+  "experiment": "exp5_pcp",
+  "task": "P5",
+  "budget": "IPV+PV",
+  "system": "lean4",
+  "solution_file": "Solution.lean",
+  "allow_polly_tools": false
+}
