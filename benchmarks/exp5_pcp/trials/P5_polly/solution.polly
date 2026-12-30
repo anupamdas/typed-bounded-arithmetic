@@ -1,0 +1,206 @@
+module exp5_p5
+
+def amp_unsat_at (cap : N1) (u0 : N1) (k : N1) : N1 :=
+  iter[N1](k, z => case z { inl u => u0 | inr r => r + r }, cap)
+
+theorem [IPV] amp_unsat_at_zero (cap : N1) (u0 : N1) :
+  u0 <= cap -> amp_unsat_at(cap, u0, 0) = u0 := by {
+  intro h_le;
+  unfold_iter {
+    simp;
+    n1_linarith
+  };
+  simp_eq
+}
+
+theorem [IPV] amp_unsat_at_succ (cap : N1) (u0 : N1) (k : N1) :
+  amp_unsat_at(cap, u0, k) + amp_unsat_at(cap, u0, k) <= cap ->
+  amp_unsat_at(cap, u0, succ(k)) = amp_unsat_at(cap, u0, k) + amp_unsat_at(cap, u0, k) := by {
+  intro h_le;
+  unfold_iter {
+    simp;
+    n1_linarith
+  };
+  simp_eq
+}
+
+theorem [IPV] cl_amp_completeness (cap : N1) (k : N1) :
+  amp_unsat_at(cap, 0, k) = 0 := by {
+  n1_ind k {
+    zero =>
+      apply amp_unsat_at_zero(cap, 0) { n1_linarith }
+  | succ k1 ih =>
+      have h_le : amp_unsat_at(cap, 0, k1) + amp_unsat_at(cap, 0, k1) <= cap := by {
+        rw ih;
+        n1_linarith
+      };
+      have hs : amp_unsat_at(cap, 0, succ(k1)) = amp_unsat_at(cap, 0, k1) + amp_unsat_at(cap, 0, k1) := by {
+        apply amp_unsat_at_succ(cap, 0, k1) { exact h_le }
+      };
+      rw hs;
+      rw ih;
+      n1_ring
+  }
+}
+
+theorem [IPV] le_mul_pos (a : N1) (u : N1) :
+  succ(0) <= u -> a <= a * u := by {
+  n1_ind u {
+    zero =>
+      intro h_pos;
+      n1_linarith
+  | succ u1 ih =>
+      intro h_pos;
+      have h_ring : a * succ(u1) = a + a * u1 := by { n1_ring };
+      rw h_ring;
+      n1_linarith
+  }
+}
+
+theorem [IPV] cl_amp_linear_factor (cap : N1) (u0 : N1) (k : N1) :
+  succ(0) <= u0 -> u0 <= cap ->
+  (forall (j : N1 <= k), succ(j) <= k -> amp_unsat_at(cap, u0, j) + amp_unsat_at(cap, u0, j) <= cap) ->
+  amp_unsat_at(cap, succ(0), k) * u0 = amp_unsat_at(cap, u0, k) := by {
+  intros h_pos h_u0_cap;
+  n1_ind k {
+    zero =>
+      intro h_step;
+      have h_z1 : amp_unsat_at(cap, succ(0), 0) = succ(0) := by {
+        apply amp_unsat_at_zero(cap, succ(0)) { n1_linarith }
+      };
+      have h_zu : amp_unsat_at(cap, u0, 0) = u0 := by {
+        apply amp_unsat_at_zero(cap, u0) { exact h_u0_cap }
+      };
+      rw h_z1;
+      rw h_zu;
+      n1_ring
+  | succ k1 ih =>
+      intro h_step;
+      have h_eq_k1 : amp_unsat_at(cap, succ(0), k1) * u0 = amp_unsat_at(cap, u0, k1) := by {
+        apply ih {
+          bintro j hj;
+          intro h_sj;
+          apply h_step(j) { n1_linarith } { n1_linarith }
+        }
+      };
+      have h_cap_u0 : amp_unsat_at(cap, u0, k1) + amp_unsat_at(cap, u0, k1) <= cap := by {
+        apply h_step(k1) { n1_linarith } { n1_linarith }
+      };
+      have h_le_1_u0 : amp_unsat_at(cap, succ(0), k1) <= amp_unsat_at(cap, succ(0), k1) * u0 := by {
+        apply le_mul_pos(amp_unsat_at(cap, succ(0), k1), u0) { exact h_pos }
+      };
+      have h_le_1 : amp_unsat_at(cap, succ(0), k1) <= amp_unsat_at(cap, u0, k1) := by {
+        rw <- h_eq_k1;
+        exact h_le_1_u0
+      };
+      have h_cap_1 : amp_unsat_at(cap, succ(0), k1) + amp_unsat_at(cap, succ(0), k1) <= cap := by {
+        n1_linarith
+      };
+      have h_s1 : amp_unsat_at(cap, succ(0), succ(k1)) = amp_unsat_at(cap, succ(0), k1) + amp_unsat_at(cap, succ(0), k1) := by {
+        apply amp_unsat_at_succ(cap, succ(0), k1) { exact h_cap_1 }
+      };
+      have h_su : amp_unsat_at(cap, u0, succ(k1)) = amp_unsat_at(cap, u0, k1) + amp_unsat_at(cap, u0, k1) := by {
+        apply amp_unsat_at_succ(cap, u0, k1) { exact h_cap_u0 }
+      };
+      rw h_s1;
+      rw h_su;
+      rw <- h_eq_k1;
+      n1_ring
+  }
+}
+
+theorem [IPV] pcp_log_rounds_reach_cap (cap : N1) (m0 : N1) (u0 : N1) (k : N1) :
+  succ(0) <= u0 -> u0 <= cap ->
+  (forall (j : N1 <= k), succ(j) <= k -> amp_unsat_at(cap, u0, j) + amp_unsat_at(cap, u0, j) <= cap) ->
+  m0 <= 3 * amp_unsat_at(cap, succ(0), k) ->
+  m0 <= 3 * amp_unsat_at(cap, u0, k) := by {
+  intros h_pos h_u0_cap h_step h_m0;
+  have h_lin : amp_unsat_at(cap, succ(0), k) * u0 = amp_unsat_at(cap, u0, k) := by {
+    apply cl_amp_linear_factor(cap, u0, k) { exact h_pos } { exact h_u0_cap } { exact h_step }
+  };
+  have h_le1 : amp_unsat_at(cap, succ(0), k) <= amp_unsat_at(cap, succ(0), k) * u0 := by {
+    apply le_mul_pos(amp_unsat_at(cap, succ(0), k), u0) { exact h_pos }
+  };
+  have h_le2 : amp_unsat_at(cap, succ(0), k) <= amp_unsat_at(cap, u0, k) := by {
+    rw <- h_lin;
+    exact h_le1
+  };
+  n1_linarith
+}
+
+theorem [IPV] sq_mono_bnd (b : N1) :
+  forall (a : N1 <= b), a * a <= b * b := by {
+  n1_ind b {
+    zero =>
+      bintro a ha;
+      have ha0 : a = 0 := by { n1_linarith };
+      rw ha0;
+      n1_linarith
+  | succ b1 ih =>
+      bintro a ha;
+      have h_imp : a <= succ(b1) -> a * a <= succ(b1) * succ(b1) := by {
+        n1_ind a {
+          zero =>
+            intro h0;
+            n1_linarith
+        | succ a1 iha =>
+            intro hs;
+            have ha1 : a1 <= b1 := by { n1_linarith };
+            have hsq1 : a1 * a1 <= b1 * b1 := by {
+              apply ih(a1) { exact ha1 }
+            };
+            have h_lhs : succ(a1) * succ(a1) = a1 * a1 + a1 + a1 + succ(0) := by { n1_ring };
+            have h_rhs : succ(b1) * succ(b1) = b1 * b1 + b1 + b1 + succ(0) := by { n1_ring };
+            rw h_lhs;
+            rw h_rhs;
+            n1_linarith
+        }
+      };
+      apply h_imp { exact ha }
+  }
+}
+
+theorem [IPV] sq_mono (a : N1) (b : N1) :
+  a <= b -> a * a <= b * b := by {
+  intro h_le;
+  have hb : forall (x : N1 <= b), x * x <= b * b := by { exact sq_mono_bnd(b) };
+  apply hb(a) { exact h_le }
+}
+
+theorem [IPV] pcp_rep2_soundness_half (acc : N1) (unsat : N1) (m : N1) :
+  acc + unsat = m -> m <= 3 * unsat -> (acc * acc) + (acc * acc) <= m * m := by {
+  intros h_sum h_m;
+  have h_lin : 3 * acc <= 2 * m := by { n1_linarith };
+  have h_sq : (3 * acc) * (3 * acc) <= (2 * m) * (2 * m) := by {
+    apply sq_mono(3 * acc, 2 * m) { exact h_lin }
+  };
+  have h_lhs : (3 * acc) * (3 * acc) = 4 * ((acc * acc) + (acc * acc)) + (acc * acc) := by { n1_ring };
+  have h_rhs : (2 * m) * (2 * m) = 4 * (m * m) := by { n1_ring };
+  have h_sq2 : 4 * ((acc * acc) + (acc * acc)) + (acc * acc) <= 4 * (m * m) := by {
+    rw <- h_lhs;
+    rw <- h_rhs;
+    exact h_sq
+  };
+  n1_linarith
+}
+
+theorem [PV] pcp_gap_target_kpt (cap : N1) (k : N1) (target : N1) :
+  exists (u_wit : N1), forall (u : N1), amp_unsat_at(cap, u, k) = target -> amp_unsat_at(cap, u_wit, k) = target := by {
+  by_lem (exists (u : N1), amp_unsat_at(cap, u, k) = target) {
+    hp =>
+      cases_exists hp {
+        (u0, hu0) =>
+          exists u0;
+          intros u hu;
+          exact hu0
+      }
+  | hn =>
+      exists 0;
+      intros u hu;
+      have h_ex : exists (u1 : N1), amp_unsat_at(cap, u1, k) = target := by {
+        exists u;
+        exact hu
+      };
+      contradiction
+  }
+}

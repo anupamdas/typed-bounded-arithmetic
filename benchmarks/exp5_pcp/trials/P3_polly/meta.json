@@ -1,0 +1,9 @@
+{
+  "trial_id": "P3_polly",
+  "experiment": "exp5_pcp",
+  "task": "P3",
+  "budget": "IPV",
+  "system": "polly",
+  "solution_file": "solution.polly",
+  "allow_polly_tools": true
+}

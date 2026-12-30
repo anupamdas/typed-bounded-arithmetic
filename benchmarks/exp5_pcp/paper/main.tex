@@ -1,0 +1,642 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.0in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{placeins}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  citecolor=green!40!black,
+  urlcolor=blue!55!black
+}
+
+% Color palette for listings and plots
+\definecolor{pollycol}{HTML}{1B5E20}
+\definecolor{leancol}{HTML}{1565C0}
+\definecolor{rocqcol}{HTML}{B71C1C}
+\definecolor{codebg}{HTML}{F7F8FA}
+\definecolor{codeframe}{HTML}{D0D7DE}
+\definecolor{kwcol}{HTML}{0B4F6C}
+\definecolor{cmtcol}{HTML}{5C6770}
+
+\lstdefinelanguage{Polly}{
+  morekeywords={module,type,def,rec,bounded_by,match,case,out,theorem,lemma,by,intro,intros,bintro,have,rw,simp,simp_eq,n1_ring,n1_linarith,unfold_iter,sub_auto,contradiction,apply,exact,refl,sym,trans,cases_sum,cases_exists,by_lem,by_cases,exists,n1_ind,list_ind,tree_ind,sub_ind,forall,inl,inr,fst,snd,cons,nil,ff,tt},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[s]{/*}{*/},
+}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  keywordstyle=\color{kwcol}\bfseries,
+  commentstyle=\color{cmtcol}\itshape,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=5pt,
+  belowskip=5pt,
+  tabsize=2
+}
+
+% Theorem environments
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Macros matching the companion manuscript
+\newcommand{\PV}{\mathsf{PV}}
+\newcommand{\PVone}{\mathsf{PV}_1}
+\newcommand{\IPV}{\mathsf{IPV}}
+\newcommand{\muPV}{\mu\mathsf{PV}}
+\newcommand{\muIPV}{\mu\mathsf{IPV}}
+\newcommand{\Slev}[1]{\mathsf{S}^{#1}_2}
+\newcommand{\muSlev}[1]{\mu\mathsf{S}^{#1}_2}
+\newcommand{\muISlev}[1]{\mu\mathsf{IS}^{#1}_2}
+\newcommand{\FP}{\mathsf{FP}}
+\newcommand{\PTIME}{\mathsf{P}}
+\newcommand{\NP}{\mathsf{NP}}
+\newcommand{\PH}{\mathsf{PH}}
+\newcommand{\PCP}{\mathsf{PCP}}
+\newcommand{\CSP}[2]{#1\mathsf{CSP}_{#2}}
+\newcommand{\DeltaSub}{\Delta^{\sqsubset}_0}
+\newcommand{\SigmaPrec}[1]{\Sigma^{\prec}_{#1}}
+\newcommand{\PiPrec}[1]{\Pi^{\prec}_{#1}}
+\newcommand{\SubInd}{\Delta^{\sqsubset}_0\text{-}\mathsf{IND}}
+\newcommand{\Ntal}{\mathsf{N}_1}
+\newcommand{\Wbin}{\mathsf{W}_2}
+\newcommand{\Two}{\mathsf{2}}
+\newcommand{\Tree}{\mathsf{Tree}}
+\newcommand{\List}{\mathsf{List}}
+\newcommand{\itertm}{\mathsf{iter}}
+\newcommand{\ttb}{\mathsf{tt}}
+\newcommand{\ffb}{\mathsf{ff}}
+\newcommand{\norm}[1]{\|#1\|}
+\newcommand{\Polly}{{\normalfont\textsc{Polly}}}
+\newcommand{\polly}{\texttt{polly}}
+\newcommand{\MuPVLean}{\texttt{MuPVLean}}
+\newcommand{\MuPV}{\texttt{MuPV}}
+\newcommand{\tok}{\textsf{o200k}}
+\emergencystretch=1.5em
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.75}
+
+\title{\textbf{Shallow vs.\ Deep Automechanisation in Bounded Arithmetic:\\
+A Case Study on Pich's \texorpdfstring{$\PV$}{PV} Formalisation of the PCP Theorem}}
+
+\author{%
+  Prepared for Anupam Das by Antigravity\\[0.35em]
+  {\normalsize School of Computer Science, University of Birmingham, United Kingdom}}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Formalising complexity-theoretic results inside \emph{bounded arithmetic} poses a distinctive obstacle for interactive theorem provers and LLM-driven automechanisation alike: general-purpose dependent type theories (such as Lean~4 and Rocq) provide unrestricted structural recursion and higher-order quantification, so enforcing feasible bounds requires \emph{deeply embedding} the object language, de Bruijn syntax, typing derivations, and proof-checking kernel inside the host logic. We present a controlled empirical case study evaluating \emph{shallow} automechanisation in \Polly{}---a standalone, zero-dependency proof assistant whose native logic is multi-sorted bounded arithmetic over positive inductive types ($\muIPV, \muPV, \muISlev{i}, \muSlev{i}$), backed by certificate export to Rocq's axiom-free \texttt{KernelChecker.v}---against deep-embedded formalisations in reflected \textbf{Lean~4} (\MuPVLean{}) and direct \textbf{Rocq} (\MuPV{}).
+
+Our benchmark decomposes J\'an Pich's formalisation of Dinur's PCP theorem in $\PV$ (\emph{LMCS}~11(2:8), 2015, Sections~6--7) into five self-contained, subtraction-free bounded-arithmetic pillars: $\mathsf{PCP}(\log n,1)\subseteq\NP$ ($\mathsf{P1}$), $3\mathsf{CSP}_2\to 2\mathsf{CSP}_8$ arity reduction ($\mathsf{P2}$), Walsh--Hadamard and BLR alphabet reduction ($\mathsf{P3}$), discrete Cauchy--Schwarz and Paley--Zygmund walk amplification ($\mathsf{P4}$), and log-iterated gap doubling with sequential query repetition ($\mathsf{P5}$). Across 15 blinded zero-import trials on the \emph{unoptimised} \Polly{} \texttt{v0} prototype, \Polly{} solved \textbf{5/5} pillars (4/5 on verification attempt~1; \textbf{53,814} static stripped \tok{} tokens, 4,006 SLOC) compared to \textbf{5/5} in reflected Lean~4 (0/5 first-shot, 25 attempts; \textbf{259,059} tokens, $4.81\times$ sum / $5.59\times$ geometric mean) and \textbf{4/5} in direct Rocq (0/5 first-shot, 57 attempts; \textbf{233,261} matched static tokens on the four solved pillars, $7.69\times$ sum / $9.37\times$ geometric mean, and $12.63\times$ matched dynamic tokens). Combined with four companion studies spanning 80 controlled trials (26 unique tasks), \Polly{} achieved \textbf{26/26} ($96.2\%$ first-shot) versus \textbf{23/26} in Lean~4 ($13.49\times$ static / $7.15\times$ dynamic geometric mean) and \textbf{10/26} in Rocq ($11.29\times$ matched / $33.39\times$ all-task static and $18.29\times$ dynamic geometric mean). We also diagnose concrete bottlenecks in the unmodified \texttt{v0} engine---most notably full-module \texttt{polly inspect} dumps (93.3\% of dynamic tokens on $\mathsf{P3}$), unshared Rocq exports, and KPT unfolding of oracle-capturing iterators---showing that substantial further gains remain available beyond shallow object-theory design itself.
+\end{abstract}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+The rise of large language model (LLM) agents capable of driving interactive theorem provers has reframed proof-assistant ergonomics as an \emph{information-theoretic} problem: how many tokens of specification, tactic script, boilerplate, and verifier feedback must an agent spend to produce a machine-checked certificate? In mainstream mathematics, ambient systems such as Lean~4~\cite{deMoura2021Lean4} and Rocq~\cite{BertotCasteran2004} excel because their host logics are expressive enough to represent mathematical objects directly (\emph{shallowly}). Bounded arithmetic and feasible proof theory~\cite{Cook1975,Buss1986,Krajicek1995,CookNguyen2010} invert that situation. The entire point of working in Cook's $\PV$, $\PVone$, or Buss's $\Slev{i}$ is to \emph{restrict} definable functions to polynomial time ($\FP$) and induction formulas to bounded classes ($\DeltaSub$, $\SigmaPrec{i}$), preserving computational witnessing theorems, $\Pi_2$-conservativity, and KPT Student--Teacher extraction~\cite{KPT1991,CookUrquhart1993}.
+
+Consequently, if one tries to mechanise a theorem ``in $\PV$'' inside Lean~4 or Rocq, one cannot simply write ambient recursive functions and invoke ambient induction: an arbitrary Lean or Rocq proof establishes truth in $\mathsf{CIC}$, not provability in $\PV$. Ensuring faithfulness to the bounded theory forces a \emph{deep embedding}:
+\begin{enumerate}[leftmargin=1.8em,itemsep=2pt]
+  \item Every object-level function (such as a PCP verifier or reduction gadget) must be encoded as an AST term in an inductive datatype \texttt{tm} / \texttt{KTm}, with manual de Bruijn index arithmetic and shift lemmas (\texttt{tm\_shift}, \texttt{ktmShift}).
+  \item Every theorem statement and intermediate lemma must carry explicit context typing, formula well-formedness, and substitution-commutation obligations (\texttt{has\_type}, \texttt{wf\_fm}, \texttt{tm\_subst\_*}), even when using a reflected certificate checker.
+  \item Large compositions trigger kernel-level elaboration and reduction cliffs (such as Lean~4's \texttt{maxRecDepth} crashes and RSS memory spikes) because the host kernel evaluates object-level checkers over exponentially expanding unshared syntax trees.
+\end{enumerate}
+
+\Polly{}~\cite{DasTBA2026} takes the opposite architectural stance: \emph{make the bounded arithmetic itself the native surface logic} of a lightweight, domain-specific proof assistant, while keeping the trusted computing base (TCB) identical to a verified Rocq checker. Users and LLM agents write typed algebraic data structures, Cobham-bounded recursions, and tactic scripts \emph{shallowly} in \texttt{.polly} files annotated with theory budgets (\texttt{[IPV]}, \texttt{[PV]}, \texttt{[IS12]}, \texttt{[S12]}). A zero-dependency Rust engine elaborates those scripts into explicit Layer~1 Natural Deduction certificates checked internally and exported to Rocq for axiom-free closure verification against \texttt{rocq/theories/KernelChecker.v} (\texttt{Closed under the global context}).
+
+\paragraph{Contributions of This Case Study.}
+We test the hypothesis that shallow automechanisation in \Polly{} yields substantial token-efficiency and reliability advantages over deep embeddings on a genuinely demanding target from complexity theory: J\'an Pich's formalisation of Dinur's PCP theorem~\cite{Dinur2007,ALMSS1998,AS1998} in $\PV$~\cite{Pich2015PCP}. Specifically:
+\begin{itemize}[leftmargin=1.6em,itemsep=2pt]
+  \item \textbf{Modular 5-Pillar PCP-in-$\PV$ Suite (Section~\ref{sec:pcp}).} We decompose Sections~6--7 of Pich~\cite{Pich2015PCP} into five self-contained, subtraction-free formalisation pillars ($\mathsf{P1}$--$\mathsf{P5}$) covering $\PCP(\log n,1)\subseteq\NP$, clause-vs-literal arity reduction, Walsh--Hadamard/BLR alphabet reduction, discrete second-moment walk amplification, and log-iterated gap doubling with sequential query repetition.
+  \item \textbf{Controlled 15-Trial Comparison Against Lean~4 and Rocq (Sections~\ref{sec:method}--\ref{sec:results}).} Under strict blinding, a 15-attempt cap, identical mathematical specifications, and a zero-import floor on the unmodified \Polly{} \texttt{v0} prototype, we measure both \emph{static} certificate token cost (\tok{} and \texttt{cl100k\_base}) and \emph{dynamic} interaction cost (all drafts, tool calls, and verifier feedback).
+  \item \textbf{Cross-Benchmark Synthesis (80 Trials, 26 Tasks).} We situate the PCP results alongside our earlier stratified 4-tier ($\mathsf{S1}$--$\mathsf{S4}$), composition-depth scaling ($\mathsf{D1}$--$\mathsf{D5}$), and pilot/ablation ($\mathsf{T1}$--$\mathsf{T4}$) benchmarks, revealing both the core structural advantage of shallow theories and the exact engineering bottlenecks exposed by large multi-lemma reductions (Section~\ref{sec:discussion}).
+\end{itemize}
+
+\begin{remark}[Baseline Version Attribution]
+All empirical measurements reported in this paper evaluate \textbf{unmodified \Polly{} Version~0 (\texttt{v0})}---the initial pre-alpha prototype prior to any automechanisation-targeted ergonomic, tactic, CLI, Rocq-export, or extraction optimisations---under a strict zero-\texttt{import} constraint (disallowing \texttt{prover/stdlib/}). Subsequent \texttt{v0.1} (\texttt{0.1.0-alpha}) upgrades addressing \texttt{IMP-01}--\texttt{IMP-10} were merged into the repository \emph{after} data collection and are intentionally excluded from these measurements so that our comparison isolates the architectural benefit of shallow object-theory formalisation.
+\end{remark}
+
+% ============================================================================
+\section{Multi-Sorted Bounded Arithmetic and the \Polly{} Proof Assistant}
+\label{sec:polly}
+
+\subsection{Theoretical Foundation: \texorpdfstring{$\muIPV$, $\muPV$}{muIPV, muPV}, and Substructure Induction}
+
+Rather than encoding pairs, lists, circuits, and formulas as binary numerals via Cantorian pairing or G\"odel numbering, $\muPV$ and its intuitionistic counterpart $\muIPV$~\cite{DasTBA2026} are formulated in multi-sorted first-order logic whose sorts are closed \emph{positive inductive types} generated by the grammar
+\[
+  \sigma, \tau \;\coloneqq\; 0 \;\mid\; 1 \;\mid\; X \;\mid\; \sigma + \tau \;\mid\; \sigma \times \tau \;\mid\; \mu X.\, F(X),
+\]
+where $X$ occurs strictly positively in $F(X)$. Canonical sorts include booleans $\Two \coloneqq 1+1$, tally numerals $\Ntal \coloneqq \mu X.\,(1+X)$, parametric lists $\List(\tau) \coloneqq \mu X.\,(1 + \tau \times X)$, binary words $\Wbin \coloneqq \List(\Two)$, binary trees $\Tree \coloneqq \mu X.\,(1 + X \times X)$, and nested algebraic syntax such as formulas and proofs.
+
+Computation is controlled by a first-order term calculus featuring pairing, injections, case analysis, constructor/destructor maps $\mathsf{in}/\mathsf{out}$, functorial $\mathsf{map}$, and \emph{Cobham norm-bounded iteration}:
+\[
+  \itertm_\tau\big(s,\; z.\, t(z),\; b\big),
+\]
+which iterates the step $t$ structurally along the inductive scrutinee $s$, resetting to a default witness $\mathsf{def}_\tau$ whenever the structural constructor-count norm $\norm{\cdot}$ of an intermediate result exceeds the bounding term $b$. In the standard initial-algebra model $\mathfrak{M}$, every well-typed term enjoys explicit multivariate polynomial output-size and evaluation-cost bounds (Theorem~2.11 of~\cite{DasTBA2026}), making the term language sound and complete for $\FP$ over arbitrary inhabited inductive sorts.
+
+Quantifier alternation is restricted along the native syntactic \emph{substructure relation} $\sqsubseteq_{\sigma,\tau}$ rather than explicit numeric length bounds. Because any polynomial-size algebraic structure has only polynomially many substructures, the entire class $\DeltaSub$ of formulas built from equations, substructures, boolean connectives, and substructure-bounded quantifiers $\forall x \sqsubseteq u,\,\varphi$ / $\exists x \sqsubseteq u,\,\varphi$ remains decidable in $\PTIME$. The axiom schema $\SubInd$ permits structural induction on $\DeltaSub$ formulas, while $\muISlev{i}$ and $\muSlev{i}$ lift induction to positive intuitionistic ($\SigmaPrec{i,+}$) and classical ($\SigmaPrec{i}$) bounded hierarchy formulas, respectively. By the mechanised conservativity theorems of~\cite{DasTBA2026} (verified axiom-free in \texttt{rocq/theories/}), $\muIPV$, $\muPV$, $\muISlev{i}$, and $\muSlev{i}$ are conservative over single-sorted $\IPV$, $\PV$, $\mathsf{IS}^i_2(\PV)$, and $\Slev{i}(\PV)$---justifying omitting the $\mu$ prefix in surface theory tags (\texttt{[IPV]}, \texttt{[PV]}, \texttt{[IS12]}, \texttt{[S12]}).
+
+\subsection{The Four-Layer Architecture of \Polly{}}
+
+\Polly{} compiles shallow surface proofs down to a small, audited kernel through four decoupled layers:
+\begin{description}[leftmargin=1.4em,itemsep=3pt]
+  \item[Layer 1 — Trusted Kernel \& Rocq Bridge.] A standalone Rust crate (\texttt{prover/src/kernel/}) with \emph{zero external dependencies} (\texttt{std} only) implementing the 37 kernel axioms, 20 core Natural Deduction rules, boundedness guards (\texttt{is\_delta0}, \texttt{is\_sigma\_prec}, \texttt{is\_sigma\_prec\_pos}), Cobham's unfolding guard $(\mathsf{I1})$, and a \texttt{Footprint} lattice separating intuitionistic vs.\ classical reasoning and $\DeltaSub$ vs.\ $\Slev{i}$ induction tiers. Every proof exports to S-expressions and to Rocq certificates audited live via \texttt{coqc} against the axiom-free specification \texttt{rocq/theories/KernelChecker.v}.
+  \item[Layer 2 — Surface Language \& Elaborator.] Span-tracked \texttt{.polly} syntax supporting \texttt{type} aliases, \texttt{def}, structural recursion \texttt{rec def ... bounded\_by}, named-variable-to-de-Bruijn compilation (\texttt{0}~=~head of $\Gamma$ and $\Delta$), multi-file imports (disabled in our zero-import benchmark), interactive \texttt{?}/\texttt{?label} goal holes, standard-model evaluation (\texttt{polly eval}), Theorem~2.11 bound inspection (\texttt{polly bounds}), and an LSP~3.17 server.
+  \item[Layer 3 — Proof-Producing Tactics.] Tactics emitting explicit Layer~1 proofs checked by the kernel: \texttt{unfold\_iter} (invoking Cobham's $(\mathsf{I1})$), \texttt{simp}/\texttt{simp\_eq}, \texttt{rw}, \texttt{cong}, \texttt{n1\_ring} and \texttt{n1\_linarith} over $\Ntal$, \texttt{sub\_auto}/\texttt{contradiction}/\texttt{discriminate}, ground \texttt{decide}, constructive Theorem~5.2 open $\DeltaSub$ Excluded Middle (\texttt{delta0\_lem}/\texttt{by\_cases} without \texttt{KProof::Lem}), and derived inductions (\texttt{n1\_ind}, \texttt{list\_ind}, \texttt{tree\_ind}, \texttt{sub\_ind}).
+  \item[Layer 4 — Certified Program Extraction.] Self-checked G\"odel--Gentzen $\neg\neg$-translation to \texttt{Lem}-free \texttt{CProof} certificates, G\"odel Dialectica / DP witness extraction for $\Pi_2$ theorems ($\text{tier}\le 1$), and constant-round KPT Student--Teacher unfolding ($\DeltaSub$ tier) targeting IR, OCaml, Common Lisp, Haskell, Rust, and Python~3.
+\end{description}
+
+\subsection{Shallow vs.\ Deep Representation: A Concrete Illustration}
+
+Figure~\ref{fig:side-by-side} contrasts the \emph{exact opening lines} of our winning submissions on Pillar~$\mathsf{P5}$ (defining capacity-bounded gap doubling \texttt{amp\_unsat\_at} and stating its zero-step property). Even on a three-argument numeric iterator, the contrast is striking: \Polly{} writes the function directly in five readable tokens and discharges the unfolding proof in six tactic lines; \MuPVLean{} must double-shift \texttt{u0}, write an explicit substitution-commutation sanity check, and manually construct \texttt{KProof} AST nodes referencing raw de Bruijn indices (\texttt{.var 0}, \texttt{.hyp 0}); \MuPV{} must prove dedicated renaming, substitution, and typing lemmas (\texttt{tm\_ren\_amp\_unsat\_at}, \texttt{tm\_subst\_amp\_unsat\_at}, \texttt{has\_type\_amp\_step}, \texttt{has\_type\_amp\_unsat\_at}) plus custom \texttt{Ltac} solvers before stating a single mathematical theorem.
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}[t]{0.48\textwidth}
+\textbf{\color{pollycol}(a) \Polly{} (\texttt{P5\_polly/solution.polly}, 195 SLOC)}
+\begin{lstlisting}[language=Polly]
+def amp_unsat_at (cap : N1) (u0 : N1) (k : N1) : N1 :=
+  iter[N1](k, z => case z {
+    inl u => u0 | inr r => r + r
+  }, cap)
+
+theorem [IPV] amp_unsat_at_zero (cap : N1) (u0 : N1) :
+  u0 <= cap -> amp_unsat_at(cap, u0, 0) = u0 := by {
+  intro h_le;
+  unfold_iter { simp; n1_linarith };
+  simp_eq
+}
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\textbf{\color{leancol}(b) Lean~4 (\texttt{P5\_lean4/Solution.lean}, 823 SLOC)}
+\begin{lstlisting}
+def amp_unsat_at (cap u0 k : KTm) : KTm :=
+  .iter fN1 tyN1 k
+    (.case (.var 0) (ktmShift (ktmShift u0))
+           (.add (.var 0) (.var 0))) cap
+
+private def entryAddZeroR : KThmEntry :=
+  let m := KTm.var 0
+  let phi := KFm.eq tyN1 (.add (.var 0) ktmZeroN1) (.var 0)
+  let pBase := KProof.ax (.n1AddZero ktmZeroN1)
+  let k := KTm.var 0
+  let pSucc : KProof :=
+    mkEqTrans tyN1 (.add (ktmSucc k) ktmZeroN1)
+      (KProof.ax (.n1AddSucc k ktmZeroN1))
+      (mkCong tyN1 (ktmSucc (.var 0))
+              (.add k ktmZeroN1) (.hyp 0))
+  { ctx := [tyN1], goal := kfmSubst0 m phi
+  , budget := some Footprint.muIPV
+  , proof := (mkN1Ind m phi pBase pSucc).getD .topI }
+\end{lstlisting}
+\end{minipage}
+
+\vspace{4pt}
+\textbf{\color{rocqcol}(c) Direct Rocq (\texttt{P5\_rocq/Solution.v}, 1,197 SLOC)}
+\begin{lstlisting}
+Definition amp_unsat_at (cap u0 k : tm) : tm :=
+  TmIter FN1 TyN1 k (TmCase (TmVar 0) (tm_shift (tm_shift u0)) (TmAdd (TmVar 0) (TmVar 0))) cap.
+
+Local Lemma tm_ren_amp_unsat_at : forall r cap u0 k,
+  tm_ren r (amp_unsat_at cap u0 k) = amp_unsat_at (tm_ren r cap) (tm_ren r u0) (tm_ren r k).
+Proof. intros; unfold amp_unsat_at; cbn [tm_ren];
+  change (up_ren r 0) with 0; change (up_ren (up_ren r) 0) with 0; rewrite !up_ren_tm_shift; reflexivity. Qed.
+
+Local Lemma tm_subst_amp_unsat_at : forall sub cap u0 k,
+  tm_subst sub (amp_unsat_at cap u0 k) = amp_unsat_at (tm_subst sub cap) (tm_subst sub u0) (tm_subst sub k).
+Proof. intros; unfold amp_unsat_at; cbn [tm_subst];
+  change (up_tm sub 0) with (TmVar 0); change (up_tm (up_tm sub) 0) with (TmVar 0); rewrite !up_tm_tm_shift; reflexivity. Qed.
+
+Local Lemma has_type_amp_unsat_at : forall G cap u0 k,
+  has_type G cap TyN1 -> has_type G u0 TyN1 -> has_type G k TyN1 -> has_type G (amp_unsat_at cap u0 k) TyN1.
+Proof. intros; unfold amp_unsat_at; eapply T_Iter; [reflexivity | eauto | apply has_type_amp_step; eauto | eauto]. Qed.
+\end{lstlisting}
+\caption{Verbatim excerpts from Pillar~$\mathsf{P5}$ across the three evaluated systems. Total final certificate sizes for $\mathsf{P5}$: \textbf{2,574} tokens (\Polly{}), \textbf{16,621} tokens (Lean~4, $6.46\times$), and \textbf{24,300} tokens (Rocq, $9.44\times$).}
+\label{fig:side-by-side}
+\end{figure}
+
+% ============================================================================
+\FloatBarrier
+\section{Five-Pillar Mechanisation of Pich's PCP-in-\texorpdfstring{$\PV$}{PV} Formalisation}
+\label{sec:pcp}
+
+In his landmark paper~\cite{Pich2015PCP}, J\'an Pich showed that Dinur's combinatorial proof of the PCP theorem~\cite{Dinur2007}---which starts from an $\NP$-complete constraint satisfaction problem ($3\mathsf{CSP}_2$) and repeatedly applies arity/alphabet reduction, degree/expander preprocessing, and powering to amplify a $1/m$ unsatisfiability gap to a constant fraction---can be formalised inside Cook's feasible theory $\PV$. Rather than translating an entire monolithic graph-expansion library into a single benchmark prompt, we isolated the \textbf{five core bounded-arithmetic pillars} from Sections~6--7 of~\cite{Pich2015PCP}.
+
+A crucial design principle across all five pillars is \textbf{subtraction-free cross-multiplication in $\Ntal$}. Because bounded tally arithmetic has no native rationals or division, every fractional soundness and gap inequality $\mathrm{unsat}(\Phi)/m \ge \varepsilon$ (with $\varepsilon = a/b$) is stated natively as $a \cdot m \le b \cdot \mathrm{unsat}(\Phi)$. Table~\ref{tab:pillars} maps each pillar to its exact source statement in~\cite{Pich2015PCP}.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\begin{tabular}{@{}clll@{}}
+\toprule
+Pillar & Budget & Pich (2015) Ref. & Mathematical Content \& Key Theorems \\
+\midrule
+$\mathsf{P1}$ & \texttt{IPV+PV} & Sec.\ 7, Thm.\ 7.0 & $\PCP(\log n,1)\subseteq\NP$, 2-query truth-table verifier, KPT witness \\
+$\mathsf{P2}$ & \texttt{IPV} & Sec.\ 7, Prop.\ 7.9 (\texttt{n1}) & $3\mathsf{CSP}_2\to 2\mathsf{CSP}_8$ clause--literal arity reduction ($m'=3m$, $\varepsilon/3$) \\
+$\mathsf{P3}$ & \texttt{IPV} & Sec.\ 7, Props.\ 7.6--7.7 & $\mathbb{F}_2^2$ Walsh--Hadamard + BLR linearity gadget ($m'=6m$, $\varepsilon/6$) \\
+$\mathsf{P4}$ & \texttt{IPV} & Sec.\ 6.2, Prop.\ 7.8(2) & Discrete Cauchy--Schwarz \& Paley--Zygmund walk amplification \\
+$\mathsf{P5}$ & \texttt{IPV+PV} & Sec.\ 7, Thm.\ 7 & Cobham gap doubling, $O(\log m_0)$ cap, 2-query repetition, KPT \\
+\bottomrule
+\end{tabular}
+\caption{Overview of the five self-contained PCP-in-$\PV$ benchmark pillars derived from Pich~\cite{Pich2015PCP}.}
+\label{tab:pillars}
+\end{table}
+
+\paragraph{Pillar $\mathsf{P1}$: $\PCP(\log n,1)\subseteq\NP$ and KPT Transcript Extraction (\texttt{[IPV]+[PV]}).}
+A 2-query truth-table PCP verifier is modelled natively as a list \texttt{PCPVerifier := List(Coin2)}, where each random coin \texttt{Coin2 := (N1 * N1) * Tbl2} holds two proof-bit query indices and a 4-entry boolean acceptance table \texttt{Tbl2 := (Two * Two) * (Two * Two)}. Given a candidate proof string $\pi:\Wbin$, \texttt{extract\_transcript} maps each coin to its acceptance bit in $\Wbin$, and \texttt{check\_transcript} checks that every coin accepts. In \texttt{[IPV]}, we prove:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item length preservation $\mathrm{w2\_len}(\mathrm{extract\_transcript}(\pi, v)) = \mathrm{coin\_count}(v)$;
+  \item deterministic $\NP$ completeness equivalence:
+  \begin{align*}
+    \mathrm{check\_transcript}(\mathrm{extract\_transcript}(\pi,v)) = \ttb \\
+    \iff\; \mathrm{count\_tt}(\mathrm{extract\_transcript}(\pi,v)) = \mathrm{coin\_count}(v);
+  \end{align*}
+  \item soundness rejection under $2\cdot\mathrm{count\_tt}(\mathrm{extract\_transcript}(\pi,v)) \le \mathrm{coin\_count}(v)$.
+\end{itemize}
+In classical \texttt{[PV]}, \texttt{pcp\_np\_witness\_kpt} asserts
+\begin{align*}
+  \exists t^{\Wbin}\,\forall \pi^{\Wbin},\;
+  &\mathrm{check\_transcript}(\mathrm{extract\_transcript}(\pi,v))=\ttb \\
+  &\to \big(\mathrm{w2\_len}(t)=\mathrm{coin\_count}(v) \land \mathrm{check\_transcript}(t)=\ttb\big),
+\end{align*}
+a $\Pi_2$-formula yielding a KPT Student--Teacher protocol for extracting an accepting $\NP$ transcript witness.
+
+\paragraph{Pillar $\mathsf{P2}$: $3\mathsf{CSP}_2 \to 2\mathsf{CSP}_8$ Arity Reduction (\texttt{[IPV]}).}
+Representing indexed 3-CNF clauses as \texttt{IClause3} $= \Ntal \times ((\Ntal\times\Two)\times((\Ntal\times\Two)\times(\Ntal\times\Two)))$ and super-assignments over an 8-symbol alphabet as \texttt{SuperAssign := List(Sym8)} with \texttt{Sym8 := Two*(Two*Two)}, the standard clause-vs-literal consistency reduction \texttt{arity\_red} replaces each clause $C_r$ by three binary checks verifying that the clause's super-symbol satisfies $C_r$ and agrees with each of its three constituent variables. In \texttt{[IPV]}, we prove: (i) linear blowup $\mathrm{w2\_len}(\mathrm{arity\_red}(u,y,\Phi)) = 3\cdot\mathrm{w2\_len}(\mathrm{eval\_3cnf}(u,\Phi))$; (ii) completeness under a consistent super-assignment (\texttt{super\_consistent}); (iii) \emph{unconditional soundness} $\mathrm{count\_ff}(\mathrm{eval\_3cnf}(u,\Phi)) \le \mathrm{count\_ff}(\mathrm{arity\_red}(u,y,\Phi))$ for arbitrary $(u,y)$; and (iv) cross-multiplied gap preservation:
+\[
+  a \cdot m_0 \le b \cdot \mathrm{count\_ff}(\mathrm{eval\_3cnf}(u,\Phi))
+  \;\Longrightarrow\;
+  a \cdot (3m_0) \le (3b) \cdot \mathrm{count\_ff}(\mathrm{arity\_red}(u,y,\Phi)),
+\]
+capturing the exact $\varepsilon \mapsto \varepsilon/3$ gap scaling of Pich Proposition~7.9.
+
+\paragraph{Pillar $\mathsf{P3}$: Walsh--Hadamard Alphabet Reduction and BLR Gadget (\texttt{[IPV]}).}
+This is the heaviest algebraic pillar in the suite. Symbols in $\mathbb{F}_2^2$ are represented as \texttt{Sym4 := Two * Two}, encoded as 4-bit Walsh--Hadamard tables \texttt{WH4 := (Two * Two) * (Two * Two)} via $\mathrm{wh\_encode}(a_1,a_2) = ((0, a_2), (a_1, a_1\oplus a_2))$ and decoded via $\mathrm{wh\_decode}(t) = (t_{1,0}, t_{0,1})$. We prove the BLR~\cite{BLR1993} linearity characterisation: \texttt{wh\_is\_linear(t) = tt} if and only if $t = \mathrm{wh\_encode}(\mathrm{wh\_decode}(t))$. Each binary XOR constraint over $\mathbb{F}_2^2$ (\texttt{Con2\_4 := (N1*N1)*Sym4}) compiles under \texttt{alpha\_red} into \emph{six} binary checks: four local BLR linearity checks ($t^{(i)}_{0,0}=0$, $t^{(i)}_{1,0}\oplus t^{(i)}_{0,1}=t^{(i)}_{1,1}$, and similarly for $j$), the first-coordinate check \texttt{chk\_xor\_e1}, and the \emph{folded $(1,1)$ parity check} \texttt{chk\_xor\_e12} comparing $t^{(i)}_{1,1}\oplus t^{(j)}_{1,1}$ against $d_1\oplus d_2$---deliberately forcing soundness proofs to invoke BLR linearity to recover the second coordinate. In \texttt{[IPV]}, we establish $m'=6m$ blowup, completeness for valid encodings, unconditional decoded soundness
+\[\mathrm{count\_ff}(\mathrm{eval\_2csp4\_dec}(p,\Phi)) \le \mathrm{count\_ff}(\mathrm{alpha\_red}(p,\Phi)),\]
+and $\varepsilon \mapsto \varepsilon/6$ gap preservation.
+
+\paragraph{Pillar $\mathsf{P4}$: Discrete Cauchy--Schwarz and Paley--Zygmund Inequality (\texttt{[IPV]}).}
+To support the second-moment bound in Dinur's expander-walk powering step (Pich Prop.~6.2 and Prop.~7.8(2)), we operate over lists of tally weights $V:\List(\Ntal)$ using \texttt{sum\_vals}, \texttt{count\_pos}, and a capacity-bounded \texttt{sum\_sq\_vals} (bounded by $(\sum V)^2$). Avoiding subtraction entirely via a verified \texttt{monus} trichotomy, we prove $2ab \le a^2 + b^2$ and then establish by list induction:
+\[
+  \Big(\sum V\Big)^2 \;\le\; \mathrm{count\_pos}(V) \cdot \sum V^2,
+  \qquad\text{and}\qquad
+  \sum V^2 \le K \cdot \sum V \;\Longrightarrow\; \sum V \le K \cdot \mathrm{count\_pos}(V),
+\]
+capturing the exact Paley--Zygmund amplification step that lower-bounds the fraction of violated edges from a bounded second moment.
+
+\paragraph{Pillar $\mathsf{P5}$: Log-Iterated Gap Doubling, Query Repetition, and KPT (\texttt{[IPV]+[PV]}).}
+Modelling $k$ rounds of gap-doubling with Cobham capacity cutoff \texttt{cap} via \texttt{amp\_unsat\_at(cap, u0, k)} (Figure~\ref{fig:side-by-side}), we prove in \texttt{[IPV]}: (i) completeness $\mathrm{amp\_unsat\_at}(\mathrm{cap}, 0, k) = 0$; (ii) linear scaling $\mathrm{amp\_unsat\_at}(\mathrm{cap}, 1, k) \cdot u_0 = \mathrm{amp\_unsat\_at}(\mathrm{cap}, u_0, k)$ whenever intermediate values stay within \texttt{cap}; (iii) $O(\log m_0)$-round gap reaching $m_0 \le 3 \cdot \mathrm{amp\_unsat\_at}(\mathrm{cap}, u_0, k)$; and (iv) two-query sequential repetition amplifying soundness from $2/3$ to $\le 4/9 < 1/2$:
+\[
+  \mathrm{acc} + \mathrm{unsat} = m \;\land\; m \le 3\cdot\mathrm{unsat} \;\Longrightarrow\; 2\cdot\mathrm{acc}^2 \le m^2.
+\]
+Finally, \texttt{[PV]} proves \texttt{pcp\_gap\_target\_kpt}:
+\[\exists u_{\mathrm{wit}}\,\forall u,\; \mathrm{amp\_unsat\_at}(\mathrm{cap},u,k)=\mathrm{target} \to \mathrm{amp\_unsat\_at}(\mathrm{cap},u_{\mathrm{wit}},k)=\mathrm{target}.\]
+
+% ============================================================================
+\section{Experimental Methodology, Blinding, and Fairness Controls}
+\label{sec:method}
+
+To measure true automechanisation cost without leakage, library shortcuts, or verifier asymmetry, every trial ran under five experimental controls matching our earlier benchmark series (\texttt{benchmarks/README.md}):
+
+\begin{enumerate}[leftmargin=1.8em,itemsep=3pt]
+  \item \textbf{Strict Blinding and Workspace Isolation.} Each of the 15 trials ($\{\mathsf{P1},\dots,\mathsf{P5}\}\times\{\Polly{}, \text{Lean~4}, \text{Rocq}\}$) ran in an isolated directory containing only its task \texttt{PROMPT.md}, \texttt{meta.json}, and a single-system reference card (\texttt{ref\_polly.md}, \texttt{ref\_lean4.md}, or \texttt{ref\_rocq.md}). Subagents were forbidden from inspecting the host repository, verification scripts, or sibling trials, and received a hard cap of \textbf{15 verification attempts} under a \textbf{3,500~MiB RSS limit}.
+  \item \textbf{Equalised Zero-Import / Zero-Axiom Floor.}
+  \begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+    \item \emph{\Polly{} (\texttt{v0})}: All \texttt{import} statements were rejected by anti-cheat (disallowing \texttt{prover/stdlib/}), so agents defined booleans, list accessors, and reductions from scratch. Agents could invoke logged interactive tools (\texttt{inspect}, \texttt{eval}, \texttt{bounds}).
+    \item \emph{Direct Lean~4 (\MuPVLean{})}: Pinned to \texttt{leanprover/lean4:v4.37.0} using an axiom-free 2,639-line Lean~4 port of \texttt{KernelChecker.v} (\texttt{MuPVLean.Kernel}) plus 674 lines of basic Section~3.3 combinators (\texttt{MuPVLean.Basic}). Anti-cheat banned \texttt{sorry}, \texttt{admit}, \texttt{axiom}, \texttt{native\_decide}, \texttt{ofReduceBool}, \texttt{unsafe}, and \texttt{partial}, checking \texttt{\#print axioms \_\_spec\_all}.
+    \item \emph{Direct Rocq (\MuPV{})}: Imported only Section~3.3 base modules (\texttt{Types}--\texttt{BasicTheory}, \texttt{KernelChecker}), forbidding higher libraries (\texttt{ExamplesFP}, \texttt{Delta0Decidability}, \texttt{Witnessing}, \texttt{BoundedHierarchy}, etc.) and asserting \texttt{Print Assumptions \_\_spec\_all} returns \texttt{"Closed under the global context"}.
+  \end{itemize}
+  \item \textbf{Locked \texttt{SpecCheck} Wrappers and End-to-End Auditing.} Every verifier appended an immutable specification harness checking exact theorem statements, open-term substitution commutation, and tight theory footprints (\texttt{muIPV} vs.\ \texttt{muPV}). Passing \Polly{} submissions additionally underwent Layer~1 \texttt{.sexpr} roundtrip verification and \texttt{polly export-rocq} closure checking in live \texttt{coqc}: $\mathsf{P4}$ (18.13~MB) and $\mathsf{P5}$ (2.15~MB) passed full un-sliced \texttt{coqc} audits, while $\mathsf{P1}$ (30.67~MB), $\mathsf{P2}$ (56.21~MB), and $\mathsf{P3}$ (64.65~MB) exceeded the 25~MB full-file threshold due to unshared \texttt{v0} export emission and passed live \texttt{coqc} slice closure audits (\texttt{-{}-theorem \_\_spec\_1}, \texttt{"Closed under the global context"}).
+  \item \textbf{Dual Token Metrics.} We logged exact \texttt{tiktoken} counts under both \tok{} (\texttt{o200k\_base}) and \texttt{cl100k\_base} for: (a) \emph{static certificate cost} (comment-stripped tokens of the final file, or last attempt when censored), and (b) \emph{dynamic interaction cost} (cumulative draft tokens submitted to verifiers and tools, plus cumulative feedback tokens returned). We report dynamic totals both excluding and including fixed \texttt{PROMPT.md} + reference-card read tokens.
+  \item \textbf{Active Wall-Clock Accounting.} During Wave~3 ($\mathsf{P3}$), an external quota pause introduced an idle inter-event gap of roughly 30~hours (\texttt{raw\_calendar\_span\_sec}: 118,539.7~s on $\mathsf{P3}$ Lean~4, 113,222.3~s on $\mathsf{P3}$ Rocq). Our aggregator (\texttt{analyze\_exp5.py}) excludes inter-event idle gaps exceeding 3,600~s from \texttt{wall\_clock\_sec} while preserving raw calendar spans verbatim.
+\end{enumerate}
+
+% ============================================================================
+\section{Empirical Results}
+\label{sec:results}
+
+\subsection{Experiment 5: Token Cost Across the Five PCP Pillars}
+
+Tables~\ref{tab:exp5-all} and~\ref{tab:exp5-agg} report the complete 15-trial telemetry and system-level aggregates from \texttt{results\_exp5.json}, and Figure~\ref{fig:exp5-bars} plots static stripped \tok{} tokens across $\mathsf{P1}$--$\mathsf{P5}$.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}clccrrrrrrrc@{}}
+\toprule
+Pillar & System & Res. & Att (Tools) & SLOC & Static \tok{} & \texttt{cl100k} & Dyn.\ \tok{} & Dyn.\ w/ p+r & V+A (s) & Wall (s) & Ratio (st.\,|\,dyn.) \\
+\midrule
+\multirow{3}{*}{$\mathsf{P1}$}
+  & \textbf{\Polly{}} & PASS & \textbf{1} (13) & \textbf{331} & \textbf{3,878} & \textbf{3,874} & \textbf{39,786} & \textbf{46,220} & 7.4+41.0 & \textbf{852.3} & --- \\
+  & Lean~4 & PASS & 5 (0) & 1,699 & 35,046 & 35,084 & 167,439 & 173,190 & 334.5+0 & 1,395.0 & \textbf{9.04$\times$}\,|\,\textbf{4.21$\times$} \\
+  & Rocq & PASS & 10 (0) & 2,604 & 59,384 & 60,990 & 596,863 & 602,740 & 38.8+0 & 1,222.5 & \textbf{15.31$\times$}\,|\,\textbf{15.00$\times$} \\
+\midrule
+\multirow{3}{*}{$\mathsf{P2}$}
+  & \textbf{\Polly{}} & PASS & \textbf{1} (15) & \textbf{1,371} & \textbf{18,279} & \textbf{18,051} & \textbf{107,938} & \textbf{115,120} & 19.6+111.1 & 1,472.3 & --- \\
+  & Lean~4 & PASS & 4 (0) & 2,129 & 55,243 & 55,343 & 228,259 & 233,927 & 311.3+0 & 1,252.0 & \textbf{3.02$\times$}\,|\,\textbf{2.11$\times$} \\
+  & Rocq & PASS & 13 (0) & 3,656 & 86,380 & 88,337 & 1,128,518 & 1,135,122 & 61.1+0 & 1,032.9 & \textbf{4.73$\times$}\,|\,\textbf{10.46$\times$} \\
+\midrule
+\multirow{3}{*}{$\mathsf{P3}$}
+  & \textbf{\Polly{}} & PASS & \textbf{3} (56) & \textbf{1,679} & \textbf{23,494} & \textbf{23,246} & 1,044,138$^\dagger$ & 1,052,237 & 232.3+150.7 & 9,656.5 & --- \\
+  & Lean~4 & PASS & 10 (0) & 4,987 & 117,750 & 117,545 & \textbf{787,512} & \textbf{793,898} & 1,670.8+0 & 9,394.8 & \textbf{5.01$\times$}\,|\,0.75$\times$ \\
+  & Rocq & FAIL & 15 (0) & \emph{4,382} & \emph{101,162} & \emph{102,574} & \emph{1,518,104} & \emph{1,525,060} & 91.8+0 & 5,381.4 & \emph{4.31$\times$}\,|\,$\ge$1.45$\times$ \\
+\midrule
+\multirow{3}{*}{$\mathsf{P4}$}
+  & \textbf{\Polly{}} & PASS & \textbf{1} (14) & \textbf{430} & \textbf{5,589} & \textbf{5,535} & \textbf{41,052} & \textbf{46,554} & 3.3+119.0 & \textbf{637.1} & --- \\
+  & Lean~4 & PASS & 4 (0) & 1,820 & 34,399 & 34,997 & 154,688 & 159,568 & 400.7+0 & 2,065.3 & \textbf{6.15$\times$}\,|\,\textbf{3.77$\times$} \\
+  & Rocq & PASS & 14 (0) & 2,815 & 63,197 & 65,653 & 883,797 & 888,774 & 39.0+0 & 2,286.4 & \textbf{11.31$\times$}\,|\,\textbf{21.53$\times$} \\
+\midrule
+\multirow{3}{*}{$\mathsf{P5}$}
+  & \textbf{\Polly{}} & PASS & \textbf{1} (12) & \textbf{195} & \textbf{2,574} & \textbf{2,550} & \textbf{27,500} & \textbf{32,932} & 0.5+13.2 & 372.1 & --- \\
+  & Lean~4 & PASS & 2 (0) & 823 & 16,621 & 17,032 & 34,595 & 39,529 & 17.0+0 & \textbf{62.6} & \textbf{6.46$\times$}\,|\,\textbf{1.26$\times$} \\
+  & Rocq & PASS & 5 (0) & 1,197 & 24,300 & 25,314 & 122,642 & 127,744 & 10.4+0 & 190.6 & \textbf{9.44$\times$}\,|\,\textbf{4.46$\times$} \\
+\bottomrule
+\end{tabular}}
+\caption{Complete 15-trial Experiment~5 breakdown. Italics mark incomplete Attempt~15 values for \texttt{P3\_rocq} (which terminated at \texttt{Solution.v} line~2,849). ``V+A'' lists verifier plus Rocq closure-audit seconds; ``Wall'' is active wall-clock time excluding the mid-$\mathsf{P3}$ quota pause. $^\dagger$On \texttt{P3\_polly}, 56 full-module \texttt{polly inspect} calls accounted for 974,411 tokens (93.3\% of dynamic cost); see Section~\ref{sec:inspect-tax}.}
+\label{tab:exp5-all}
+\end{table}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+System & Pass Rate & 1st-Shot & Att.\ (mean) & SLOC (pass / all) & Static \tok{} (pass / all) & Dyn.\ \tok{} (all) & vs.\ \Polly{} (matched st.\,|\,dyn.) \\
+\midrule
+\textbf{\Polly{}} & \textbf{5/5 (100\%)} & \textbf{4/5 (80\%)} & \textbf{7} (1.40) & \textbf{4,006} / 4,006 & \textbf{53,814} / 53,814 & \textbf{1,260,414} & --- \\
+Lean~4 & \textbf{5/5 (100\%)} & 0/5 (0\%) & 25 (5.00) & 11,458 / 11,458 & 259,059 / 259,059 & 1,372,493 & \textbf{4.81$\times$} sum (\textbf{5.59$\times$} gm)\,|\,1.09$\times$ sum (\textbf{2.00$\times$} gm) \\
+Rocq & 4/5 (80\%) & 0/5 (0\%) & 57 (11.40) & 10,272 / \emph{14,654} & 233,261 / \emph{334,423} & \emph{4,249,924} & \textbf{7.69$\times$} sum (\textbf{9.37$\times$} gm)\,|\,\textbf{12.63$\times$} sum (\textbf{11.08$\times$} gm) \\
+\bottomrule
+\end{tabular}}
+\caption{Experiment~5 system aggregates and distributional ratios (``gm'' = geometric mean). Arithmetic mean / median ratios vs.\ \Polly{} are: Lean~4 static $5.94\times / 6.15\times$, dynamic $2.42\times / 2.11\times$; matched Rocq static $10.20\times / 10.37\times$, dynamic $12.86\times / 12.73\times$.}
+\label{tab:exp5-agg}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar,
+  bar width=10pt,
+  width=0.95\textwidth,
+  height=6.2cm,
+  ymin=0,
+  ymax=135000,
+  ylabel={Static Stripped \tok{} Tokens},
+  symbolic x coords={P1, P2, P3, P4, P5},
+  xticklabels={
+    {P1\\[-2pt]\scriptsize($\PCP\!\subseteq\!\NP$)},
+    {P2\\[-2pt]\scriptsize(Arity Red.)},
+    {P3\\[-2pt]\scriptsize(WH+BLR)},
+    {P4\\[-2pt]\scriptsize(Cauchy--Schwarz)},
+    {P5\\[-2pt]\scriptsize(Gap Doubling)}
+  },
+  xtick=data,
+  x tick label style={font=\footnotesize, align=center},
+  y tick label style={font=\footnotesize, /pgf/number format/1000 sep={,}},
+  scaled y ticks=false,
+  legend columns=3,
+  legend style={at={(0.5,1.03)}, anchor=south, font=\footnotesize, draw=codeframe, fill=white, column sep=8pt},
+  enlarge x limits=0.14,
+  ymajorgrids=true,
+  grid style={dashed, gray!35},
+]
+\addplot[fill=pollycol!80, draw=pollycol!90!black] coordinates {
+  (P1, 3878)
+  (P2, 18279)
+  (P3, 23494)
+  (P4, 5589)
+  (P5, 2574)
+};
+\addplot[fill=leancol!75, draw=leancol!90!black] coordinates {
+  (P1, 35046)
+  (P2, 55243)
+  (P3, 117750)
+  (P4, 34399)
+  (P5, 16621)
+};
+\addplot[fill=rocqcol!70, draw=rocqcol!90!black] coordinates {
+  (P1, 59384)
+  (P2, 86380)
+  (P3, 101162)
+  (P4, 63197)
+  (P5, 24300)
+};
+\legend{\Polly{} (5/5 passed), Direct Lean~4 (5/5 passed), Direct Rocq (4/5; $\mathsf{P3}$ inc.)}
+\end{axis}
+\end{tikzpicture}
+\caption{Final certificate size (comment-stripped \tok{} tokens) across the five PCP-in-$\PV$ pillars. \Polly{} is the smallest representation on every single pillar, by $3.02\times$--$9.04\times$ against reflected Lean~4 and $4.73\times$--$15.31\times$ against passing Direct Rocq proofs.}
+\label{fig:exp5-bars}
+\end{figure}
+
+Every pillar follows the same qualitative ordering: \Polly{} produces the most compact certificate on all 5/5 pillars (3.02$\times$--9.04$\times$ smaller than Lean~4; 4.73$\times$--15.31$\times$ smaller than passing Rocq), achieves 4/5 first-shot verification (versus 0/5 for both Lean~4 and Rocq), and requires only 7 total verifier attempts (versus 25 in Lean~4 and 57 in Rocq). Notably, \texttt{cl100k\_base} ratios track \tok{} within 1--4\% everywhere (Lean~4 sum $4.88\times$, matched Rocq sum $8.01\times$), ruling out tokeniser artefacts.
+
+\subsection{Dynamic Interaction Cost and the \texorpdfstring{$\mathsf{P3}$}{P3} \texttt{polly inspect} Full-Dump Effect}
+\label{sec:inspect-tax}
+
+An illuminating anomaly appears in the raw dynamic sum: \Polly{} spent 1,260,414 interaction tokens across $\mathsf{P1}$--$\mathsf{P5}$, close to Lean~4's 1,372,493 ($1.09\times$ raw sum, despite a $2.00\times$ geometric-mean advantage). Disaggregating the logs resolves the anomaly immediately:
+\begin{itemize}[leftmargin=1.6em,itemsep=2pt]
+  \item On the four first-shot pillars ($\mathsf{P1}, \mathsf{P2}, \mathsf{P4}, \mathsf{P5}$), \Polly{} spent \textbf{216,276} dynamic tokens versus \textbf{584,981} in Lean~4 (\textbf{$2.70\times$}) and \textbf{2,731,820} in Rocq (\textbf{$12.63\times$}).
+  \item On $\mathsf{P3}$ alone (1,679 SLOC), \Polly{} invoked \texttt{polly inspect} \textbf{56 times}. Because \Polly{} \texttt{v0} lacks a targeted \texttt{-{}-holes-only} or incremental query mode (\texttt{IMP-02}), each call re-transmitted and echoed the entire growing file: \textbf{913,542} \texttt{tool\_draft} tokens ($87.5\%$) plus \textbf{60,869} output tokens ($5.8\%$) = \textbf{974,411 tokens (93.3\%)} of \texttt{P3\_polly}'s 1,044,138 dynamic total. Across all five pillars, 110 \texttt{polly inspect} calls accounted for 1,160,239 of 1,260,414 tokens (\textbf{92.1\%}).
+\end{itemize}
+In other words, \Polly{}'s dynamic cost on $\mathsf{P3}$ was overwhelmingly a \emph{stateless CLI echo tax} rather than proof-search retries: Lean~4 spent 1,670.8~s in verifier execution across 10 failed/passing attempts (including 4 timeouts, 3 unsolved holes, and 1 norm-bound failure), whereas \Polly{} had \emph{zero} type, syntax, or proof errors.
+
+\subsection{Failure Taxonomy, Cross-Benchmark Synthesis (80 Trials), and Oracles}
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcl@{}}
+\toprule
+System & Failed / Total Att. & Error Breakdown (\texttt{results\_exp5.json}) \\
+\midrule
+\textbf{\Polly{}} & \textbf{2 / 7} & \texttt{oom\_limit\_exceeded} (2) --- zero proof, syntax, type, or de Bruijn errors \\
+Lean~4 & 20 / 25 & \texttt{timeout} (4), \texttt{theory\_budget} (3), \texttt{cobham\_norm} (3), \texttt{unsolved\_hole} (3), \\
+       &         & \texttt{other} (3), \texttt{oom\_limit} (2), \texttt{syntax\_parse} (1), \texttt{host\_type} (1) \\
+Rocq   & 53 / 57 & \texttt{other} (27, Ltac/goal focus), \texttt{debruijn\_or\_wf} (21), \texttt{tactic\_or\_name} (4), \texttt{host\_type} (1) \\
+\bottomrule
+\end{tabular}}
+\caption{Failure taxonomy across all 75 failed verification attempts in Experiment~5. \Polly{}'s two failures were \texttt{P3\_polly} Attempts~1--2 hitting the 3,500~MiB RSS cap during \texttt{polly check} elaboration (before refactoring succeeded in 32.3~s on Attempt~3).}
+\label{tab:errors}
+\end{table}
+
+Table~\ref{tab:errors} confirms that deep embeddings fail primarily from \emph{encoding mechanics} rather than mathematical difficulty. To place Experiment~5 in full context, Table~\ref{tab:all80} combines all \textbf{80 controlled trials} (26 unique zero-import tasks $\times$ 3 systems = 78 main trials, plus 2 batch-mode ablations from Experiment~4).
+
+\begin{table}[!htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Benchmark Suite (Tasks) & \Polly{} (\texttt{v0}) & Direct Lean~4 (\MuPVLean{}) & Direct Rocq (\MuPV{}) & Primary Finding \\
+\midrule
+Exp.\ 1 \& 4: Pilot + Ablation (4 + 2 batch) & \textbf{4/4} (1.00 att, 1,700 st.) & 4/4 (4.00 att, 37,231 st., 21.9$\times$) & 2/4 (\emph{82,268} all st.) & 3.7$\times$--57.4$\times$ static; \texttt{?} holes = 100\% 1st-shot \\
+Exp.\ 3: Composition Depth $d=1\dots5$ (5) & \textbf{5/5} (1.00 att, 3,512 st.) & 2/5 (cliff $d=3$, \emph{94,556} st.) & 0/5 (cliff $d=1$, \emph{260,608} st.) & \Polly{} $O(d^{0.97})$ vs.\ Lean~4 $O(d^{2.77})$ crash \\
+Exp.\ 2: Stratified 4-Tier (12) & \textbf{12/12} (1.00 att, 4,938 st.) & 12/12 (9.58 att, 98,857 st., 20.0$\times$) & 4/12 (\emph{253,557} all st.) & Holds across \texttt{IPV, PV, IS12, S12} \\
+Exp.\ 5: Pich PCP-in-$\PV$ Pillars (5) & \textbf{5/5} (1.40 att, 53,814 st.) & 5/5 (5.00 att, 259,059 st., 4.81$\times$) & 4/5 (\emph{334,423} all st.) & Large reductions; exposes \texttt{IMP-11}--\texttt{13} \\
+\midrule
+\textbf{Total: 26 tasks (78 main + 2 batch)} & \textbf{26/26 (100\%)} & 23/26 (88.5\%) & 10/26 (38.5\%) & Static gm: \textbf{13.49$\times$} (Lean), \textbf{11.29$\times$} (Rocq)$^\ddagger$ \\
+\quad Static \tok{} (pass / all-last) & \textbf{63,964} / 63,964 & 411,120 / 489,703 & 269,260 / \emph{930,856} & Matched sum: \textbf{6.72$\times$} (Lean), \textbf{8.10$\times$} (Rocq) \\
+\quad Dynamic \tok{} (no p+r / w/ p+r) & \textbf{1,375,575} / 1,500,263 & 2,653,163 / 2,756,491 & \emph{7,203,550} / \emph{7,308,996} & All-26 gm: \textbf{7.15$\times$} (Lean), \textbf{18.29$\times$} (Rocq) \\
+\quad Active Wall (s) / 1st-Shot & \textbf{14,063.8} / \textbf{25/26} & 28,023.5 / 1/26 & 29,866.4 / 0/26 & Total fails: \textbf{2} (\Polly{}) vs.\ 204 / 330 \\
+\bottomrule
+\end{tabular}}
+\caption{Unified 80-trial synthesis across Experiments~1--5. $^\ddagger$Matched-pass geometric means (23 tasks vs.\ Lean~4; 10 tasks vs.\ Rocq); all-26 censored static geometric means are $14.72\times$ (Lean~4) and $33.39\times$ (Rocq). Across all 567 deep-embedding verification attempts, 534 failed.}
+\label{tab:all80}
+\end{table}
+
+\paragraph{Standard-Model Oracles and Layer-4 KPT Probes.}
+To validate semantic faithfulness independently of syntactic checking, \texttt{extract\_exp5.py} executes \textbf{17 closed \texttt{polly eval} oracle checks} across all five \Polly{} modules (\texttt{extraction\_results\_exp5.json}): accepting and rejecting 2-query XOR transcripts in $\mathsf{P1}$ (130--558 steps), $3\mathsf{CSP}$ soundness and $3m$ blowup in $\mathsf{P2}$ (968--1,944 steps), Walsh--Hadamard round-trip, BLR codeword acceptance/rejection, and $6m$ completeness in $\mathsf{P3}$ (19--5,680 steps), $\sum V=5$, $\mathrm{count\_pos}=2$, $\sum V^2=13$ ($5^2\le 2\cdot 13$) in $\mathsf{P4}$ (150--958 steps), and zero-completeness, 3-round doubling ($2\mapsto 16$), and capacity cutoff ($16>10\mapsto 0$) in $\mathsf{P5}$ (107--227 steps). \textbf{All 17/17 pass.}
+
+We also probed unmodified \Polly{} \texttt{v0}'s Layer-4 KPT extractor (\texttt{polly extract -{}-mode kpt -{}-target python}) on the two \texttt{[PV]} theorems. Unlike earlier KPT tasks where the Teacher's counterexample was the \emph{scrutinee} of \texttt{iter}, both PCP theorems capture the Teacher counterexample inside the \emph{step body} of an \texttt{HTm::FIter}: in \texttt{P5::pcp\_gap\_target\_kpt}, \texttt{sym\_eval\_tree} at \texttt{dialectica.rs:5758-5769} rejects the step immediately (\texttt{rc=1}, 380.6~ms: \emph{``FIter step captures Teacher oracle''}) before forcing free base-type variables; in \texttt{P1::pcp\_np\_witness\_kpt}, transitive \texttt{list\_ind} lemmas inside \texttt{by\_lem} additionally cause translation timeouts ($>240$~s). Both diagnostics are logged as \texttt{IMP-13} rather than patched in the frozen \texttt{v0} baseline.
+
+% ============================================================================
+\section{Discussion: The Case for Shallow Automechanisation in \texorpdfstring{\Polly{}}{Polly}}
+\label{sec:discussion}
+
+\paragraph{Why Shallow Wins Even Before Optimisation.}
+Across 80 controlled trials---including five substantive pillars of Pich's PCP-in-$\PV$ formalisation---the case for shallow bounded-arithmetic automechanisation rests on three structural facts rather than benchmark tuning:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item \textbf{Zero Encoding Overhead Without Weakening the TCB.} \Polly{} eliminates manual de Bruijn shifting, context typing proofs, and well-formedness \texttt{Ltac} scripting completely, yet every passing certificate carries the \emph{same} machine-checked guarantee as Direct Rocq: axiom-free acceptance by \texttt{KernelChecker.v}.
+  \item \textbf{First-Shot Reliability and Linear Scalability.} Working natively with typed inductive sorts and \texttt{?} goal holes delivered \textbf{25/26 (96.2\%)} first-attempt passes and linear $O(d^{0.97})$ scaling in composition depth (Experiment~3), whereas Direct Rocq failed 61.5\% of tasks under de Bruijn attrition and reflected Lean~4 hit superlinear $O(d^{2.77})$ blowup and \texttt{maxRecDepth} kernel crashes past $d=2$.
+  \item \textbf{Why PCP Compressed Less Than Exp~2---and Why That Strengthens the Case.} On compact single-module recursive theorems (Experiment~2), \Polly{} compressed static code by $20.0\times$--$50.2\times$ over Lean~4. On $\mathsf{P2}$ ($3.02\times$) and $\mathsf{P3}$ ($5.01\times$), the absence of \texttt{import std.*}, tuple-list \texttt{rec def} memoisation (\texttt{IMP-11}), and DAG congruence factoring (\texttt{IMP-12}) forced \Polly{} authors to write fixed-capacity \texttt{iter} wrappers and manual norm lemmas. That an unoptimised prototype \emph{still} achieved $4.81\times$--$9.37\times$ static savings and 100\% completion on Dinur-style reductions demonstrates how wide the underlying structural margin is.
+\end{enumerate}
+
+\paragraph{Concrete Engineering Headroom Beyond \texttt{v0}.}
+Experiment~5 directly isolated three new unimplemented improvements alongside the earlier \texttt{IMP-01}--\texttt{IMP-10} backlog (the first ten of which have already landed in \Polly{} \texttt{v0.1} after data collection):
+\begin{itemize}[leftmargin=1.6em,itemsep=2pt]
+  \item \textbf{\texttt{IMP-01} \& \texttt{IMP-02} (DAG Export \& Incremental Inspection).} Hash-consed \texttt{let}-sharing eliminates the 30.7--64.7~MB unshared \texttt{.v} exports observed on $\mathsf{P1}$--$\mathsf{P3}$ (and 120--136~MB on $\mathsf{D3}$--$\mathsf{D5}$), while targeted \texttt{-{}-holes-only} inspection removes the 92.1\% full-module echo tax observed on $\mathsf{P1}$--$\mathsf{P5}$.
+  \item \textbf{\texttt{IMP-11} (Multi-Tuple \texttt{rec def} \& Product Bounds).} Memoising \texttt{(D5Prod)} functor-map normalisation on deep tuple lists (\texttt{Coin2}, \texttt{IClause3}, \texttt{Con2\_4}) and adding \texttt{KTm::Mul} monotonicity rules in \texttt{n1\_linarith} lets authors write direct \texttt{rec def} reductions with polynomial bounds like \texttt{bounded\_by |vs| * |vs|}.
+  \item \textbf{\texttt{IMP-12} (DAG Congruence Under \texttt{unfold\_iter}).} Factoring repeated recursive \texttt{iter} tails behind opaque placeholders prevents the elaboration RSS spikes seen on $\mathsf{P3}$'s high-arity step binders (\texttt{wh\_consistent}, \texttt{alpha\_red\_at}).
+  \item \textbf{\texttt{IMP-13} (KPT Unfolding of Oracle-Capturing Iterators).} Forcing free \texttt{HTy::Base} variables captured by \texttt{HTm::FIter.step} prior to checking \texttt{htm\_has\_oracle\_in\_env} and short-circuiting \texttt{Unit}-witness \texttt{[IPV]} $\Pi_1$ lemmas unlocks automated KPT Student--Teacher extraction on $\mathsf{P1}$ and $\mathsf{P5}$.
+\end{itemize}
+
+\paragraph{Outlook and Estimated Practical Efficiency.}
+Even on unmodified \Polly{} \texttt{v0} with zero standard-library imports, automechanising bounded arithmetic requires roughly \textbf{$5\times$--$15\times$ fewer static tokens} ($\sim 13.5\times$ geometric mean) and \textbf{$2\times$--$7\times$ fewer dynamic tokens} than reflected Lean~4, and \textbf{$8\times$--$33\times$ fewer static tokens} / \textbf{$11\times$--$18\times$ fewer dynamic tokens} than Direct Rocq. Once \texttt{stdlib} reuse, \texttt{-{}-holes-only} inspection, and \texttt{IMP-11}--\texttt{IMP-13} are active, we estimate the practical end-to-end automechanisation advantage on full complexity-theoretic developments---such as completing the remaining expander-graph preprocessing lemmas of Dinur's PCP theorem or proof-complexity lower bounds in $\PV$ and $\Slev{1}$---at \textbf{$10\times$--$20\times$ fewer tokens than Lean~4} and \textbf{$25\times$--$50\times{}+$ fewer tokens than Direct Rocq}.
+
+\paragraph{Artefact Availability.}
+All 15 blinded PCP trial workspaces, reference cards, locked verifiers, \texttt{results\_exp5.json}, \texttt{extraction\_results\_exp5.json}, and the detailed report \texttt{exp5\_pcp\_report.md} are archived alongside this paper under \texttt{benchmarks/exp5\_pcp/} in \url{https://github.com/anupamdas/typed-bounded-arithmetic}.
+
+\FloatBarrier
+\begin{thebibliography}{99}
+
+\bibitem{ALMSS1998}
+S.~Arora, C.~Lund, R.~Motwani, M.~Sudan, and M.~Szegedy.
+\newblock Proof verification and the hardness of approximation problems.
+\newblock \emph{Journal of the ACM}, 45(3):501--555, 1998.
+
+\bibitem{AS1998}
+S.~Arora and S.~Safra.
+\newblock Probabilistic checking of proofs: a new characterization of $\mathsf{NP}$.
+\newblock \emph{Journal of the ACM}, 45(1):70--122, 1998.
+
+\bibitem{BertotCasteran2004}
+Y.~Bertot and P.~Cast\'eran.
+\newblock \emph{Interactive Theorem Proving and Program Development: Coq'Art}.
+\newblock Springer, 2004.
+
+\bibitem{BLR1993}
+M.~Blum, M.~Luby, and M.~Rubinfeld.
+\newblock Self-testing/correcting with applications to numerical problems.
+\newblock \emph{Journal of Computer and System Sciences}, 47(3):549--595, 1993.
+
+\bibitem{Buss1986}
+S.~R.~Buss.
+\newblock \emph{Bounded Arithmetic}.
+\newblock Bibliopolis, 1986.
+
+\bibitem{Cook1975}
+S.~A.~Cook.
+\newblock Feasibly constructive proofs and the propositional calculus.
+\newblock In \emph{Proceedings of STOC '75}, pages 83--97. ACM, 1975.
+
+\bibitem{CookNguyen2010}
+S.~A.~Cook and P.~Nguyen.
+\newblock \emph{Logical Foundations of Proof Complexity}.
+\newblock Cambridge University Press, 2010.
+
+\bibitem{CookUrquhart1993}
+S.~A.~Cook and A.~Urquhart.
+\newblock Functional interpretations of feasibly constructive arithmetic.
+\newblock \emph{Annals of Pure and Applied Logic}, 63(2):103--200, 1993.
+
+\bibitem{DasTBA2026}
+A.~Das.
+\newblock Polynomially bounded arithmetic over positive inductive types: Substructure induction, conservativity, and feasible constructivity.
+\newblock Manuscript and Rocq/Rust formalisation, \url{https://github.com/anupamdas/typed-bounded-arithmetic}, 2026.
+
+\bibitem{deMoura2021Lean4}
+L.~de~Moura and S.~Ullrich.
+\newblock The {Lean~4} theorem prover and programming language.
+\newblock In \emph{Automated Deduction -- CADE~28}, LNCS 12699, pages 625--635. Springer, 2021.
+
+\bibitem{Dinur2007}
+I.~Dinur.
+\newblock The {PCP} theorem by gap amplification.
+\newblock \emph{Journal of the ACM}, 54(3):12:1--12:44, 2007.
+
+\bibitem{Krajicek1995}
+J.~Kraj\'{\i}\v{c}ek.
+\newblock \emph{Bounded Arithmetic, Propositional Logic, and Complexity Theory}.
+\newblock Cambridge University Press, 1995.
+
+\bibitem{KPT1991}
+J.~Kraj\'{\i}\v{c}ek, P.~Pudl\'ak, and G.~Takeuti.
+\newblock Bounded arithmetic and the polynomial hierarchy.
+\newblock \emph{Annals of Pure and Applied Logic}, 52(1--2):143--153, 1991.
+
+\bibitem{Pich2015PCP}
+J.~Pich.
+\newblock Logical strength of complexity theory and a formalization of the {PCP} theorem in bounded arithmetic.
+\newblock \emph{Logical Methods in Computer Science}, 11(2:8):1--36, 2015. (arXiv:1412.3246.)
+
+\end{thebibliography}
+
+\end{document}

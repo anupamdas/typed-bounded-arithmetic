@@ -1,0 +1,1450 @@
+module exp5_p2
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+def band (a : Two) (b : Two) : Two := case a { inl u => ff | inr u => b }
+def bor  (a : Two) (b : Two) : Two := case a { inl u => b | inr u => tt }
+def bxor (a : Two) (b : Two) : Two := case a { inl u => b | inr u => bnot(b) }
+def beq  (a : Two) (b : Two) : Two := case a { inl u => bnot(b) | inr u => b }
+
+def w2_head (w : W2) : Two := case out(w) { inl u => ff | inr p => fst(p) }
+def w2_tail (w : W2) : W2 := case out(w) { inl u => nil[Two] | inr p => snd(p) }
+def w2_drop (w : W2) (k : N1) : W2 :=
+  iter[W2](k, z => case z { inl u => w | inr r => w2_tail(r) }, w)
+def w2_nth (w : W2) (idx : N1) : Two := w2_head(w2_drop(w, idx))
+
+type Lit := N1 * Two
+type Clause3 := Lit * (Lit * Lit)
+type IClause3 := N1 * Clause3
+type CNF3 := List(IClause3)
+type Sym8 := Two * (Two * Two)
+type SuperAssign := List(Sym8)
+
+def sym8_head (y : SuperAssign) : Sym8 :=
+  case out(y) { inl u => (ff, (ff, ff)) | inr p => fst(p) }
+def sym8_tail (y : SuperAssign) : SuperAssign :=
+  case out(y) { inl u => nil[Sym8] | inr p => snd(p) }
+def sym8_drop (y : SuperAssign) (k : N1) : SuperAssign :=
+  iter[SuperAssign](k, z => case z { inl u => y | inr r => sym8_tail(r) }, y)
+def sym8_nth (y : SuperAssign) (idx : N1) : Sym8 := sym8_head(sym8_drop(y, idx))
+
+def sym8_eq (a : Sym8) (b : Sym8) : Two :=
+  band(beq(fst(a), fst(b)), band(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b)))))
+def eval_clause_bits (signs : Sym8) (vals : Sym8) : Two :=
+  bor(beq(fst(vals), fst(signs)), bor(beq(fst(snd(vals)), fst(snd(signs))), beq(snd(snd(vals)), snd(snd(signs)))))
+def clause_signs (c : Clause3) : Sym8 := (snd(fst(c)), (snd(fst(snd(c))), snd(snd(snd(c)))))
+def clause_tuple (u : W2) (c : Clause3) : Sym8 :=
+  (w2_nth(u, fst(fst(c))), (w2_nth(u, fst(fst(snd(c)))), w2_nth(u, fst(snd(snd(c))))))
+def eval_clause3 (u : W2) (c : Clause3) : Two :=
+  eval_clause_bits(clause_signs(c), clause_tuple(u, c))
+def eval_con1 (u : W2) (y : SuperAssign) (ic : IClause3) : Two :=
+  band(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+       beq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic))))))
+def eval_con2 (u : W2) (y : SuperAssign) (ic : IClause3) : Two :=
+  band(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+       beq(fst(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(fst(snd(snd(ic)))))))
+def eval_con3 (u : W2) (y : SuperAssign) (ic : IClause3) : Two :=
+  band(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+       beq(snd(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(snd(snd(snd(ic)))))))
+
+def eval_3cnf_at (cap : N1) (u : W2) (phi : CNF3) : W2 :=
+  iter[W2](phi, z => case z { inl unit => nil[Two] | inr p => cons(eval_clause3(u, snd(fst(p))), snd(p)) }, cap)
+def eval_3cnf (u : W2) (phi : CNF3) : W2 :=
+  eval_3cnf_at(|phi|, u, phi)
+
+def arity_red_at (cap : N1) (u : W2) (y : SuperAssign) (phi : CNF3) : W2 :=
+  iter[W2](phi, z => case z {
+    inl unit => nil[Two]
+  | inr p => cons(eval_con1(u, y, fst(p)), cons(eval_con2(u, y, fst(p)), cons(eval_con3(u, y, fst(p)), snd(p))))
+  }, cap)
+def arity_red (u : W2) (y : SuperAssign) (phi : CNF3) : W2 :=
+  arity_red_at(|phi|, u, y, phi)
+
+def super_consistent (u : W2) (y : SuperAssign) (phi : CNF3) : Two :=
+  iter[Two](phi, z => case z {
+    inl unit => tt
+  | inr p => band(sym8_eq(sym8_nth(y, fst(fst(p))), clause_tuple(u, snd(fst(p)))), snd(p))
+  }, tt)
+
+rec def w2_len (w : W2) : N1 bounded_by w :=
+  match w { nil => 0 | cons b bs rec => succ(rec) }
+
+rec def count_ff (w : W2) : N1 bounded_by w :=
+  match w { nil => 0 | cons b bs rec => case b { inl u => succ(rec) | inr u => rec } }
+
+theorem [IPV] two_norm_eq (b : Two) : |b| = 2 := by {
+  cases_sum b {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      simp_eq
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      simp_eq
+  }
+}
+
+theorem [IPV] two_norm_le_tt (b : Two) : |b| <= |tt| := by {
+  have hb : |b| = 2 := by { exact two_norm_eq(b) }
+  simp
+  rw hb
+  sub_auto
+}
+
+theorem [IPV] n1_le_norm (n : N1) : 3 + n <= |n| := by {
+  n1_ind n {
+    zero => n1_linarith
+  | succ k ih => n1_linarith
+  }
+}
+
+theorem [IPV] cap_le_norm (cap : N1) : cap <= |cap| := by {
+  have hc : 3 + cap <= |cap| := by { exact n1_le_norm(cap) }
+  n1_linarith
+}
+
+theorem [IPV] lit_norm_lb (l : Lit) : 6 <= |l| := by {
+  have h1 : |l| = |(fst(l), snd(l))| := by { cong (z => |z|) ax_d2_eta(l) }
+  have hn : 3 <= |fst(l)| := by {
+    have hn0 : 3 + fst(l) <= |fst(l)| := by { exact n1_le_norm(fst(l)) }
+    n1_linarith
+  }
+  have hb : |snd(l)| = 2 := by { exact two_norm_eq(snd(l)) }
+  rw h1
+  simp
+  rw hb
+  n1_linarith
+}
+
+theorem [IPV] lit_pair_norm_lb (p : Lit * Lit) : 13 <= |p| := by {
+  have h1 : |p| = |(fst(p), snd(p))| := by { cong (z => |z|) ax_d2_eta(p) }
+  have hl1 : 6 <= |fst(p)| := by { exact lit_norm_lb(fst(p)) }
+  have hl2 : 6 <= |snd(p)| := by { exact lit_norm_lb(snd(p)) }
+  rw h1
+  simp
+  n1_linarith
+}
+
+theorem [IPV] clause3_norm_lb (c : Clause3) : 20 <= |c| := by {
+  have h1 : |c| = |(fst(c), snd(c))| := by { cong (z => |z|) ax_d2_eta(c) }
+  have hl1 : 6 <= |fst(c)| := by { exact lit_norm_lb(fst(c)) }
+  have hp : 13 <= |snd(c)| := by { exact lit_pair_norm_lb(snd(c)) }
+  rw h1
+  simp
+  n1_linarith
+}
+
+theorem [IPV] iclause3_norm_lb (ic : IClause3) : 24 <= |ic| := by {
+  have h1 : |ic| = |(fst(ic), snd(ic))| := by { cong (z => |z|) ax_d2_eta(ic) }
+  have hn : 3 <= |fst(ic)| := by {
+    have hn0 : 3 + fst(ic) <= |fst(ic)| := by { exact n1_le_norm(fst(ic)) }
+    n1_linarith
+  }
+  have hc : 20 <= |snd(ic)| := by { exact clause3_norm_lb(snd(ic)) }
+  rw h1
+  simp
+  n1_linarith
+}
+
+theorem [IPV] rest_norm_le_cons (ic : IClause3) (rest : CNF3) :
+  |rest| <= |cons(ic, rest)| := by {
+  simp
+  n1_linarith
+}
+
+theorem [IPV] cons1_norm_le_cons (b : Two) (w : W2) (ic : IClause3) (rest : CNF3) :
+  |w| <= |rest| -> |cons(b, w)| <= |cons(ic, rest)| := by {
+  intro hw;
+  have hb : |b| = 2 := by { exact two_norm_eq(b) }
+  have hic : 24 <= |ic| := by { exact iclause3_norm_lb(ic) }
+  simp
+  rw hb
+  n1_linarith
+}
+
+theorem [IPV] cons3_norm_le_cons (b1 : Two) (b2 : Two) (b3 : Two) (w : W2) (ic : IClause3) (rest : CNF3) :
+  |w| <= |rest| -> |cons(b1, cons(b2, cons(b3, w)))| <= |cons(ic, rest)| := by {
+  intro hw;
+  have hb1 : |b1| = 2 := by { exact two_norm_eq(b1) }
+  have hb2 : |b2| = 2 := by { exact two_norm_eq(b2) }
+  have hb3 : |b3| = 2 := by { exact two_norm_eq(b3) }
+  have hic : 24 <= |ic| := by { exact iclause3_norm_lb(ic) }
+  simp
+  rw hb1
+  rw hb2
+  rw hb3
+  n1_linarith
+}
+
+theorem [IPV] eval_3cnf_at_nil (cap : N1) (u : W2) :
+  eval_3cnf_at(cap, u, nil[IClause3]) = nil[Two] := by {
+  unfold_iter {
+    have hc : 3 + cap <= |cap| := by { exact n1_le_norm(cap) }
+    simp
+    n1_linarith
+  }
+  simp_eq
+}
+
+theorem [IPV] eval_3cnf_branch_beta (u : W2) (ic : IClause3) (w : W2) :
+  case inr[One, (IClause3 * W2)]((ic, w)) {
+    inl unit => nil[Two]
+  | inr p => cons(eval_clause3(u, snd(fst(p))), snd(p))
+  } = cons(eval_clause3(u, snd(ic)), w) := by {
+  simp_eq
+}
+
+theorem [IPV] eval_3cnf_map_beta (cap : N1) (u : W2) (ic : IClause3) (rest : CNF3) :
+  map[A0: CNF3 => (One + (IClause3 * A0))](inr[One, (IClause3 * CNF3)]((ic, rest)), x0 => eval_3cnf_at(cap, u, x0)) =
+  inr[One, (IClause3 * W2)]((ic, eval_3cnf_at(cap, u, rest))) := by {
+  simp_eq
+}
+
+theorem [IPV] eval_3cnf_cand_eq (cap : N1) (u : W2) (ic : IClause3) (rest : CNF3) :
+  case map[A0: CNF3 => (One + (IClause3 * A0))](inr[One, (IClause3 * CNF3)]((ic, rest)), x0 => eval_3cnf_at(cap, u, x0)) {
+    inl unit => nil[Two]
+  | inr p => cons(eval_clause3(u, snd(fst(p))), snd(p))
+  } = cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap, u, rest)) := by {
+  trans case inr[One, (IClause3 * W2)]((ic, eval_3cnf_at(cap, u, rest))) {
+    inl unit => nil[Two]
+  | inr p => cons(eval_clause3(u, snd(fst(p))), snd(p))
+  } {
+    cong (z => case z {
+      inl unit => nil[Two]
+    | inr p => cons(eval_clause3(u, snd(fst(p))), snd(p))
+    }) eval_3cnf_map_beta(cap, u, ic, rest)
+  } {
+    exact eval_3cnf_branch_beta(u, ic, eval_3cnf_at(cap, u, rest))
+  }
+}
+
+theorem [IPV] eval_3cnf_at_norm_le (cap : N1) (u : W2) (phi : CNF3) :
+  |phi| <= cap -> |eval_3cnf_at(cap, u, phi)| <= |phi| := by {
+  list_ind phi {
+    nil =>
+      intro h_cap;
+      rw eval_3cnf_at_nil(cap, u)
+      sub_auto
+  | cons ic rest ih =>
+      intro h_cap;
+      have h_rest_cap : |rest| <= cap := by {
+        trans_sub |cons(ic, rest)| {
+          exact rest_norm_le_cons(ic, rest)
+        } {
+          exact h_cap
+        }
+      }
+      have h_ih : |eval_3cnf_at(cap, u, rest)| <= |rest| := by {
+        apply ih { exact h_rest_cap }
+      }
+      have h_cons_le : |cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap, u, rest))| <= |cons(ic, rest)| := by {
+        apply cons1_norm_le_cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap, u, rest), ic, rest) {
+          exact h_ih
+        }
+      }
+      have h_step : eval_3cnf_at(cap, u, cons(ic, rest)) =
+        cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap, u, rest)) := by {
+        unfold_iter {
+          rw eval_3cnf_cand_eq(cap, u, ic, rest)
+          trans_sub |cons(ic, rest)| {
+            exact h_cons_le
+          } {
+            trans_sub cap {
+              exact h_cap
+            } {
+              exact cap_le_norm(cap)
+            }
+          }
+        }
+        exact eval_3cnf_cand_eq(cap, u, ic, rest)
+      }
+      rw h_step
+      exact h_cons_le
+  }
+}
+
+theorem [IPV] eval_3cnf_at_cons (cap : N1) (u : W2) (ic : IClause3) (rest : CNF3) :
+  |cons(ic, rest)| <= cap ->
+  eval_3cnf_at(cap, u, cons(ic, rest)) = cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap, u, rest)) := by {
+  intro h_cap;
+  have h_rest_cap : |rest| <= cap := by {
+    trans_sub |cons(ic, rest)| {
+      exact rest_norm_le_cons(ic, rest)
+    } {
+      exact h_cap
+    }
+  }
+  have h_ih : |eval_3cnf_at(cap, u, rest)| <= |rest| := by {
+    apply eval_3cnf_at_norm_le(cap, u, rest) { exact h_rest_cap }
+  }
+  unfold_iter {
+    rw eval_3cnf_cand_eq(cap, u, ic, rest)
+    trans_sub |cons(ic, rest)| {
+      apply cons1_norm_le_cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap, u, rest), ic, rest) {
+        exact h_ih
+      }
+    } {
+      trans_sub cap {
+        exact h_cap
+      } {
+        exact cap_le_norm(cap)
+      }
+    }
+  }
+  exact eval_3cnf_cand_eq(cap, u, ic, rest)
+}
+
+theorem [IPV] arity_red_at_nil (cap : N1) (u : W2) (y : SuperAssign) :
+  arity_red_at(cap, u, y, nil[IClause3]) = nil[Two] := by {
+  unfold_iter {
+    have hc : 3 + cap <= |cap| := by { exact n1_le_norm(cap) }
+    simp
+    n1_linarith
+  }
+  simp_eq
+}
+
+theorem [IPV] arity_red_branch_beta (u : W2) (y : SuperAssign) (ic : IClause3) (w : W2) :
+  case inr[One, (IClause3 * W2)]((ic, w)) {
+    inl unit => nil[Two]
+  | inr p => cons(eval_con1(u, y, fst(p)), cons(eval_con2(u, y, fst(p)), cons(eval_con3(u, y, fst(p)), snd(p))))
+  } = cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), w))) := by {
+  simp_eq
+}
+
+theorem [IPV] arity_red_map_beta (cap : N1) (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  map[A0: CNF3 => (One + (IClause3 * A0))](inr[One, (IClause3 * CNF3)]((ic, rest)), x0 => arity_red_at(cap, u, y, x0)) =
+  inr[One, (IClause3 * W2)]((ic, arity_red_at(cap, u, y, rest))) := by {
+  simp_eq
+}
+
+theorem [IPV] arity_red_cand_eq (cap : N1) (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  case map[A0: CNF3 => (One + (IClause3 * A0))](inr[One, (IClause3 * CNF3)]((ic, rest)), x0 => arity_red_at(cap, u, y, x0)) {
+    inl unit => nil[Two]
+  | inr p => cons(eval_con1(u, y, fst(p)), cons(eval_con2(u, y, fst(p)), cons(eval_con3(u, y, fst(p)), snd(p))))
+  } = cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap, u, y, rest)))) := by {
+  trans case inr[One, (IClause3 * W2)]((ic, arity_red_at(cap, u, y, rest))) {
+    inl unit => nil[Two]
+  | inr p => cons(eval_con1(u, y, fst(p)), cons(eval_con2(u, y, fst(p)), cons(eval_con3(u, y, fst(p)), snd(p))))
+  } {
+    cong (z => case z {
+      inl unit => nil[Two]
+    | inr p => cons(eval_con1(u, y, fst(p)), cons(eval_con2(u, y, fst(p)), cons(eval_con3(u, y, fst(p)), snd(p))))
+    }) arity_red_map_beta(cap, u, y, ic, rest)
+  } {
+    exact arity_red_branch_beta(u, y, ic, arity_red_at(cap, u, y, rest))
+  }
+}
+
+theorem [IPV] arity_red_at_norm_le (cap : N1) (u : W2) (y : SuperAssign) (phi : CNF3) :
+  |phi| <= cap -> |arity_red_at(cap, u, y, phi)| <= |phi| := by {
+  list_ind phi {
+    nil =>
+      intro h_cap;
+      rw arity_red_at_nil(cap, u, y)
+      sub_auto
+  | cons ic rest ih =>
+      intro h_cap;
+      have h_rest_cap : |rest| <= cap := by {
+        trans_sub |cons(ic, rest)| {
+          exact rest_norm_le_cons(ic, rest)
+        } {
+          exact h_cap
+        }
+      }
+      have h_ih : |arity_red_at(cap, u, y, rest)| <= |rest| := by {
+        apply ih { exact h_rest_cap }
+      }
+      have h_cons_le : |cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap, u, y, rest))))| <= |cons(ic, rest)| := by {
+        apply cons3_norm_le_cons(eval_con1(u, y, ic), eval_con2(u, y, ic), eval_con3(u, y, ic), arity_red_at(cap, u, y, rest), ic, rest) {
+          exact h_ih
+        }
+      }
+      have h_step : arity_red_at(cap, u, y, cons(ic, rest)) =
+        cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap, u, y, rest)))) := by {
+        unfold_iter {
+          rw arity_red_cand_eq(cap, u, y, ic, rest)
+          trans_sub |cons(ic, rest)| {
+            exact h_cons_le
+          } {
+            trans_sub cap {
+              exact h_cap
+            } {
+              exact cap_le_norm(cap)
+            }
+          }
+        }
+        exact arity_red_cand_eq(cap, u, y, ic, rest)
+      }
+      rw h_step
+      exact h_cons_le
+  }
+}
+
+theorem [IPV] arity_red_at_cons (cap : N1) (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  |cons(ic, rest)| <= cap ->
+  arity_red_at(cap, u, y, cons(ic, rest)) =
+    cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap, u, y, rest)))) := by {
+  intro h_cap;
+  have h_rest_cap : |rest| <= cap := by {
+    trans_sub |cons(ic, rest)| {
+      exact rest_norm_le_cons(ic, rest)
+    } {
+      exact h_cap
+    }
+  }
+  have h_ih : |arity_red_at(cap, u, y, rest)| <= |rest| := by {
+    apply arity_red_at_norm_le(cap, u, y, rest) { exact h_rest_cap }
+  }
+  unfold_iter {
+    rw arity_red_cand_eq(cap, u, y, ic, rest)
+    trans_sub |cons(ic, rest)| {
+      apply cons3_norm_le_cons(eval_con1(u, y, ic), eval_con2(u, y, ic), eval_con3(u, y, ic), arity_red_at(cap, u, y, rest), ic, rest) {
+        exact h_ih
+      }
+    } {
+      trans_sub cap {
+        exact h_cap
+      } {
+        exact cap_le_norm(cap)
+      }
+    }
+  }
+  exact arity_red_cand_eq(cap, u, y, ic, rest)
+}
+
+theorem [IPV] super_consistent_nil (u : W2) (y : SuperAssign) :
+  super_consistent(u, y, nil[IClause3]) = tt := by {
+  unfold_iter {
+    sub_auto
+  }
+  simp_eq
+}
+
+theorem [IPV] super_consistent_branch_beta (u : W2) (y : SuperAssign) (ic : IClause3) (b : Two) :
+  case inr[One, (IClause3 * Two)]((ic, b)) {
+    inl unit => tt
+  | inr p => band(sym8_eq(sym8_nth(y, fst(fst(p))), clause_tuple(u, snd(fst(p)))), snd(p))
+  } = band(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), b) := by {
+  simp_eq
+}
+
+theorem [IPV] super_consistent_map_beta (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  map[A0: CNF3 => (One + (IClause3 * A0))](inr[One, (IClause3 * CNF3)]((ic, rest)), x0 => super_consistent(u, y, x0)) =
+  inr[One, (IClause3 * Two)]((ic, super_consistent(u, y, rest))) := by {
+  simp_eq
+}
+
+theorem [IPV] super_consistent_cand_eq (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  case map[A0: CNF3 => (One + (IClause3 * A0))](inr[One, (IClause3 * CNF3)]((ic, rest)), x0 => super_consistent(u, y, x0)) {
+    inl unit => tt
+  | inr p => band(sym8_eq(sym8_nth(y, fst(fst(p))), clause_tuple(u, snd(fst(p)))), snd(p))
+  } = band(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), super_consistent(u, y, rest)) := by {
+  trans case inr[One, (IClause3 * Two)]((ic, super_consistent(u, y, rest))) {
+    inl unit => tt
+  | inr p => band(sym8_eq(sym8_nth(y, fst(fst(p))), clause_tuple(u, snd(fst(p)))), snd(p))
+  } {
+    cong (z => case z {
+      inl unit => tt
+    | inr p => band(sym8_eq(sym8_nth(y, fst(fst(p))), clause_tuple(u, snd(fst(p)))), snd(p))
+    }) super_consistent_map_beta(u, y, ic, rest)
+  } {
+    exact super_consistent_branch_beta(u, y, ic, super_consistent(u, y, rest))
+  }
+}
+
+theorem [IPV] super_consistent_cons (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  super_consistent(u, y, cons(ic, rest)) =
+    band(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), super_consistent(u, y, rest)) := by {
+  unfold_iter {
+    rw super_consistent_cand_eq(u, y, ic, rest)
+    exact two_norm_le_tt(band(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), super_consistent(u, y, rest)))
+  }
+  exact super_consistent_cand_eq(u, y, ic, rest)
+}
+
+theorem [IPV] eval_3cnf_nil (u : W2) :
+  eval_3cnf(u, nil[IClause3]) = nil[Two] := by {
+  exact eval_3cnf_at_nil(|nil[IClause3]|, u)
+}
+
+theorem [IPV] eval_3cnf_at_irrel (cap1 : N1) (cap2 : N1) (u : W2) (phi : CNF3) :
+  |phi| <= cap1 -> |phi| <= cap2 -> eval_3cnf_at(cap1, u, phi) = eval_3cnf_at(cap2, u, phi) := by {
+  list_ind phi {
+    nil =>
+      intros h1 h2;
+      trans nil[Two] {
+        exact eval_3cnf_at_nil(cap1, u)
+      } {
+        sym
+        exact eval_3cnf_at_nil(cap2, u)
+      }
+  | cons ic rest ih =>
+      intros h1 h2;
+      have hr1 : |rest| <= cap1 := by {
+        trans_sub |cons(ic, rest)| {
+          exact rest_norm_le_cons(ic, rest)
+        } {
+          exact h1
+        }
+      }
+      have hr2 : |rest| <= cap2 := by {
+        trans_sub |cons(ic, rest)| {
+          exact rest_norm_le_cons(ic, rest)
+        } {
+          exact h2
+        }
+      }
+      have h_ih : eval_3cnf_at(cap1, u, rest) = eval_3cnf_at(cap2, u, rest) := by {
+        apply ih { exact hr1 } { exact hr2 }
+      }
+      have hs1 : eval_3cnf_at(cap1, u, cons(ic, rest)) =
+        cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap1, u, rest)) := by {
+        apply eval_3cnf_at_cons(cap1, u, ic, rest) { exact h1 }
+      }
+      have hs2 : eval_3cnf_at(cap2, u, cons(ic, rest)) =
+        cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap2, u, rest)) := by {
+        apply eval_3cnf_at_cons(cap2, u, ic, rest) { exact h2 }
+      }
+      trans cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap1, u, rest)) {
+        exact hs1
+      } {
+        trans cons(eval_clause3(u, snd(ic)), eval_3cnf_at(cap2, u, rest)) {
+          cong (z => cons(eval_clause3(u, snd(ic)), z)) h_ih
+        } {
+          sym
+          exact hs2
+        }
+      }
+  }
+}
+
+theorem [IPV] eval_3cnf_cons (u : W2) (ic : IClause3) (rest : CNF3) :
+  eval_3cnf(u, cons(ic, rest)) = cons(eval_clause3(u, snd(ic)), eval_3cnf(u, rest)) := by {
+  have h_self : |cons(ic, rest)| <= |cons(ic, rest)| := by { sub_auto }
+  have hr1 : |rest| <= |cons(ic, rest)| := by { exact rest_norm_le_cons(ic, rest) }
+  have hr2 : |rest| <= |rest| := by { sub_auto }
+  have hs : eval_3cnf_at(|cons(ic, rest)|, u, cons(ic, rest)) =
+    cons(eval_clause3(u, snd(ic)), eval_3cnf_at(|cons(ic, rest)|, u, rest)) := by {
+    apply eval_3cnf_at_cons(|cons(ic, rest)|, u, ic, rest) { exact h_self }
+  }
+  have hi : eval_3cnf_at(|cons(ic, rest)|, u, rest) = eval_3cnf_at(|rest|, u, rest) := by {
+    apply eval_3cnf_at_irrel(|cons(ic, rest)|, |rest|, u, rest) { exact hr1 } { exact hr2 }
+  }
+  trans cons(eval_clause3(u, snd(ic)), eval_3cnf_at(|cons(ic, rest)|, u, rest)) {
+    exact hs
+  } {
+    cong (z => cons(eval_clause3(u, snd(ic)), z)) hi
+  }
+}
+
+theorem [IPV] arity_red_nil (u : W2) (y : SuperAssign) :
+  arity_red(u, y, nil[IClause3]) = nil[Two] := by {
+  exact arity_red_at_nil(|nil[IClause3]|, u, y)
+}
+
+theorem [IPV] arity_red_at_irrel (cap1 : N1) (cap2 : N1) (u : W2) (y : SuperAssign) (phi : CNF3) :
+  |phi| <= cap1 -> |phi| <= cap2 -> arity_red_at(cap1, u, y, phi) = arity_red_at(cap2, u, y, phi) := by {
+  list_ind phi {
+    nil =>
+      intros h1 h2;
+      trans nil[Two] {
+        exact arity_red_at_nil(cap1, u, y)
+      } {
+        sym
+        exact arity_red_at_nil(cap2, u, y)
+      }
+  | cons ic rest ih =>
+      intros h1 h2;
+      have hr1 : |rest| <= cap1 := by {
+        trans_sub |cons(ic, rest)| {
+          exact rest_norm_le_cons(ic, rest)
+        } {
+          exact h1
+        }
+      }
+      have hr2 : |rest| <= cap2 := by {
+        trans_sub |cons(ic, rest)| {
+          exact rest_norm_le_cons(ic, rest)
+        } {
+          exact h2
+        }
+      }
+      have h_ih : arity_red_at(cap1, u, y, rest) = arity_red_at(cap2, u, y, rest) := by {
+        apply ih { exact hr1 } { exact hr2 }
+      }
+      have hs1 : arity_red_at(cap1, u, y, cons(ic, rest)) =
+        cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap1, u, y, rest)))) := by {
+        apply arity_red_at_cons(cap1, u, y, ic, rest) { exact h1 }
+      }
+      have hs2 : arity_red_at(cap2, u, y, cons(ic, rest)) =
+        cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap2, u, y, rest)))) := by {
+        apply arity_red_at_cons(cap2, u, y, ic, rest) { exact h2 }
+      }
+      trans cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap1, u, y, rest)))) {
+        exact hs1
+      } {
+        trans cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(cap2, u, y, rest)))) {
+          cong (z => cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), z)))) h_ih
+        } {
+          sym
+          exact hs2
+        }
+      }
+  }
+}
+
+theorem [IPV] arity_red_cons (u : W2) (y : SuperAssign) (ic : IClause3) (rest : CNF3) :
+  arity_red(u, y, cons(ic, rest)) =
+    cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red(u, y, rest)))) := by {
+  have h_self : |cons(ic, rest)| <= |cons(ic, rest)| := by { sub_auto }
+  have hr1 : |rest| <= |cons(ic, rest)| := by { exact rest_norm_le_cons(ic, rest) }
+  have hr2 : |rest| <= |rest| := by { sub_auto }
+  have hs : arity_red_at(|cons(ic, rest)|, u, y, cons(ic, rest)) =
+    cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(|cons(ic, rest)|, u, y, rest)))) := by {
+    apply arity_red_at_cons(|cons(ic, rest)|, u, y, ic, rest) { exact h_self }
+  }
+  have hi : arity_red_at(|cons(ic, rest)|, u, y, rest) = arity_red_at(|rest|, u, y, rest) := by {
+    apply arity_red_at_irrel(|cons(ic, rest)|, |rest|, u, y, rest) { exact hr1 } { exact hr2 }
+  }
+  trans cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red_at(|cons(ic, rest)|, u, y, rest)))) {
+    exact hs
+  } {
+    cong (z => cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), z)))) hi
+  }
+}
+
+theorem [IPV] zero_eq_mul3_zero : 0 = 3 * 0 := by {
+  n1_ring
+}
+
+theorem [IPV] len_step_3 (n : N1) : succ(succ(succ(3 * n))) = 3 * succ(n) := by {
+  n1_ring
+}
+
+theorem [IPV] w2_len_cons3 (b1 : Two) (b2 : Two) (b3 : Two) (w : W2) :
+  w2_len(cons(b1, cons(b2, cons(b3, w)))) = succ(succ(succ(w2_len(w)))) := by {
+  trans succ(w2_len(cons(b2, cons(b3, w)))) {
+    exact w2_len_cons(b1, cons(b2, cons(b3, w)))
+  } {
+    trans succ(succ(w2_len(cons(b3, w)))) {
+      cong (z => succ(z)) w2_len_cons(b2, cons(b3, w))
+    } {
+      cong (z => succ(succ(z))) w2_len_cons(b3, w)
+    }
+  }
+}
+
+theorem [IPV] arity_red_count (u : W2) (y : SuperAssign) (phi : CNF3) :
+  w2_len(arity_red(u, y, phi)) = 3 * w2_len(eval_3cnf(u, phi)) := by {
+  list_ind phi {
+    nil =>
+      have ha : w2_len(arity_red(u, y, nil[IClause3])) = 0 := by {
+        trans w2_len(nil[Two]) {
+          cong (z => w2_len(z)) arity_red_nil(u, y)
+        } {
+          exact w2_len_nil()
+        }
+      }
+      have he0 : w2_len(eval_3cnf(u, nil[IClause3])) = 0 := by {
+        trans w2_len(nil[Two]) {
+          cong (z => w2_len(z)) eval_3cnf_nil(u)
+        } {
+          exact w2_len_nil()
+        }
+      }
+      have he : 3 * w2_len(eval_3cnf(u, nil[IClause3])) = 3 * 0 := by {
+        cong (z => 3 * z) he0
+      }
+      trans 0 {
+        exact ha
+      } {
+        trans (3 * 0) {
+          exact zero_eq_mul3_zero()
+        } {
+          sym
+          exact he
+        }
+      }
+  | cons ic rest ih =>
+      have ha : w2_len(arity_red(u, y, cons(ic, rest))) =
+        succ(succ(succ(w2_len(arity_red(u, y, rest))))) := by {
+        trans w2_len(cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red(u, y, rest))))) {
+          cong (z => w2_len(z)) arity_red_cons(u, y, ic, rest)
+        } {
+          exact w2_len_cons3(eval_con1(u, y, ic), eval_con2(u, y, ic), eval_con3(u, y, ic), arity_red(u, y, rest))
+        }
+      }
+      have he : w2_len(eval_3cnf(u, cons(ic, rest))) = succ(w2_len(eval_3cnf(u, rest))) := by {
+        trans w2_len(cons(eval_clause3(u, snd(ic)), eval_3cnf(u, rest))) {
+          cong (z => w2_len(z)) eval_3cnf_cons(u, ic, rest)
+        } {
+          exact w2_len_cons(eval_clause3(u, snd(ic)), eval_3cnf(u, rest))
+        }
+      }
+      trans succ(succ(succ(w2_len(arity_red(u, y, rest))))) {
+        exact ha
+      } {
+        trans succ(succ(succ(3 * w2_len(eval_3cnf(u, rest))))) {
+          cong (z => succ(succ(succ(z)))) ih
+        } {
+          trans (3 * succ(w2_len(eval_3cnf(u, rest)))) {
+            exact len_step_3(w2_len(eval_3cnf(u, rest)))
+          } {
+            sym
+            cong (z => 3 * z) he
+          }
+        }
+      }
+  }
+}
+
+theorem [IPV] two_dichotomy (b : Two) : b = ff \/ b = tt := by {
+  cases_sum b {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      left
+      refl
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      right
+      refl
+  }
+}
+
+theorem [IPV] beq_refl (a : Two) : beq(a, a) = tt := by {
+  cases_sum a {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      simp_eq
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      simp_eq
+  }
+}
+
+theorem [IPV] beq_eq (a : Two) (b : Two) : beq(a, b) = tt -> a = b := by {
+  cases_sum a {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      cases_sum b {
+        inl v =>
+          have hv : v = unit := by { exact ax_d1_one(v) }
+          rw hv
+          intro h;
+          refl
+      | inr v =>
+          have hv : v = unit := by { exact ax_d1_one(v) }
+          rw hv
+          intro h;
+          have h_ff : beq(ff, tt) = ff := by { simp_eq }
+          have h_bad : ff = tt := by {
+            trans beq(ff, tt) { sym; exact h_ff } { exact h }
+          }
+          contradiction
+      }
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      cases_sum b {
+        inl v =>
+          have hv : v = unit := by { exact ax_d1_one(v) }
+          rw hv
+          intro h;
+          have h_ff : beq(tt, ff) = ff := by { simp_eq }
+          have h_bad : ff = tt := by {
+            trans beq(tt, ff) { sym; exact h_ff } { exact h }
+          }
+          contradiction
+      | inr v =>
+          have hv : v = unit := by { exact ax_d1_one(v) }
+          rw hv
+          intro h;
+          refl
+      }
+  }
+}
+
+theorem [IPV] band_intro_tt (a : Two) (b : Two) : a = tt -> b = tt -> band(a, b) = tt := by {
+  intros ha hb;
+  trans band(tt, b) {
+    cong (z => band(z, b)) ha
+  } {
+    trans band(tt, tt) {
+      cong (z => band(tt, z)) hb
+    } {
+      simp_eq
+    }
+  }
+}
+
+theorem [IPV] band_tt_l (a : Two) (b : Two) : band(a, b) = tt -> a = tt := by {
+  cases_sum a {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      intro h;
+      have h_ff : band(ff, b) = ff := by { simp_eq }
+      have h_bad : ff = tt := by {
+        trans band(ff, b) { sym; exact h_ff } { exact h }
+      }
+      contradiction
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      intro h;
+      refl
+  }
+}
+
+theorem [IPV] band_tt_r (a : Two) (b : Two) : band(a, b) = tt -> b = tt := by {
+  cases_sum a {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      intro h;
+      have h_ff : band(ff, b) = ff := by { simp_eq }
+      have h_bad : ff = tt := by {
+        trans band(ff, b) { sym; exact h_ff } { exact h }
+      }
+      contradiction
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      intro h;
+      have h_eq : b = band(tt, b) := by { simp_eq }
+      trans band(tt, b) { exact h_eq } { exact h }
+  }
+}
+
+theorem [IPV] fst_sym8 (a : Two) (b : Two) (c : Two) : fst((a, (b, c))) = a := by {
+  simp_eq
+}
+
+theorem [IPV] fst_snd_sym8 (a : Two) (b : Two) (c : Two) : fst(snd((a, (b, c)))) = b := by {
+  simp_eq
+}
+
+theorem [IPV] snd_snd_sym8 (a : Two) (b : Two) (c : Two) : snd(snd((a, (b, c)))) = c := by {
+  simp_eq
+}
+
+theorem [IPV] sym8_eta (s : Sym8) : s = (fst(s), (fst(snd(s)), snd(snd(s)))) := by {
+  have h1 : s = (fst(s), snd(s)) := by { exact ax_d2_eta(s) }
+  have h2 : snd(s) = (fst(snd(s)), snd(snd(s))) := by { exact ax_d2_eta(snd(s)) }
+  trans (fst(s), snd(s)) {
+    exact h1
+  } {
+    cong (z => (fst(s), z)) h2
+  }
+}
+
+theorem [IPV] sym8_ext (a : Sym8) (b : Sym8) :
+  fst(a) = fst(b) -> fst(snd(a)) = fst(snd(b)) -> snd(snd(a)) = snd(snd(b)) -> a = b := by {
+  intros e1 e2 e3;
+  have ha : a = (fst(a), (fst(snd(a)), snd(snd(a)))) := by { exact sym8_eta(a) }
+  have hb : b = (fst(b), (fst(snd(b)), snd(snd(b)))) := by { exact sym8_eta(b) }
+  have h_inner : (fst(snd(a)), snd(snd(a))) = (fst(snd(b)), snd(snd(b))) := by {
+    trans (fst(snd(b)), snd(snd(a))) {
+      cong (z => (z, snd(snd(a)))) e2
+    } {
+      cong (z => (fst(snd(b)), z)) e3
+    }
+  }
+  have h_outer : (fst(a), (fst(snd(a)), snd(snd(a)))) = (fst(b), (fst(snd(b)), snd(snd(b)))) := by {
+    trans (fst(b), (fst(snd(a)), snd(snd(a)))) {
+      cong (z => (z, (fst(snd(a)), snd(snd(a))))) e1
+    } {
+      cong (z => (fst(b), z)) h_inner
+    }
+  }
+  trans (fst(a), (fst(snd(a)), snd(snd(a)))) {
+    exact ha
+  } {
+    trans (fst(b), (fst(snd(b)), snd(snd(b)))) {
+      exact h_outer
+    } {
+      sym
+      exact hb
+    }
+  }
+}
+
+theorem [IPV] sym8_eq_to_eq (a : Sym8) (b : Sym8) : sym8_eq(a, b) = tt -> a = b := by {
+  intro h;
+  have hb1 : beq(fst(a), fst(b)) = tt := by {
+    apply band_tt_l(beq(fst(a), fst(b)), band(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b))))) {
+      exact h
+    }
+  }
+  have h_rest : band(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b)))) = tt := by {
+    apply band_tt_r(beq(fst(a), fst(b)), band(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b))))) {
+      exact h
+    }
+  }
+  have hb2 : beq(fst(snd(a)), fst(snd(b))) = tt := by {
+    apply band_tt_l(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b)))) {
+      exact h_rest
+    }
+  }
+  have hb3 : beq(snd(snd(a)), snd(snd(b))) = tt := by {
+    apply band_tt_r(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b)))) {
+      exact h_rest
+    }
+  }
+  have e1 : fst(a) = fst(b) := by { apply beq_eq(fst(a), fst(b)) { exact hb1 } }
+  have e2 : fst(snd(a)) = fst(snd(b)) := by { apply beq_eq(fst(snd(a)), fst(snd(b))) { exact hb2 } }
+  have e3 : snd(snd(a)) = snd(snd(b)) := by { apply beq_eq(snd(snd(a)), snd(snd(b))) { exact hb3 } }
+  apply sym8_ext(a, b) { exact e1 } { exact e2 } { exact e3 }
+}
+
+theorem [IPV] eval_con1_complete (u : W2) (y : SuperAssign) (ic : IClause3) :
+  eval_clause3(u, snd(ic)) = tt ->
+  sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) = tt ->
+  eval_con1(u, y, ic) = tt := by {
+  intros h_sat h_sc;
+  have h_yn : sym8_nth(y, fst(ic)) = clause_tuple(u, snd(ic)) := by {
+    apply sym8_eq_to_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) { exact h_sc }
+  }
+  have hA : eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))) = tt := by {
+    trans eval_clause3(u, snd(ic)) {
+      cong (z => eval_clause_bits(clause_signs(snd(ic)), z)) h_yn
+    } {
+      exact h_sat
+    }
+  }
+  have h_fst : fst(sym8_nth(y, fst(ic))) = w2_nth(u, fst(fst(snd(ic)))) := by {
+    trans fst(clause_tuple(u, snd(ic))) {
+      cong (z => fst(z)) h_yn
+    } {
+      exact fst_sym8(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  have hB : beq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic))))) = tt := by {
+    trans beq(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(ic))))) {
+      cong (z => beq(z, w2_nth(u, fst(fst(snd(ic)))))) h_fst
+    } {
+      exact beq_refl(w2_nth(u, fst(fst(snd(ic)))))
+    }
+  }
+  apply band_intro_tt(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                      beq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic)))))) {
+    exact hA
+  } {
+    exact hB
+  }
+}
+
+theorem [IPV] eval_con2_complete (u : W2) (y : SuperAssign) (ic : IClause3) :
+  eval_clause3(u, snd(ic)) = tt ->
+  sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) = tt ->
+  eval_con2(u, y, ic) = tt := by {
+  intros h_sat h_sc;
+  have h_yn : sym8_nth(y, fst(ic)) = clause_tuple(u, snd(ic)) := by {
+    apply sym8_eq_to_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) { exact h_sc }
+  }
+  have hA : eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))) = tt := by {
+    trans eval_clause3(u, snd(ic)) {
+      cong (z => eval_clause_bits(clause_signs(snd(ic)), z)) h_yn
+    } {
+      exact h_sat
+    }
+  }
+  have h_fst2 : fst(snd(sym8_nth(y, fst(ic)))) = w2_nth(u, fst(fst(snd(snd(ic))))) := by {
+    trans fst(snd(clause_tuple(u, snd(ic)))) {
+      cong (z => fst(snd(z))) h_yn
+    } {
+      exact fst_snd_sym8(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  have hB : beq(fst(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(fst(snd(snd(ic)))))) = tt := by {
+    trans beq(w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(fst(snd(snd(ic)))))) {
+      cong (z => beq(z, w2_nth(u, fst(fst(snd(snd(ic))))))) h_fst2
+    } {
+      exact beq_refl(w2_nth(u, fst(fst(snd(snd(ic))))))
+    }
+  }
+  apply band_intro_tt(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                      beq(fst(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))))) {
+    exact hA
+  } {
+    exact hB
+  }
+}
+
+theorem [IPV] eval_con3_complete (u : W2) (y : SuperAssign) (ic : IClause3) :
+  eval_clause3(u, snd(ic)) = tt ->
+  sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) = tt ->
+  eval_con3(u, y, ic) = tt := by {
+  intros h_sat h_sc;
+  have h_yn : sym8_nth(y, fst(ic)) = clause_tuple(u, snd(ic)) := by {
+    apply sym8_eq_to_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) { exact h_sc }
+  }
+  have hA : eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))) = tt := by {
+    trans eval_clause3(u, snd(ic)) {
+      cong (z => eval_clause_bits(clause_signs(snd(ic)), z)) h_yn
+    } {
+      exact h_sat
+    }
+  }
+  have h_snd2 : snd(snd(sym8_nth(y, fst(ic)))) = w2_nth(u, fst(snd(snd(snd(ic))))) := by {
+    trans snd(snd(clause_tuple(u, snd(ic)))) {
+      cong (z => snd(snd(z))) h_yn
+    } {
+      exact snd_snd_sym8(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  have hB : beq(snd(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(snd(snd(snd(ic)))))) = tt := by {
+    trans beq(w2_nth(u, fst(snd(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic)))))) {
+      cong (z => beq(z, w2_nth(u, fst(snd(snd(snd(ic))))))) h_snd2
+    } {
+      exact beq_refl(w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  apply band_intro_tt(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                      beq(snd(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(snd(snd(snd(ic))))))) {
+    exact hA
+  } {
+    exact hB
+  }
+}
+
+theorem [IPV] clause_sound (u : W2) (y : SuperAssign) (ic : IClause3) :
+  eval_con1(u, y, ic) = tt ->
+  eval_con2(u, y, ic) = tt ->
+  eval_con3(u, y, ic) = tt ->
+  eval_clause3(u, snd(ic)) = tt := by {
+  intros h1 h2 h3;
+  have h_bits : eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))) = tt := by {
+    apply band_tt_l(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                    beq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic)))))) {
+      exact h1
+    }
+  }
+  have hb1 : beq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic))))) = tt := by {
+    apply band_tt_r(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                    beq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic)))))) {
+      exact h1
+    }
+  }
+  have hb2 : beq(fst(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(fst(snd(snd(ic)))))) = tt := by {
+    apply band_tt_r(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                    beq(fst(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))))) {
+      exact h2
+    }
+  }
+  have hb3 : beq(snd(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(snd(snd(snd(ic)))))) = tt := by {
+    apply band_tt_r(eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))),
+                    beq(snd(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(snd(snd(snd(ic))))))) {
+      exact h3
+    }
+  }
+  have he1_raw : fst(sym8_nth(y, fst(ic))) = w2_nth(u, fst(fst(snd(ic)))) := by {
+    apply beq_eq(fst(sym8_nth(y, fst(ic))), w2_nth(u, fst(fst(snd(ic))))) { exact hb1 }
+  }
+  have he2_raw : fst(snd(sym8_nth(y, fst(ic)))) = w2_nth(u, fst(fst(snd(snd(ic))))) := by {
+    apply beq_eq(fst(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(fst(snd(snd(ic)))))) { exact hb2 }
+  }
+  have he3_raw : snd(snd(sym8_nth(y, fst(ic)))) = w2_nth(u, fst(snd(snd(snd(ic))))) := by {
+    apply beq_eq(snd(snd(sym8_nth(y, fst(ic)))), w2_nth(u, fst(snd(snd(snd(ic)))))) { exact hb3 }
+  }
+  have he1 : fst(sym8_nth(y, fst(ic))) = fst(clause_tuple(u, snd(ic))) := by {
+    trans w2_nth(u, fst(fst(snd(ic)))) {
+      exact he1_raw
+    } {
+      sym
+      exact fst_sym8(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  have he2 : fst(snd(sym8_nth(y, fst(ic)))) = fst(snd(clause_tuple(u, snd(ic)))) := by {
+    trans w2_nth(u, fst(fst(snd(snd(ic))))) {
+      exact he2_raw
+    } {
+      sym
+      exact fst_snd_sym8(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  have he3 : snd(snd(sym8_nth(y, fst(ic)))) = snd(snd(clause_tuple(u, snd(ic)))) := by {
+    trans w2_nth(u, fst(snd(snd(snd(ic))))) {
+      exact he3_raw
+    } {
+      sym
+      exact snd_snd_sym8(w2_nth(u, fst(fst(snd(ic)))), w2_nth(u, fst(fst(snd(snd(ic))))), w2_nth(u, fst(snd(snd(snd(ic))))))
+    }
+  }
+  have h_yn : sym8_nth(y, fst(ic)) = clause_tuple(u, snd(ic)) := by {
+    apply sym8_ext(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) {
+      exact he1
+    } {
+      exact he2
+    } {
+      exact he3
+    }
+  }
+  have h_sym : clause_tuple(u, snd(ic)) = sym8_nth(y, fst(ic)) := by {
+    sym
+    exact h_yn
+  }
+  trans eval_clause_bits(clause_signs(snd(ic)), sym8_nth(y, fst(ic))) {
+    cong (z => eval_clause_bits(clause_signs(snd(ic)), z)) h_sym
+  } {
+    exact h_bits
+  }
+}
+
+theorem [IPV] count_ff_cons_ff (w : W2) : count_ff(cons(ff, w)) = succ(count_ff(w)) := by {
+  trans case ff { inl u => succ(count_ff(w)) | inr u => count_ff(w) } {
+    exact count_ff_cons(ff, w)
+  } {
+    simp_eq
+  }
+}
+
+theorem [IPV] count_ff_cons_tt (w : W2) : count_ff(cons(tt, w)) = count_ff(w) := by {
+  trans case tt { inl u => succ(count_ff(w)) | inr u => count_ff(w) } {
+    exact count_ff_cons(tt, w)
+  } {
+    simp_eq
+  }
+}
+
+theorem [IPV] count_ff_cons3_tt (b1 : Two) (b2 : Two) (b3 : Two) (w : W2) :
+  b1 = tt -> b2 = tt -> b3 = tt -> count_ff(cons(b1, cons(b2, cons(b3, w)))) = count_ff(w) := by {
+  intros h1 h2 h3;
+  rw h1
+  rw h2
+  rw h3
+  rw count_ff_cons_tt(cons(tt, cons(tt, w)))
+  rw count_ff_cons_tt(cons(tt, w))
+  exact count_ff_cons_tt(w)
+}
+
+theorem [IPV] count_ff_cons_zero_hd (b : Two) (w : W2) : count_ff(cons(b, w)) = 0 -> b = tt := by {
+  cases_sum b {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      rw count_ff_cons_ff(w)
+      intro h;
+      n1_linarith
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      intro h;
+      refl
+  }
+}
+
+theorem [IPV] count_ff_cons_zero_tl (b : Two) (w : W2) : count_ff(cons(b, w)) = 0 -> count_ff(w) = 0 := by {
+  cases_sum b {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      rw count_ff_cons_ff(w)
+      intro h;
+      n1_linarith
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      rw count_ff_cons_tt(w)
+      intro h;
+      exact h
+  }
+}
+
+theorem [IPV] arity_red_complete (u : W2) (y : SuperAssign) (phi : CNF3) :
+  count_ff(eval_3cnf(u, phi)) = 0 ->
+  super_consistent(u, y, phi) = tt ->
+  count_ff(arity_red(u, y, phi)) = 0 := by {
+  list_ind phi {
+    nil =>
+      intros h_ev h_sc;
+      trans count_ff(nil[Two]) {
+        cong (z => count_ff(z)) arity_red_nil(u, y)
+      } {
+        exact count_ff_nil()
+      }
+  | cons ic rest ih =>
+      intros h_ev h_sc;
+      have h_ev_unfold : count_ff(cons(eval_clause3(u, snd(ic)), eval_3cnf(u, rest))) = 0 := by {
+        trans count_ff(eval_3cnf(u, cons(ic, rest))) {
+          sym
+          cong (z => count_ff(z)) eval_3cnf_cons(u, ic, rest)
+        } {
+          exact h_ev
+        }
+      }
+      have h_sat : eval_clause3(u, snd(ic)) = tt := by {
+        apply count_ff_cons_zero_hd(eval_clause3(u, snd(ic)), eval_3cnf(u, rest)) {
+          exact h_ev_unfold
+        }
+      }
+      have h_ev_rest : count_ff(eval_3cnf(u, rest)) = 0 := by {
+        apply count_ff_cons_zero_tl(eval_clause3(u, snd(ic)), eval_3cnf(u, rest)) {
+          exact h_ev_unfold
+        }
+      }
+      have h_sc_unfold : band(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), super_consistent(u, y, rest)) = tt := by {
+        trans super_consistent(u, y, cons(ic, rest)) {
+          sym
+          exact super_consistent_cons(u, y, ic, rest)
+        } {
+          exact h_sc
+        }
+      }
+      have h_sc_hd : sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))) = tt := by {
+        apply band_tt_l(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), super_consistent(u, y, rest)) {
+          exact h_sc_unfold
+        }
+      }
+      have h_sc_rest : super_consistent(u, y, rest) = tt := by {
+        apply band_tt_r(sym8_eq(sym8_nth(y, fst(ic)), clause_tuple(u, snd(ic))), super_consistent(u, y, rest)) {
+          exact h_sc_unfold
+        }
+      }
+      have h_ih : count_ff(arity_red(u, y, rest)) = 0 := by {
+        apply ih { exact h_ev_rest } { exact h_sc_rest }
+      }
+      have hc1 : eval_con1(u, y, ic) = tt := by {
+        apply eval_con1_complete(u, y, ic) { exact h_sat } { exact h_sc_hd }
+      }
+      have hc2 : eval_con2(u, y, ic) = tt := by {
+        apply eval_con2_complete(u, y, ic) { exact h_sat } { exact h_sc_hd }
+      }
+      have hc3 : eval_con3(u, y, ic) = tt := by {
+        apply eval_con3_complete(u, y, ic) { exact h_sat } { exact h_sc_hd }
+      }
+      trans count_ff(cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red(u, y, rest))))) {
+        cong (z => count_ff(z)) arity_red_cons(u, y, ic, rest)
+      } {
+        trans count_ff(arity_red(u, y, rest)) {
+          apply count_ff_cons3_tt(eval_con1(u, y, ic), eval_con2(u, y, ic), eval_con3(u, y, ic), arity_red(u, y, rest)) {
+            exact hc1
+          } {
+            exact hc2
+          } {
+            exact hc3
+          }
+        } {
+          exact h_ih
+        }
+      }
+  }
+}
+
+theorem [IPV] n1_le_succ (x : N1) : x <= succ(x) := by {
+  n1_linarith
+}
+
+theorem [IPV] succ_le_succ (x : N1) (y : N1) : x <= y -> succ(x) <= succ(y) := by {
+  intro h;
+  n1_linarith
+}
+
+theorem [IPV] count_ff_le_cons (b : Two) (w : W2) : count_ff(w) <= count_ff(cons(b, w)) := by {
+  cases_sum b {
+    inl u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      rw count_ff_cons_ff(w)
+      exact n1_le_succ(count_ff(w))
+  | inr u =>
+      have hu : u = unit := by { exact ax_d1_one(u) }
+      rw hu
+      rw count_ff_cons_tt(w)
+      sub_auto
+  }
+}
+
+theorem [IPV] count_ff_3_step (c0 : Two) (c1 : Two) (c2 : Two) (c3 : Two) (w0 : W2) (w1 : W2) :
+  (c1 = tt -> c2 = tt -> c3 = tt -> c0 = tt) ->
+  count_ff(w0) <= count_ff(w1) ->
+  count_ff(cons(c0, w0)) <= count_ff(cons(c1, cons(c2, cons(c3, w1)))) := by {
+  intros h_snd h_le;
+  have hle3 : count_ff(w1) <= count_ff(cons(c3, w1)) := by {
+    exact count_ff_le_cons(c3, w1)
+  }
+  have hle2 : count_ff(cons(c3, w1)) <= count_ff(cons(c2, cons(c3, w1))) := by {
+    exact count_ff_le_cons(c2, cons(c3, w1))
+  }
+  have hle1 : count_ff(cons(c2, cons(c3, w1))) <= count_ff(cons(c1, cons(c2, cons(c3, w1)))) := by {
+    exact count_ff_le_cons(c1, cons(c2, cons(c3, w1)))
+  }
+  have hd0 : c0 = ff \/ c0 = tt := by { exact two_dichotomy(c0) }
+  cases_or hd0 {
+    hc0_ff =>
+      rw hc0_ff
+      rw count_ff_cons_ff(w0)
+      have hd1 : c1 = ff \/ c1 = tt := by { exact two_dichotomy(c1) }
+      cases_or hd1 {
+        hc1_ff =>
+          rw hc1_ff
+          rw count_ff_cons_ff(cons(c2, cons(c3, w1)))
+          apply succ_le_succ(count_ff(w0), count_ff(cons(c2, cons(c3, w1)))) {
+            trans_sub count_ff(w1) {
+              exact h_le
+            } {
+              trans_sub count_ff(cons(c3, w1)) {
+                exact hle3
+              } {
+                exact hle2
+              }
+            }
+          }
+      | hc1_tt =>
+          rw hc1_tt
+          rw count_ff_cons_tt(cons(c2, cons(c3, w1)))
+          have hd2 : c2 = ff \/ c2 = tt := by { exact two_dichotomy(c2) }
+          cases_or hd2 {
+            hc2_ff =>
+              rw hc2_ff
+              rw count_ff_cons_ff(cons(c3, w1))
+              apply succ_le_succ(count_ff(w0), count_ff(cons(c3, w1))) {
+                trans_sub count_ff(w1) {
+                  exact h_le
+                } {
+                  exact hle3
+                }
+              }
+          | hc2_tt =>
+              rw hc2_tt
+              rw count_ff_cons_tt(cons(c3, w1))
+              have hd3 : c3 = ff \/ c3 = tt := by { exact two_dichotomy(c3) }
+              cases_or hd3 {
+                hc3_ff =>
+                  rw hc3_ff
+                  rw count_ff_cons_ff(w1)
+                  apply succ_le_succ(count_ff(w0), count_ff(w1)) {
+                    exact h_le
+                  }
+              | hc3_tt =>
+                  have hc0_tt : c0 = tt := by {
+                    apply h_snd { exact hc1_tt } { exact hc2_tt } { exact hc3_tt }
+                  }
+                  have h_bad : ff = tt := by {
+                    trans c0 { sym; exact hc0_ff } { exact hc0_tt }
+                  }
+                  contradiction
+              }
+          }
+      }
+  | hc0_tt =>
+      rw hc0_tt
+      rw count_ff_cons_tt(w0)
+      trans_sub count_ff(w1) {
+        exact h_le
+      } {
+        trans_sub count_ff(cons(c3, w1)) {
+          exact hle3
+        } {
+          trans_sub count_ff(cons(c2, cons(c3, w1))) {
+            exact hle2
+          } {
+            exact hle1
+          }
+        }
+      }
+  }
+}
+
+theorem [IPV] arity_red_unsat_le (u : W2) (y : SuperAssign) (phi : CNF3) :
+  count_ff(eval_3cnf(u, phi)) <= count_ff(arity_red(u, y, phi)) := by {
+  list_ind phi {
+    nil =>
+      have he : count_ff(eval_3cnf(u, nil[IClause3])) = count_ff(nil[Two]) := by {
+        cong (z => count_ff(z)) eval_3cnf_nil(u)
+      }
+      have ha : count_ff(arity_red(u, y, nil[IClause3])) = count_ff(nil[Two]) := by {
+        cong (z => count_ff(z)) arity_red_nil(u, y)
+      }
+      rw he
+      rw ha
+      sub_auto
+  | cons ic rest ih =>
+      have he : count_ff(eval_3cnf(u, cons(ic, rest))) =
+        count_ff(cons(eval_clause3(u, snd(ic)), eval_3cnf(u, rest))) := by {
+        cong (z => count_ff(z)) eval_3cnf_cons(u, ic, rest)
+      }
+      have ha : count_ff(arity_red(u, y, cons(ic, rest))) =
+        count_ff(cons(eval_con1(u, y, ic), cons(eval_con2(u, y, ic), cons(eval_con3(u, y, ic), arity_red(u, y, rest))))) := by {
+        cong (z => count_ff(z)) arity_red_cons(u, y, ic, rest)
+      }
+      rw he
+      rw ha
+      apply count_ff_3_step(eval_clause3(u, snd(ic)), eval_con1(u, y, ic), eval_con2(u, y, ic), eval_con3(u, y, ic), eval_3cnf(u, rest), arity_red(u, y, rest)) {
+        exact clause_sound(u, y, ic)
+      } {
+        exact ih
+      }
+  }
+}
+
+theorem [IPV] add_le_mono (a : N1) (b : N1) (c : N1) (d : N1) :
+  a <= b -> c <= d -> a + c <= b + d := by {
+  intros h1 h2;
+  n1_linarith
+}
+
+theorem [IPV] mul_le_mono_l (k : N1) (x : N1) (y : N1) :
+  x <= y -> k * x <= k * y := by {
+  n1_ind k {
+    zero =>
+      intro h;
+      have hx : 0 * x = 0 := by { n1_ring }
+      have hy : 0 * y = 0 := by { n1_ring }
+      rw hx
+      rw hy
+      sub_auto
+  | succ m ih =>
+      intro h;
+      have hm : m * x <= m * y := by { apply ih { exact h } }
+      have hsx : succ(m) * x = m * x + x := by { n1_ring }
+      have hsy : succ(m) * y = m * y + y := by { n1_ring }
+      rw hsx
+      rw hsy
+      apply add_le_mono(m * x, m * y, x, y) { exact hm } { exact h }
+  }
+}
+
+theorem [IPV] gap_algebra (a : N1) (b : N1) (l0 : N1) (f0 : N1) (l1 : N1) (f1 : N1) :
+  l1 = 3 * l0 -> f0 <= f1 -> a * l0 <= b * f0 -> a * l1 <= (3 * b) * f1 := by {
+  intros hl hf hgap;
+  have h1 : a * l1 = 3 * (a * l0) := by {
+    rw hl
+    n1_ring
+  }
+  have h2 : 3 * (a * l0) <= 3 * (b * f0) := by {
+    apply mul_le_mono_l(3, a * l0, b * f0) { exact hgap }
+  }
+  have h3 : 3 * (b * f0) = (3 * b) * f0 := by {
+    n1_ring
+  }
+  have h4 : (3 * b) * f0 <= (3 * b) * f1 := by {
+    apply mul_le_mono_l(3 * b, f0, f1) { exact hf }
+  }
+  rw h1
+  trans_sub (3 * (b * f0)) {
+    exact h2
+  } {
+    rw h3
+    exact h4
+  }
+}
+
+theorem [IPV] arity_red_gap_preserve (a : N1) (b : N1) (u : W2) (y : SuperAssign) (phi : CNF3) :
+  a * w2_len(eval_3cnf(u, phi)) <= b * count_ff(eval_3cnf(u, phi)) ->
+  a * w2_len(arity_red(u, y, phi)) <= (3 * b) * count_ff(arity_red(u, y, phi)) := by {
+  intro h_gap;
+  apply gap_algebra(a, b, w2_len(eval_3cnf(u, phi)), count_ff(eval_3cnf(u, phi)), w2_len(arity_red(u, y, phi)), count_ff(arity_red(u, y, phi))) {
+    exact arity_red_count(u, y, phi)
+  } {
+    exact arity_red_unsat_le(u, y, phi)
+  } {
+    exact h_gap
+  }
+}

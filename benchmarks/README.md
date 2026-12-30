@@ -148,12 +148,21 @@ benchmarks/
 │   ├── refs/ref_{polly,lean4,rocq}.md
 │   ├── trials/<trial_id>/{PROMPT.md,meta.json,attempts.jsonl,tool_calls.jsonl,snapshots/,solution.*}
 │   └── results_exp3.json
+├── exp5_pcp/                              # Experiment 5: Pich PCP-in-PV case-study paper & 15 trials
+│   ├── README.md, exp5_pcp_report.md
+│   ├── paper/{main.pdf,main.tex,references.bib,Makefile}
+│   ├── setup_exp5.py, verify_exp5.py, polly_tool_exp5.py, extract_exp5.py, analyze_exp5.py
+│   ├── refs/ref_{polly,lean4,rocq}.md
+│   ├── trials/<trial_id>/{PROMPT.md,meta.json,attempts.jsonl,tool_calls.jsonl,snapshots/,solution.*}
+│   └── results_exp5.json, extraction_results_exp5.json
 └── reports/                               # Detailed standalone experiment reports & backlog
     ├── exp1_exp4_pilot_report.md
     ├── exp2_tier_report.md
     ├── exp3_scaling_report.md
     └── polly_improvements_backlog.md
 ```
+
+*Follow-up Case Study:* A standalone academic writeup and 15-trial benchmark on Ján Pich's PCP-in-`PV` formalisation (unmodified Polly `v0`, bringing the cumulative suite to `80` controlled trials) lives in [`exp5_pcp/`](exp5_pcp/) ([`paper/main.pdf`](exp5_pcp/paper/main.pdf)).
 
 ### Reproducing Aggregations & Verifiers
 

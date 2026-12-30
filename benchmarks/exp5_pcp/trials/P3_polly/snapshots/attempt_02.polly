@@ -1,0 +1,1768 @@
+module exp5_p3
+
+def bnot (x : Two) : Two := case x { inl u => tt | inr u => ff }
+def band (a : Two) (b : Two) : Two := case a { inl u => ff | inr u => b }
+def bor  (a : Two) (b : Two) : Two := case a { inl u => b | inr u => tt }
+def bxor (a : Two) (b : Two) : Two := case a { inl u => b | inr u => bnot(b) }
+def beq  (a : Two) (b : Two) : Two := case a { inl u => bnot(b) | inr u => b }
+
+def w2_head (w : W2) : Two := case out(w) { inl u => ff | inr p => fst(p) }
+def w2_tail (w : W2) : W2 := case out(w) { inl u => nil[Two] | inr p => snd(p) }
+def w2_drop (w : W2) (k : N1) : W2 :=
+  iter[W2](k, z => case z { inl u => w | inr r => w2_tail(r) }, w)
+def w2_nth (w : W2) (idx : N1) : Two := w2_head(w2_drop(w, idx))
+
+type Sym4 := Two * Two
+type WH4 := (Two * Two) * (Two * Two)
+type Assign4 := List(Sym4)
+type ProofWH := List(WH4)
+type Con2_4 := (N1 * N1) * Sym4
+type CSP2_4 := List(Con2_4)
+
+def sym4_head (u : Assign4) : Sym4 := case out(u) { inl v => (ff, ff) | inr p => fst(p) }
+def sym4_tail (u : Assign4) : Assign4 := case out(u) { inl v => nil[Sym4] | inr p => snd(p) }
+def sym4_drop (u : Assign4) (k : N1) : Assign4 :=
+  iter[Assign4](k, z => case z { inl v => u | inr r => sym4_tail(r) }, u)
+def sym4_nth (u : Assign4) (idx : N1) : Sym4 := sym4_head(sym4_drop(u, idx))
+
+def wh4_head (p : ProofWH) : WH4 := case out(p) { inl v => ((ff, ff), (ff, ff)) | inr q => fst(q) }
+def wh4_tail (p : ProofWH) : ProofWH := case out(p) { inl v => nil[WH4] | inr q => snd(q) }
+def wh4_drop (p : ProofWH) (k : N1) : ProofWH :=
+  iter[ProofWH](k, z => case z { inl v => p | inr r => wh4_tail(r) }, p)
+def wh4_nth (p : ProofWH) (idx : N1) : WH4 := wh4_head(wh4_drop(p, idx))
+
+def wh_encode (a : Sym4) : WH4 := ((ff, snd(a)), (fst(a), bxor(fst(a), snd(a))))
+def wh_decode (t : WH4) : Sym4 := (fst(snd(t)), snd(fst(t)))
+def wh_is_linear (t : WH4) : Two :=
+  band(beq(fst(fst(t)), ff), beq(bxor(fst(snd(t)), snd(fst(t))), snd(snd(t))))
+def wh4_eq (a : WH4) (b : WH4) : Two :=
+  band(band(beq(fst(fst(a)), fst(fst(b))), beq(snd(fst(a)), snd(fst(b)))),
+       band(beq(fst(snd(a)), fst(snd(b))), beq(snd(snd(a)), snd(snd(b)))))
+def eval_con2_4_vals (a : Sym4) (b : Sym4) (d : Sym4) : Two :=
+  band(beq(bxor(fst(a), fst(b)), fst(d)), beq(bxor(snd(a), snd(b)), snd(d)))
+
+def chk_blr0_i (p : ProofWH) (c : Con2_4) : Two :=
+  beq(fst(fst(wh4_nth(p, fst(fst(c))))), ff)
+def chk_blr1_i (p : ProofWH) (c : Con2_4) : Two :=
+  beq(bxor(fst(snd(wh4_nth(p, fst(fst(c))))), snd(fst(wh4_nth(p, fst(fst(c)))))),
+      snd(snd(wh4_nth(p, fst(fst(c))))))
+def chk_blr0_j (p : ProofWH) (c : Con2_4) : Two :=
+  beq(fst(fst(wh4_nth(p, snd(fst(c))))), ff)
+def chk_blr1_j (p : ProofWH) (c : Con2_4) : Two :=
+  beq(bxor(fst(snd(wh4_nth(p, snd(fst(c))))), snd(fst(wh4_nth(p, snd(fst(c)))))),
+      snd(snd(wh4_nth(p, snd(fst(c))))))
+def chk_xor_e1 (p : ProofWH) (c : Con2_4) : Two :=
+  beq(bxor(fst(snd(wh4_nth(p, fst(fst(c))))), fst(snd(wh4_nth(p, snd(fst(c)))))),
+      fst(snd(c)))
+def chk_xor_e12 (p : ProofWH) (c : Con2_4) : Two :=
+  beq(bxor(snd(snd(wh4_nth(p, fst(fst(c))))), snd(snd(wh4_nth(p, snd(fst(c)))))),
+      bxor(fst(snd(c)), snd(snd(c))))
+
+def eval_2csp4_at (cap : N1) (u : Assign4) (phi : CSP2_4) : W2 :=
+  iter[W2](phi, z => case z {
+    inl unit => nil[Two]
+  | inr q => cons(eval_con2_4_vals(sym4_nth(u, fst(fst(fst(q)))), sym4_nth(u, snd(fst(fst(q)))), snd(fst(q))), snd(q))
+  }, cap)
+def eval_2csp4 (u : Assign4) (phi : CSP2_4) : W2 :=
+  eval_2csp4_at(|phi|, u, phi)
+
+def eval_2csp4_dec_at (cap : N1) (p : ProofWH) (phi : CSP2_4) : W2 :=
+  iter[W2](phi, z => case z {
+    inl unit => nil[Two]
+  | inr q => cons(eval_con2_4_vals(wh_decode(wh4_nth(p, fst(fst(fst(q))))), wh_decode(wh4_nth(p, snd(fst(fst(q))))), snd(fst(q))), snd(q))
+  }, cap)
+def eval_2csp4_dec (p : ProofWH) (phi : CSP2_4) : W2 :=
+  eval_2csp4_dec_at(|phi|, p, phi)
+
+def alpha_red_at (cap : N1) (p : ProofWH) (phi : CSP2_4) : W2 :=
+  iter[W2](phi, z => case z {
+    inl unit => nil[Two]
+  | inr q =>
+      cons(chk_blr0_i(p, fst(q)),
+        cons(chk_blr1_i(p, fst(q)),
+          cons(chk_blr0_j(p, fst(q)),
+            cons(chk_blr1_j(p, fst(q)),
+              cons(chk_xor_e1(p, fst(q)),
+                cons(chk_xor_e12(p, fst(q)), snd(q)))))))
+  }, cap)
+def alpha_red (p : ProofWH) (phi : CSP2_4) : W2 :=
+  alpha_red_at(|phi| + |phi|, p, phi)
+
+def wh_consistent (u : Assign4) (p : ProofWH) (phi : CSP2_4) : Two :=
+  iter[Two](phi, z => case z {
+    inl unit => tt
+  | inr q =>
+      band(band(wh4_eq(wh4_nth(p, fst(fst(fst(q)))), wh_encode(sym4_nth(u, fst(fst(fst(q)))))),
+                wh4_eq(wh4_nth(p, snd(fst(fst(q)))), wh_encode(sym4_nth(u, snd(fst(fst(q))))))),
+           snd(q))
+  }, tt)
+
+rec def w2_len (w : W2) : N1 bounded_by w := match w { nil => 0 | cons b bs rec => succ(rec) }
+rec def count_ff (w : W2) : N1 bounded_by w := match w { nil => 0 | cons b bs rec => case b { inl u => succ(rec) | inr u => rec } }
+
+theorem [IPV] con2_4_eta (c : Con2_4) :
+  ((fst(fst(c)), snd(fst(c))), (fst(snd(c)), snd(snd(c)))) = c := by {
+  trans (fst(c), snd(c)) {
+    have h1 : (fst(fst(c)), snd(fst(c))) = fst(c) := by { sym; exact ax_d2_eta(fst(c)) }
+    have h2 : (fst(snd(c)), snd(snd(c))) = snd(c) := by { sym; exact ax_d2_eta(snd(c)) }
+    rw h1
+    rw h2
+    refl
+  } {
+    sym
+    exact ax_d2_eta(c)
+  }
+}
+
+theorem [IPV] wh4_eta (t : WH4) :
+  ((fst(fst(t)), snd(fst(t))), (fst(snd(t)), snd(snd(t)))) = t := by {
+  trans (fst(t), snd(t)) {
+    have h1 : (fst(fst(t)), snd(fst(t))) = fst(t) := by { sym; exact ax_d2_eta(fst(t)) }
+    have h2 : (fst(snd(t)), snd(snd(t))) = snd(t) := by { sym; exact ax_d2_eta(snd(t)) }
+    rw h1
+    rw h2
+    refl
+  } {
+    sym
+    exact ax_d2_eta(t)
+  }
+}
+
+theorem [IPV] n1_succ_mono (x : N1) (y : N1) :
+  x <= y -> succ(x) <= succ(y) := by {
+  intro h;
+  n1_linarith
+}
+
+theorem [IPV] n1_add_assoc (a : N1) (b : N1) (c : N1) :
+  (a + b) + c = a + (b + c) := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ a0 ih =>
+      trans succ((a0 + b) + c) { simp_eq } {
+        rw ih
+        simp_eq
+      }
+  }
+}
+
+theorem [IPV] n1_add_zero_r (a : N1) : a + 0 = a := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ a0 ih =>
+      trans succ(a0 + 0) { simp_eq } {
+        rw ih
+        refl
+      }
+  }
+}
+
+theorem [IPV] n1_add_succ_r (a : N1) (b : N1) :
+  a + succ(b) = succ(a + b) := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ a0 ih =>
+      trans succ(a0 + succ(b)) { simp_eq } {
+        rw ih
+        simp_eq
+      }
+  }
+}
+
+theorem [IPV] n1_add_comm (a : N1) (b : N1) : a + b = b + a := by {
+  n1_ind a {
+    zero =>
+      trans b { simp_eq } {
+        sym
+        exact n1_add_zero_r(b)
+      }
+  | succ a0 ih =>
+      trans succ(a0 + b) { simp_eq } {
+        rw ih
+        sym
+        exact n1_add_succ_r(b, a0)
+      }
+  }
+}
+
+theorem [IPV] n1_add_four (x : N1) (y : N1) (u : N1) (v : N1) :
+  (x + y) + (u + v) = (x + u) + (y + v) := by {
+  trans (x + (y + (u + v))) {
+    exact n1_add_assoc(x, y, u + v)
+  } {
+    trans (x + ((y + u) + v)) {
+      have h1 : (y + u) + v = y + (u + v) := by { exact n1_add_assoc(y, u, v) }
+      rw h1
+      refl
+    } {
+      trans (x + ((u + y) + v)) {
+        rw n1_add_comm(y, u)
+        refl
+      } {
+        trans (x + (u + (y + v))) {
+          rw n1_add_assoc(u, y, v)
+          refl
+        } {
+          sym
+          exact n1_add_assoc(x, u, y + v)
+        }
+      }
+    }
+  }
+}
+
+theorem [IPV] n1_mul_add_l (k : N1) (x : N1) (y : N1) :
+  k * (x + y) = k * x + k * y := by {
+  n1_ind k {
+    zero => simp_eq
+  | succ k0 ih =>
+      trans ((x + y) + k0 * (x + y)) { simp_eq } {
+        rw ih
+        trans ((x + k0 * x) + (y + k0 * y)) {
+          exact n1_add_four(x, y, k0 * x, k0 * y)
+        } {
+          simp_eq
+        }
+      }
+  }
+}
+
+theorem [IPV] n1_add_mul_r (x : N1) (y : N1) (z : N1) :
+  (x + y) * z = x * z + y * z := by {
+  n1_ind x {
+    zero => simp_eq
+  | succ x0 ih =>
+      trans (z + (x0 + y) * z) { simp_eq } {
+        rw ih
+        trans ((z + x0 * z) + y * z) {
+          sym
+          exact n1_add_assoc(z, x0 * z, y * z)
+        } {
+          simp_eq
+        }
+      }
+  }
+}
+
+theorem [IPV] n1_mul_assoc (k : N1) (b : N1) (e : N1) :
+  (k * b) * e = k * (b * e) := by {
+  n1_ind k {
+    zero => simp_eq
+  | succ k0 ih =>
+      trans ((b + k0 * b) * e) { simp_eq } {
+        rw n1_add_mul_r(b, k0 * b, e)
+        rw ih
+        simp_eq
+      }
+  }
+}
+
+theorem [IPV] n1_add_mono_r (k : N1) (x : N1) (y : N1) :
+  x <= y -> k + x <= k + y := by {
+  n1_ind k {
+    zero =>
+      intro h;
+      have hx : 0 + x = x := by { simp_eq }
+      have hy : 0 + y = y := by { simp_eq }
+      rw hx
+      rw hy
+      exact h
+  | succ k0 ih =>
+      intro h;
+      have hx : succ(k0) + x = succ(k0 + x) := by { simp_eq }
+      have hy : succ(k0) + y = succ(k0 + y) := by { simp_eq }
+      rw hx
+      rw hy
+      have hih : k0 + x <= k0 + y := by { apply ih { exact h } }
+      apply n1_succ_mono(k0 + x, k0 + y) { exact hih }
+  }
+}
+
+theorem [IPV] n1_add_mono_l (k : N1) (x : N1) (y : N1) :
+  x <= y -> x + k <= y + k := by {
+  intro h;
+  rw n1_add_comm(x, k)
+  rw n1_add_comm(y, k)
+  apply n1_add_mono_r(k, x, y) { exact h }
+}
+
+theorem [IPV] n1_add_le_add (a : N1) (b : N1) (c : N1) (d : N1) :
+  a <= b -> c <= d -> a + c <= b + d := by {
+  intro h1;
+  intro h2;
+  have ha : a + c <= a + d := by {
+    apply n1_add_mono_r(a, c, d) { exact h2 }
+  }
+  have hb : a + d <= b + d := by {
+    apply n1_add_mono_l(d, a, b) { exact h1 }
+  }
+  trans_sub (a + d) { exact ha } { exact hb }
+}
+
+theorem [IPV] nil_le_cap (cap : N1) : |nil[Two]| <= |cap| := by {
+  n1_ind cap {
+    zero =>
+      decide
+  | succ k ih =>
+      have hs : |succ(k)| = succ(succ(|k|)) := by { simp_eq }
+      rw hs
+      trans_sub |k| { exact ih } { sub_auto }
+  }
+}
+
+theorem [IPV] n1_le_norm (x : N1) : x <= |x| := by {
+  n1_ind x {
+    zero =>
+      decide
+  | succ k ih =>
+      have hs : |succ(k)| = succ(succ(|k|)) := by { simp_eq }
+      rw hs
+      have h1 : succ(k) <= succ(|k|) := by {
+        apply n1_succ_mono(k, |k|) { exact ih }
+      }
+      trans_sub succ(|k|) { exact h1 } { sub_auto }
+  }
+}
+
+theorem [IPV] sym4_norm (d1 : Two) (d2 : Two) : |(d1, d2)| = 5 := by {
+  cases_sum d1 {
+    inl u1 =>
+      rw ax_d1_one(u1)
+      cases_sum d2 {
+        inl u2 => rw ax_d1_one(u2); simp_eq
+      | inr u2 => rw ax_d1_one(u2); simp_eq
+      }
+  | inr u1 =>
+      rw ax_d1_one(u1)
+      cases_sum d2 {
+        inl u2 => rw ax_d1_one(u2); simp_eq
+      | inr u2 => rw ax_d1_one(u2); simp_eq
+      }
+  }
+}
+
+theorem [IPV] pair_norm_raw (a : N1 * N1) (b : Sym4) : |(a, b)| = succ(|a| + |b|) := by {
+  simp_eq
+}
+
+theorem [IPV] n1_pair_norm (i : N1) (j : N1) : |(i, j)| = 1 + (|i| + |j|) := by {
+  simp_eq
+}
+
+theorem [IPV] con2_4_norm_ge (c : Con2_4) : 13 <= |c| := by {
+  rw <- con2_4_eta(c)
+  rw pair_norm_raw((fst(fst(c)), snd(fst(c))), (fst(snd(c)), snd(snd(c))))
+  rw sym4_norm(fst(snd(c)), snd(snd(c)))
+  rw n1_pair_norm(fst(fst(c)), snd(fst(c)))
+  have hi : 3 <= |fst(fst(c))| := by {
+    have h0 : |nil[Two]| = 3 := by { simp_eq }
+    rw <- h0
+    exact nil_le_cap(fst(fst(c)))
+  }
+  have hj : 3 <= |snd(fst(c))| := by {
+    have h0 : |nil[Two]| = 3 := by { simp_eq }
+    rw <- h0
+    exact nil_le_cap(snd(fst(c)))
+  }
+  have hij : 3 + 3 <= |fst(fst(c))| + |snd(fst(c))| := by {
+    apply n1_add_le_add(3, |fst(fst(c))|, 3, |snd(fst(c))|) { exact hi } { exact hj }
+  }
+  have h1ij : 1 + (3 + 3) <= 1 + (|fst(fst(c))| + |snd(fst(c))|) := by {
+    apply n1_add_mono_r(1, 3 + 3, |fst(fst(c))| + |snd(fst(c))|) { exact hij }
+  }
+  have h12 : (1 + (3 + 3)) + 5 <= (1 + (|fst(fst(c))| + |snd(fst(c))|)) + 5 := by {
+    apply n1_add_mono_l(5, 1 + (3 + 3), 1 + (|fst(fst(c))| + |snd(fst(c))|)) { exact h1ij }
+  }
+  have h13 : succ((1 + (3 + 3)) + 5) <= succ((1 + (|fst(fst(c))| + |snd(fst(c))|)) + 5) := by {
+    apply n1_succ_mono((1 + (3 + 3)) + 5, (1 + (|fst(fst(c))| + |snd(fst(c))|)) + 5) { exact h12 }
+  }
+  have heq13 : succ((1 + (3 + 3)) + 5) = 13 := by { simp_eq }
+  rw <- heq13
+  exact h13
+}
+
+theorem [IPV] cons_rest_le (cap : N1) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| <= cap -> |rest| <= cap := by {
+  intro hcap;
+  trans_sub |cons(c, rest)| { sub_auto } { exact hcap }
+}
+
+theorem [IPV] cons6_rest_le (cap : N1) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| + |cons(c, rest)| <= cap -> |rest| + |rest| <= cap := by {
+  intro hcap;
+  have h1 : |rest| + |rest| <= |cons(c, rest)| + |cons(c, rest)| := by {
+    apply n1_add_le_add(|rest|, |cons(c, rest)|, |rest|, |cons(c, rest)|) { sub_auto } { sub_auto }
+  }
+  trans_sub (|cons(c, rest)| + |cons(c, rest)|) { exact h1 } { exact hcap }
+}
+
+theorem [IPV] cons_two_norm (b : Two) (r : W2) : |cons(b, r)| = 5 + |r| := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      simp_eq
+  | inr u =>
+      rw ax_d1_one(u)
+      simp_eq
+  }
+}
+
+theorem [IPV] cons_con_norm (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| = (3 + |c|) + |rest| := by {
+  simp_eq
+}
+
+theorem [IPV] cons1_step_norm (b : Two) (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  13 <= |c| -> |r| <= |rest| -> |cons(b, r)| <= |cons(c, rest)| := by {
+  intro hc;
+  intro hr;
+  rw cons_two_norm(b, r)
+  rw cons_con_norm(c, rest)
+  have h5_16 : 5 <= 3 + 13 := by { decide }
+  have h16_c : 3 + 13 <= 3 + |c| := by {
+    apply n1_add_mono_r(3, 13, |c|) { exact hc }
+  }
+  have h5_c : 5 <= 3 + |c| := by {
+    trans_sub (3 + 13) { exact h5_16 } { exact h16_c }
+  }
+  apply n1_add_le_add(5, 3 + |c|, |r|, |rest|) { exact h5_c } { exact hr }
+}
+
+theorem [IPV] half_cons_bound (c : Con2_4) (rest : CSP2_4) :
+  13 <= |c| -> 15 + |rest| <= |cons(c, rest)| := by {
+  intro hc;
+  rw cons_con_norm(c, rest)
+  have h15_16 : 15 <= 3 + 13 := by { decide }
+  have h16_c : 3 + 13 <= 3 + |c| := by {
+    apply n1_add_mono_r(3, 13, |c|) { exact hc }
+  }
+  have h15_c : 15 <= 3 + |c| := by {
+    trans_sub (3 + 13) { exact h15_16 } { exact h16_c }
+  }
+  apply n1_add_le_add(15, 3 + |c|, |rest|, |rest|) { exact h15_c } { refl }
+}
+
+theorem [IPV] cons1_le_single (b : Two) (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  |r| <= |rest| -> |cons(b, r)| <= |cons(c, rest)| := by {
+  intro hr;
+  have hc : 13 <= |c| := by { exact con2_4_norm_ge(c) }
+  apply cons1_step_norm(b, r, c, rest) { exact hc } { exact hr }
+}
+
+theorem [IPV] cons6_norm_eq (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two) (r : W2) :
+  |cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))| = (15 + 15) + |r| := by {
+  rw cons_two_norm(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))
+  rw cons_two_norm(b2, cons(b3, cons(b4, cons(b5, cons(b6, r)))))
+  rw cons_two_norm(b3, cons(b4, cons(b5, cons(b6, r))))
+  rw cons_two_norm(b4, cons(b5, cons(b6, r)))
+  rw cons_two_norm(b5, cons(b6, r))
+  rw cons_two_norm(b6, r)
+  simp_eq
+}
+
+theorem [IPV] cons6_le_double (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two) (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  |r| <= |rest| + |rest| ->
+  |cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))| <= |cons(c, rest)| + |cons(c, rest)| := by {
+  intro hr;
+  rw cons6_norm_eq(b1, b2, b3, b4, b5, b6, r)
+  have hc : 13 <= |c| := by { exact con2_4_norm_ge(c) }
+  have hhalf : 15 + |rest| <= |cons(c, rest)| := by {
+    apply half_cons_bound(c, rest) { exact hc }
+  }
+  have hsum : (15 + |rest|) + (15 + |rest|) <= |cons(c, rest)| + |cons(c, rest)| := by {
+    apply n1_add_le_add(15 + |rest|, |cons(c, rest)|, 15 + |rest|, |cons(c, rest)|) { exact hhalf } { exact hhalf }
+  }
+  have hring : (15 + 15) + (|rest| + |rest|) = (15 + |rest|) + (15 + |rest|) := by {
+    exact n1_add_four(15, 15, |rest|, |rest|)
+  }
+  have h1 : (15 + 15) + |r| <= (15 + 15) + (|rest| + |rest|) := by {
+    apply n1_add_mono_r(15 + 15, |r|, |rest| + |rest|) { exact hr }
+  }
+  trans_sub ((15 + 15) + (|rest| + |rest|)) {
+    exact h1
+  } {
+    rw hring
+    exact hsum
+  }
+}
+
+theorem [IPV] cons1_raw_norm_le_cap (cap : N1) (b : Two) (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| <= cap ->
+  |r| <= |rest| ->
+  succ(succ(succ(|b| + |r|))) <= |cap| := by {
+  intro hcap;
+  intro hr;
+  have heq : succ(succ(succ(|b| + |r|))) = |cons(b, r)| := by { simp_eq }
+  rw heq
+  have h1 : |cons(b, r)| <= |cons(c, rest)| := by {
+    apply cons1_le_single(b, r, c, rest) { exact hr }
+  }
+  have h2 : |cons(b, r)| <= cap := by {
+    trans_sub |cons(c, rest)| { exact h1 } { exact hcap }
+  }
+  trans_sub cap { exact h2 } { exact n1_le_norm(cap) }
+}
+
+theorem [IPV] cons6_raw_norm_le_cap
+  (cap : N1) (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two)
+  (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| + |cons(c, rest)| <= cap ->
+  |r| <= |rest| + |rest| ->
+  succ(succ(succ(|b1| + succ(succ(succ(|b2| + succ(succ(succ(|b3| + succ(succ(succ(|b4| + succ(succ(succ(|b5| + succ(succ(succ(|b6| + |r|)))))))))))))))))) <= |cap| := by {
+  intro hcap;
+  intro hr;
+  have heq : succ(succ(succ(|b1| + succ(succ(succ(|b2| + succ(succ(succ(|b3| + succ(succ(succ(|b4| + succ(succ(succ(|b5| + succ(succ(succ(|b6| + |r|)))))))))))))))))) =
+    |cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))| := by {
+    simp_eq
+  }
+  rw heq
+  have h1 : |cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))| <= |cons(c, rest)| + |cons(c, rest)| := by {
+    apply cons6_le_double(b1, b2, b3, b4, b5, b6, r, c, rest) { exact hr }
+  }
+  have h2 : |cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))| <= cap := by {
+    trans_sub (|cons(c, rest)| + |cons(c, rest)|) { exact h1 } { exact hcap }
+  }
+  trans_sub cap { exact h2 } { exact n1_le_norm(cap) }
+}
+
+theorem [IPV] eval_2csp4_at_nil (cap : N1) (u : Assign4) :
+  eval_2csp4_at(cap, u, nil[Con2_4]) = nil[Two] := by {
+  unfold_iter {
+    trans_sub |nil[Two]| { simp; refl } { exact nil_le_cap(cap) }
+  }
+  simp_eq
+}
+
+theorem [IPV] eval_2csp4_at_step (cap : N1) (u : Assign4) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| <= cap ->
+  |eval_2csp4_at(cap, u, rest)| <= |rest| ->
+  eval_2csp4_at(cap, u, cons(c, rest)) =
+  cons(eval_con2_4_vals(sym4_nth(u, fst(fst(c))), sym4_nth(u, snd(fst(c))), snd(c)),
+       eval_2csp4_at(cap, u, rest)) := by {
+  intro hcap;
+  intro hnorm;
+  unfold_iter {
+    simp
+    apply cons1_raw_norm_le_cap(cap, eval_con2_4_vals(sym4_nth(u, fst(fst(c))), sym4_nth(u, snd(fst(c))), snd(c)), eval_2csp4_at(cap, u, rest), c, rest) {
+      exact hcap
+    } {
+      exact hnorm
+    }
+  }
+  simp_eq
+}
+
+theorem [IPV] norm1_step_opaque (x : W2) (b : Two) (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  |r| <= |rest| ->
+  x = cons(b, r) ->
+  |x| <= |cons(c, rest)| := by {
+  intro hr;
+  intro hx;
+  rw hx
+  apply cons1_le_single(b, r, c, rest) { exact hr }
+}
+
+theorem [IPV] eval_2csp4_at_norm (cap : N1) (u : Assign4) (phi : CSP2_4) :
+  |phi| <= cap -> |eval_2csp4_at(cap, u, phi)| <= |phi| := by {
+  list_ind phi {
+    nil =>
+      intro hcap;
+      rw eval_2csp4_at_nil(cap, u)
+      simp
+      refl
+  | cons c rest ih =>
+      intro hcap;
+      apply norm1_step_opaque(eval_2csp4_at(cap, u, cons(c, rest)), eval_con2_4_vals(sym4_nth(u, fst(fst(c))), sym4_nth(u, snd(fst(c))), snd(c)), eval_2csp4_at(cap, u, rest), c, rest) {
+        apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+      } {
+        apply eval_2csp4_at_step(cap, u, c, rest) {
+          exact hcap
+        } {
+          apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+        }
+      }
+  }
+}
+
+theorem [IPV] eval_2csp4_at_cons (cap : N1) (u : Assign4) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| <= cap ->
+  eval_2csp4_at(cap, u, cons(c, rest)) =
+  cons(eval_con2_4_vals(sym4_nth(u, fst(fst(c))), sym4_nth(u, snd(fst(c))), snd(c)),
+       eval_2csp4_at(cap, u, rest)) := by {
+  intro hcap;
+  apply eval_2csp4_at_step(cap, u, c, rest) {
+    exact hcap
+  } {
+    apply eval_2csp4_at_norm(cap, u, rest) {
+      apply cons_rest_le(cap, c, rest) { exact hcap }
+    }
+  }
+}
+
+theorem [IPV] eval_2csp4_dec_at_nil (cap : N1) (p : ProofWH) :
+  eval_2csp4_dec_at(cap, p, nil[Con2_4]) = nil[Two] := by {
+  unfold_iter {
+    trans_sub |nil[Two]| { simp; refl } { exact nil_le_cap(cap) }
+  }
+  simp_eq
+}
+
+def eval_con2_4_dec_nf (t1 : WH4) (t2 : WH4) (d : Sym4) : Two :=
+  band(beq(bxor(fst(snd(t1)), fst(snd(t2))), fst(d)),
+       beq(bxor(snd(fst(t1)), snd(fst(t2))), snd(d)))
+
+theorem [IPV] eval_con2_4_dec_eq_nf (t1 : WH4) (t2 : WH4) (d : Sym4) :
+  eval_con2_4_vals(wh_decode(t1), wh_decode(t2), d) = eval_con2_4_dec_nf(t1, t2, d) := by {
+  simp_eq
+}
+
+theorem [IPV] eval_2csp4_dec_at_step (cap : N1) (p : ProofWH) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| <= cap ->
+  |eval_2csp4_dec_at(cap, p, rest)| <= |rest| ->
+  eval_2csp4_dec_at(cap, p, cons(c, rest)) =
+  cons(eval_con2_4_vals(wh_decode(wh4_nth(p, fst(fst(c)))), wh_decode(wh4_nth(p, snd(fst(c)))), snd(c)),
+       eval_2csp4_dec_at(cap, p, rest)) := by {
+  intro hcap;
+  intro hnorm;
+  rw eval_con2_4_dec_eq_nf(wh4_nth(p, fst(fst(c))), wh4_nth(p, snd(fst(c))), snd(c))
+  unfold_iter {
+    simp
+    apply cons1_raw_norm_le_cap(cap, eval_con2_4_dec_nf(wh4_nth(p, fst(fst(c))), wh4_nth(p, snd(fst(c))), snd(c)), eval_2csp4_dec_at(cap, p, rest), c, rest) {
+      exact hcap
+    } {
+      exact hnorm
+    }
+  }
+  simp_eq
+}
+
+theorem [IPV] eval_2csp4_dec_at_norm (cap : N1) (p : ProofWH) (phi : CSP2_4) :
+  |phi| <= cap -> |eval_2csp4_dec_at(cap, p, phi)| <= |phi| := by {
+  list_ind phi {
+    nil =>
+      intro hcap;
+      rw eval_2csp4_dec_at_nil(cap, p)
+      simp
+      refl
+  | cons c rest ih =>
+      intro hcap;
+      apply norm1_step_opaque(eval_2csp4_dec_at(cap, p, cons(c, rest)), eval_con2_4_vals(wh_decode(wh4_nth(p, fst(fst(c)))), wh_decode(wh4_nth(p, snd(fst(c)))), snd(c)), eval_2csp4_dec_at(cap, p, rest), c, rest) {
+        apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+      } {
+        apply eval_2csp4_dec_at_step(cap, p, c, rest) {
+          exact hcap
+        } {
+          apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+        }
+      }
+  }
+}
+
+theorem [IPV] eval_2csp4_dec_at_cons (cap : N1) (p : ProofWH) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| <= cap ->
+  eval_2csp4_dec_at(cap, p, cons(c, rest)) =
+  cons(eval_con2_4_vals(wh_decode(wh4_nth(p, fst(fst(c)))), wh_decode(wh4_nth(p, snd(fst(c)))), snd(c)),
+       eval_2csp4_dec_at(cap, p, rest)) := by {
+  intro hcap;
+  apply eval_2csp4_dec_at_step(cap, p, c, rest) {
+    exact hcap
+  } {
+    apply eval_2csp4_dec_at_norm(cap, p, rest) {
+      apply cons_rest_le(cap, c, rest) { exact hcap }
+    }
+  }
+}
+
+theorem [IPV] alpha_red_at_nil (cap : N1) (p : ProofWH) :
+  alpha_red_at(cap, p, nil[Con2_4]) = nil[Two] := by {
+  unfold_iter {
+    trans_sub |nil[Two]| { simp; refl } { exact nil_le_cap(cap) }
+  }
+  simp_eq
+}
+
+def chk_blr0_i_nf (p : ProofWH) (c : Con2_4) : Two :=
+  bnot(fst(fst(wh4_nth(p, fst(fst(c))))))
+
+def chk_blr0_j_nf (p : ProofWH) (c : Con2_4) : Two :=
+  bnot(fst(fst(wh4_nth(p, snd(fst(c))))))
+
+theorem [IPV] chk_blr0_i_eq_nf (p : ProofWH) (c : Con2_4) :
+  chk_blr0_i(p, c) = chk_blr0_i_nf(p, c) := by { simp_eq }
+
+theorem [IPV] chk_blr0_j_eq_nf (p : ProofWH) (c : Con2_4) :
+  chk_blr0_j(p, c) = chk_blr0_j_nf(p, c) := by { simp_eq }
+
+def alpha_red_at_nf (cap : N1) (p : ProofWH) (phi : CSP2_4) : W2 :=
+  iter[W2](phi, z => case z {
+    inl unit => nil[Two]
+  | inr q =>
+      cons(chk_blr0_i_nf(p, fst(q)),
+        cons(chk_blr1_i(p, fst(q)),
+          cons(chk_blr0_j_nf(p, fst(q)),
+            cons(chk_blr1_j(p, fst(q)),
+              cons(chk_xor_e1(p, fst(q)),
+                cons(chk_xor_e12(p, fst(q)), snd(q)))))))
+  }, cap)
+
+theorem [IPV] alpha_red_at_eq_nf (cap : N1) (p : ProofWH) (phi : CSP2_4) :
+  alpha_red_at(cap, p, phi) = alpha_red_at_nf(cap, p, phi) := by {
+  simp_eq
+}
+
+theorem [IPV] alpha_red_at_nf_nil (cap : N1) (p : ProofWH) :
+  alpha_red_at_nf(cap, p, nil[Con2_4]) = nil[Two] := by {
+  rw <- alpha_red_at_eq_nf(cap, p, nil[Con2_4])
+  exact alpha_red_at_nil(cap, p)
+}
+
+theorem [IPV] alpha_red_at_nf_step (cap : N1) (p : ProofWH) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| + |cons(c, rest)| <= cap ->
+  |alpha_red_at_nf(cap, p, rest)| <= |rest| + |rest| ->
+  alpha_red_at_nf(cap, p, cons(c, rest)) =
+  cons(chk_blr0_i_nf(p, c),
+    cons(chk_blr1_i(p, c),
+      cons(chk_blr0_j_nf(p, c),
+        cons(chk_blr1_j(p, c),
+          cons(chk_xor_e1(p, c),
+            cons(chk_xor_e12(p, c), alpha_red_at_nf(cap, p, rest))))))) := by {
+  intro hcap;
+  intro hnorm;
+  unfold_iter {
+    simp
+    apply cons6_raw_norm_le_cap(cap, chk_blr0_i_nf(p, c), chk_blr1_i(p, c), chk_blr0_j_nf(p, c), chk_blr1_j(p, c), chk_xor_e1(p, c), chk_xor_e12(p, c), alpha_red_at_nf(cap, p, rest), c, rest) {
+      exact hcap
+    } {
+      exact hnorm
+    }
+  }
+  simp_eq
+}
+
+theorem [IPV] norm6_step_opaque
+  (x : W2) (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two)
+  (r : W2) (c : Con2_4) (rest : CSP2_4) :
+  |r| <= |rest| + |rest| ->
+  x = cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r)))))) ->
+  |x| <= |cons(c, rest)| + |cons(c, rest)| := by {
+  intro hr;
+  intro hx;
+  rw hx
+  apply cons6_le_double(b1, b2, b3, b4, b5, b6, r, c, rest) { exact hr }
+}
+
+theorem [IPV] alpha_red_at_nf_norm (cap : N1) (p : ProofWH) (phi : CSP2_4) :
+  |phi| + |phi| <= cap -> |alpha_red_at_nf(cap, p, phi)| <= |phi| + |phi| := by {
+  list_ind phi {
+    nil =>
+      intro hcap;
+      rw alpha_red_at_nf_nil(cap, p)
+      decide
+  | cons c rest ih =>
+      intro hcap;
+      apply norm6_step_opaque(alpha_red_at_nf(cap, p, cons(c, rest)), chk_blr0_i_nf(p, c), chk_blr1_i(p, c), chk_blr0_j_nf(p, c), chk_blr1_j(p, c), chk_xor_e1(p, c), chk_xor_e12(p, c), alpha_red_at_nf(cap, p, rest), c, rest) {
+        apply ih { apply cons6_rest_le(cap, c, rest) { exact hcap } }
+      } {
+        apply alpha_red_at_nf_step(cap, p, c, rest) {
+          exact hcap
+        } {
+          apply ih { apply cons6_rest_le(cap, c, rest) { exact hcap } }
+        }
+      }
+  }
+}
+
+theorem [IPV] alpha_red_at_cons (cap : N1) (p : ProofWH) (c : Con2_4) (rest : CSP2_4) :
+  |cons(c, rest)| + |cons(c, rest)| <= cap ->
+  alpha_red_at(cap, p, cons(c, rest)) =
+  cons(chk_blr0_i(p, c),
+    cons(chk_blr1_i(p, c),
+      cons(chk_blr0_j(p, c),
+        cons(chk_blr1_j(p, c),
+          cons(chk_xor_e1(p, c),
+            cons(chk_xor_e12(p, c), alpha_red_at(cap, p, rest))))))) := by {
+  intro hcap;
+  rw alpha_red_at_eq_nf(cap, p, cons(c, rest))
+  rw chk_blr0_i_eq_nf(p, c)
+  rw chk_blr0_j_eq_nf(p, c)
+  rw alpha_red_at_eq_nf(cap, p, rest)
+  apply alpha_red_at_nf_step(cap, p, c, rest) {
+    exact hcap
+  } {
+    apply alpha_red_at_nf_norm(cap, p, rest) {
+      apply cons6_rest_le(cap, c, rest) { exact hcap }
+    }
+  }
+}
+
+theorem [IPV] wh_consistent_nil (u : Assign4) (p : ProofWH) :
+  wh_consistent(u, p, nil[Con2_4]) = tt := by {
+  unfold_iter {
+    simp
+    refl
+  }
+  simp_eq
+}
+
+def wh4_eq_enc_nf (t : WH4) (a : Sym4) : Two :=
+  band(band(bnot(fst(fst(t))), beq(snd(fst(t)), snd(a))),
+       band(beq(fst(snd(t)), fst(a)), beq(snd(snd(t)), bxor(fst(a), snd(a)))))
+
+theorem [IPV] wh4_eq_encode_eq_nf (t : WH4) (a : Sym4) :
+  wh4_eq(t, wh_encode(a)) = wh4_eq_enc_nf(t, a) := by {
+  simp_eq
+}
+
+theorem [IPV] two_le_two (b : Two) : |b| <= succ(succ(0)) := by {
+  cases_sum b {
+    inl u => rw ax_d1_one(u); simp; refl
+  | inr u => rw ax_d1_one(u); simp; refl
+  }
+}
+
+theorem [IPV] wh_consistent_cons (u : Assign4) (p : ProofWH) (c : Con2_4) (rest : CSP2_4) :
+  wh_consistent(u, p, cons(c, rest)) =
+  band(band(wh4_eq(wh4_nth(p, fst(fst(c))), wh_encode(sym4_nth(u, fst(fst(c))))),
+            wh4_eq(wh4_nth(p, snd(fst(c))), wh_encode(sym4_nth(u, snd(fst(c)))))),
+       wh_consistent(u, p, rest)) := by {
+  rw wh4_eq_encode_eq_nf(wh4_nth(p, fst(fst(c))), sym4_nth(u, fst(fst(c))))
+  rw wh4_eq_encode_eq_nf(wh4_nth(p, snd(fst(c))), sym4_nth(u, snd(fst(c))))
+  unfold_iter {
+    simp
+    exact two_le_two(band(band(wh4_eq_enc_nf(wh4_nth(p, fst(fst(c))), sym4_nth(u, fst(fst(c)))), wh4_eq_enc_nf(wh4_nth(p, snd(fst(c))), sym4_nth(u, snd(fst(c))))), wh_consistent(u, p, rest)))
+  }
+  simp_eq
+}
+
+theorem [IPV] beq_refl (b : Two) : beq(b, b) = tt := by {
+  cases_sum b {
+    inl u => rw ax_d1_one(u); simp_eq
+  | inr u => rw ax_d1_one(u); simp_eq
+  }
+}
+
+theorem [IPV] beq_eq_tt (a : Two) (b : Two) : beq(a, b) = tt -> a = b := by {
+  cases_sum a {
+    inl u1 =>
+      rw ax_d1_one(u1)
+      cases_sum b {
+        inl u2 => rw ax_d1_one(u2); intro h; refl
+      | inr u2 => rw ax_d1_one(u2); decide
+      }
+  | inr u1 =>
+      rw ax_d1_one(u1)
+      cases_sum b {
+        inl u2 => rw ax_d1_one(u2); decide
+      | inr u2 => rw ax_d1_one(u2); intro h; refl
+      }
+  }
+}
+
+theorem [IPV] band_eq_tt (a : Two) (b : Two) : band(a, b) = tt -> a = tt /\ b = tt := by {
+  cases_sum a {
+    inl u1 =>
+      rw ax_d1_one(u1)
+      cases_sum b {
+        inl u2 => rw ax_d1_one(u2); decide
+      | inr u2 => rw ax_d1_one(u2); decide
+      }
+  | inr u1 =>
+      rw ax_d1_one(u1)
+      cases_sum b {
+        inl u2 => rw ax_d1_one(u2); decide
+      | inr u2 => rw ax_d1_one(u2); intro h; split { refl } { refl }
+      }
+  }
+}
+
+theorem [IPV] bxor_cancel_l (a : Two) (b : Two) (c : Two) :
+  bxor(a, b) = bxor(a, c) -> b = c := by {
+  cases_sum a {
+    inl u1 =>
+      rw ax_d1_one(u1)
+      cases_sum b {
+        inl u2 =>
+          rw ax_d1_one(u2)
+          cases_sum c {
+            inl u3 => rw ax_d1_one(u3); intro h; refl
+          | inr u3 => rw ax_d1_one(u3); decide
+          }
+      | inr u2 =>
+          rw ax_d1_one(u2)
+          cases_sum c {
+            inl u3 => rw ax_d1_one(u3); decide
+          | inr u3 => rw ax_d1_one(u3); intro h; refl
+          }
+      }
+  | inr u1 =>
+      rw ax_d1_one(u1)
+      cases_sum b {
+        inl u2 =>
+          rw ax_d1_one(u2)
+          cases_sum c {
+            inl u3 => rw ax_d1_one(u3); intro h; refl
+          | inr u3 => rw ax_d1_one(u3); decide
+          }
+      | inr u2 =>
+          rw ax_d1_one(u2)
+          cases_sum c {
+            inl u3 => rw ax_d1_one(u3); decide
+          | inr u3 => rw ax_d1_one(u3); intro h; refl
+          }
+      }
+  }
+}
+
+theorem [IPV] bxor_four (x1 : Two) (x2 : Two) (y1 : Two) (y2 : Two) :
+  bxor(bxor(x1, x2), bxor(y1, y2)) = bxor(bxor(x1, y1), bxor(x2, y2)) := by {
+  cases_sum x1 {
+    inl u1 =>
+      rw ax_d1_one(u1)
+      cases_sum x2 {
+        inl u2 =>
+          rw ax_d1_one(u2)
+          cases_sum y1 {
+            inl u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          | inr u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          }
+      | inr u2 =>
+          rw ax_d1_one(u2)
+          cases_sum y1 {
+            inl u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          | inr u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          }
+      }
+  | inr u1 =>
+      rw ax_d1_one(u1)
+      cases_sum x2 {
+        inl u2 =>
+          rw ax_d1_one(u2)
+          cases_sum y1 {
+            inl u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          | inr u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          }
+      | inr u2 =>
+          rw ax_d1_one(u2)
+          cases_sum y1 {
+            inl u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          | inr u3 =>
+              rw ax_d1_one(u3)
+              cases_sum y2 {
+                inl u4 => rw ax_d1_one(u4); simp_eq
+              | inr u4 => rw ax_d1_one(u4); simp_eq
+              }
+          }
+      }
+  }
+}
+
+theorem [IPV] wh_blr_iff_bits (b00 : Two) (b01 : Two) (b10 : Two) (b11 : Two) :
+  (wh_is_linear(((b00, b01), (b10, b11))) = tt ->
+   ((b00, b01), (b10, b11)) = wh_encode(wh_decode(((b00, b01), (b10, b11))))) /\
+  (((b00, b01), (b10, b11)) = wh_encode(wh_decode(((b00, b01), (b10, b11)))) ->
+   wh_is_linear(((b00, b01), (b10, b11))) = tt) := by {
+  split {
+    intro hlin;
+    have hlin2 : band(beq(b00, ff), beq(bxor(b10, b01), b11)) = tt := by {
+      trans wh_is_linear(((b00, b01), (b10, b11))) { simp_eq } { exact hlin }
+    }
+    have hp : beq(b00, ff) = tt /\ beq(bxor(b10, b01), b11) = tt := by {
+      apply band_eq_tt(beq(b00, ff), beq(bxor(b10, b01), b11)) { exact hlin2 }
+    }
+    cases_and hp {
+      (hb00, hb11) =>
+        have e00 : b00 = ff := by { apply beq_eq_tt(b00, ff) { exact hb00 } }
+        have e11 : bxor(b10, b01) = b11 := by { apply beq_eq_tt(bxor(b10, b01), b11) { exact hb11 } }
+        rw e00
+        rw <- e11
+        simp_eq
+    }
+  } {
+    intro henc;
+    have h00 : fst(fst(((b00, b01), (b10, b11)))) = fst(fst(wh_encode(wh_decode(((b00, b01), (b10, b11)))))) := by {
+      cong (x => fst(fst(x))) henc
+    }
+    have h11 : snd(snd(((b00, b01), (b10, b11)))) = snd(snd(wh_encode(wh_decode(((b00, b01), (b10, b11)))))) := by {
+      cong (x => snd(snd(x))) henc
+    }
+    have e00 : b00 = ff := by {
+      trans fst(fst(((b00, b01), (b10, b11)))) { simp_eq } {
+        trans fst(fst(wh_encode(wh_decode(((b00, b01), (b10, b11)))))) { exact h00 } { simp_eq }
+      }
+    }
+    have e11 : b11 = bxor(b10, b01) := by {
+      trans snd(snd(((b00, b01), (b10, b11)))) { simp_eq } {
+        trans snd(snd(wh_encode(wh_decode(((b00, b01), (b10, b11)))))) { exact h11 } { simp_eq }
+      }
+    }
+    rw e00
+    rw e11
+    trans band(beq(ff, ff), beq(bxor(b10, b01), bxor(b10, b01))) {
+      simp_eq
+    } {
+      rw beq_refl(bxor(b10, b01))
+      simp_eq
+    }
+  }
+}
+
+theorem [IPV] wh_blr_iff_codeword (t : WH4) :
+  (wh_is_linear(t) = tt -> t = wh_encode(wh_decode(t))) /\
+  (t = wh_encode(wh_decode(t)) -> wh_is_linear(t) = tt) := by {
+  rw <- wh4_eta(t)
+  exact wh_blr_iff_bits(fst(fst(t)), snd(fst(t)), fst(snd(t)), snd(snd(t)))
+}
+
+theorem [IPV] w2_len_cons6 (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two) (r : W2) :
+  w2_len(cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))) = 6 + w2_len(r) := by {
+  rw w2_len_cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r))))))
+  rw w2_len_cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r)))))
+  rw w2_len_cons(b3, cons(b4, cons(b5, cons(b6, r))))
+  rw w2_len_cons(b4, cons(b5, cons(b6, r)))
+  rw w2_len_cons(b5, cons(b6, r))
+  rw w2_len_cons(b6, r)
+  simp_eq
+}
+
+theorem [IPV] mul6_succ (n : N1) : 6 + 6 * n = 6 * succ(n) := by {
+  have hs : succ(n) = 1 + n := by { simp_eq }
+  rw hs
+  rw n1_mul_add_l(6, 1, n)
+  simp_eq
+}
+
+theorem [IPV] double_le (x : N1) (cap : N1) : x <= cap -> x + x <= cap + cap := by {
+  intro h;
+  apply n1_add_le_add(x, cap, x, cap) { exact h } { exact h }
+}
+
+theorem [IPV] count_step_opaque
+  (x_red : W2) (r_red : W2) (x_eval : W2) (r_eval : W2)
+  (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two) (be : Two) :
+  x_red = cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r_red)))))) ->
+  x_eval = cons(be, r_eval) ->
+  w2_len(r_red) = 6 * w2_len(r_eval) ->
+  w2_len(x_red) = 6 * w2_len(x_eval) := by {
+  intro h1;
+  intro h2;
+  intro hih;
+  rw h1
+  rw w2_len_cons6(b1, b2, b3, b4, b5, b6, r_red)
+  rw h2
+  rw w2_len_cons(be, r_eval)
+  rw hih
+  exact mul6_succ(w2_len(r_eval))
+}
+
+theorem [IPV] alpha_red_count_at (cap : N1) (u : Assign4) (p : ProofWH) (phi : CSP2_4) :
+  |phi| <= cap ->
+  w2_len(alpha_red_at(cap + cap, p, phi)) = 6 * w2_len(eval_2csp4_at(cap, u, phi)) := by {
+  list_ind phi {
+    nil =>
+      intro hcap;
+      rw alpha_red_at_nil(cap + cap, p)
+      rw eval_2csp4_at_nil(cap, u)
+      rw w2_len_nil()
+      simp_eq
+  | cons c rest ih =>
+      intro hcap;
+      apply count_step_opaque(
+        alpha_red_at(cap + cap, p, cons(c, rest)), alpha_red_at(cap + cap, p, rest),
+        eval_2csp4_at(cap, u, cons(c, rest)), eval_2csp4_at(cap, u, rest),
+        chk_blr0_i(p, c), chk_blr1_i(p, c), chk_blr0_j(p, c), chk_blr1_j(p, c), chk_xor_e1(p, c), chk_xor_e12(p, c),
+        eval_con2_4_vals(sym4_nth(u, fst(fst(c))), sym4_nth(u, snd(fst(c))), snd(c))) {
+        apply alpha_red_at_cons(cap + cap, p, c, rest) {
+          apply double_le(|cons(c, rest)|, cap) { exact hcap }
+        }
+      } {
+        apply eval_2csp4_at_cons(cap, u, c, rest) { exact hcap }
+      } {
+        apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+      }
+  }
+}
+
+theorem [IPV] alpha_red_count (u : Assign4) (p : ProofWH) (phi : CSP2_4) :
+  w2_len(alpha_red(p, phi)) = 6 * w2_len(eval_2csp4(u, phi)) := by {
+  apply alpha_red_count_at(|phi|, u, p, phi) {
+    refl
+  }
+}
+
+theorem [IPV] count_ff_cons_tt (bs : W2) : count_ff(cons(tt, bs)) = count_ff(bs) := by {
+  rw count_ff_cons(tt, bs)
+  simp_eq
+}
+
+theorem [IPV] count_ff_cons_ff (bs : W2) : count_ff(cons(ff, bs)) = succ(count_ff(bs)) := by {
+  rw count_ff_cons(ff, bs)
+  simp_eq
+}
+
+theorem [IPV] count_ff_cons_zero (b : Two) (bs : W2) :
+  count_ff(cons(b, bs)) = 0 -> b = tt /\ count_ff(bs) = 0 := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      rw count_ff_cons_ff(bs)
+      intro h;
+      contradiction
+  | inr u =>
+      rw ax_d1_one(u)
+      rw count_ff_cons_tt(bs)
+      intro h;
+      split { refl } { exact h }
+  }
+}
+
+theorem [IPV] count_ff_cons6_tt (r : W2) :
+  count_ff(r) = 0 ->
+  count_ff(cons(tt, cons(tt, cons(tt, cons(tt, cons(tt, cons(tt, r))))))) = 0 := by {
+  intro hr;
+  rw count_ff_cons_tt(cons(tt, cons(tt, cons(tt, cons(tt, cons(tt, r))))))
+  rw count_ff_cons_tt(cons(tt, cons(tt, cons(tt, cons(tt, r)))))
+  rw count_ff_cons_tt(cons(tt, cons(tt, cons(tt, r))))
+  rw count_ff_cons_tt(cons(tt, cons(tt, r)))
+  rw count_ff_cons_tt(cons(tt, r))
+  rw count_ff_cons_tt(r)
+  exact hr
+}
+
+theorem [IPV] wh4_eq_imp_eq (x : WH4) (y : WH4) : wh4_eq(x, y) = tt -> x = y := by {
+  intro h;
+  have h1234 : band(beq(fst(fst(x)), fst(fst(y))), beq(snd(fst(x)), snd(fst(y)))) = tt /\
+    band(beq(fst(snd(x)), fst(snd(y))), beq(snd(snd(x)), snd(snd(y)))) = tt := by {
+    apply band_eq_tt(band(beq(fst(fst(x)), fst(fst(y))), beq(snd(fst(x)), snd(fst(y)))), band(beq(fst(snd(x)), fst(snd(y))), beq(snd(snd(x)), snd(snd(y))))) { exact h }
+  }
+  cases_and h1234 {
+    (h12, h34) =>
+      have hp12 : beq(fst(fst(x)), fst(fst(y))) = tt /\ beq(snd(fst(x)), snd(fst(y))) = tt := by {
+        apply band_eq_tt(beq(fst(fst(x)), fst(fst(y))), beq(snd(fst(x)), snd(fst(y)))) { exact h12 }
+      }
+      have hp34 : beq(fst(snd(x)), fst(snd(y))) = tt /\ beq(snd(snd(x)), snd(snd(y))) = tt := by {
+        apply band_eq_tt(beq(fst(snd(x)), fst(snd(y))), beq(snd(snd(x)), snd(snd(y)))) { exact h34 }
+      }
+      cases_and hp12 {
+        (hb1, hb2) =>
+          cases_and hp34 {
+            (hb3, hb4) =>
+              have e1 : fst(fst(x)) = fst(fst(y)) := by { apply beq_eq_tt(fst(fst(x)), fst(fst(y))) { exact hb1 } }
+              have e2 : snd(fst(x)) = snd(fst(y)) := by { apply beq_eq_tt(snd(fst(x)), snd(fst(y))) { exact hb2 } }
+              have e3 : fst(snd(x)) = fst(snd(y)) := by { apply beq_eq_tt(fst(snd(x)), fst(snd(y))) { exact hb3 } }
+              have e4 : snd(snd(x)) = snd(snd(y)) := by { apply beq_eq_tt(snd(snd(x)), snd(snd(y))) { exact hb4 } }
+              rw <- wh4_eta(x)
+              rw <- wh4_eta(y)
+              rw e1
+              rw e2
+              rw e3
+              rw e4
+              refl
+          }
+      }
+  }
+}
+
+theorem [IPV] encode_blr0 (a : Sym4) : beq(fst(fst(wh_encode(a))), ff) = tt := by {
+  simp_eq
+}
+
+theorem [IPV] encode_blr1 (a : Sym4) :
+  beq(bxor(fst(snd(wh_encode(a))), snd(fst(wh_encode(a)))), snd(snd(wh_encode(a)))) = tt := by {
+  trans beq(bxor(fst(a), snd(a)), bxor(fst(a), snd(a))) {
+    simp_eq
+  } {
+    exact beq_refl(bxor(fst(a), snd(a)))
+  }
+}
+
+theorem [IPV] encode_xor_e1 (ai : Sym4) (aj : Sym4) (d : Sym4) :
+  eval_con2_4_vals(ai, aj, d) = tt ->
+  beq(bxor(fst(snd(wh_encode(ai))), fst(snd(wh_encode(aj)))), fst(d)) = tt := by {
+  intro heval;
+  have hp : beq(bxor(fst(ai), fst(aj)), fst(d)) = tt /\ beq(bxor(snd(ai), snd(aj)), snd(d)) = tt := by {
+    apply band_eq_tt(beq(bxor(fst(ai), fst(aj)), fst(d)), beq(bxor(snd(ai), snd(aj)), snd(d))) { exact heval }
+  }
+  cases_and hp {
+    (hd1, hd2) =>
+      trans beq(bxor(fst(ai), fst(aj)), fst(d)) {
+        simp_eq
+      } {
+        exact hd1
+      }
+  }
+}
+
+theorem [IPV] encode_xor_e12 (ai : Sym4) (aj : Sym4) (d : Sym4) :
+  eval_con2_4_vals(ai, aj, d) = tt ->
+  beq(bxor(snd(snd(wh_encode(ai))), snd(snd(wh_encode(aj)))), bxor(fst(d), snd(d))) = tt := by {
+  intro heval;
+  have hp : beq(bxor(fst(ai), fst(aj)), fst(d)) = tt /\ beq(bxor(snd(ai), snd(aj)), snd(d)) = tt := by {
+    apply band_eq_tt(beq(bxor(fst(ai), fst(aj)), fst(d)), beq(bxor(snd(ai), snd(aj)), snd(d))) { exact heval }
+  }
+  cases_and hp {
+    (hd1_beq, hd2_beq) =>
+      have hd1 : bxor(fst(ai), fst(aj)) = fst(d) := by {
+        apply beq_eq_tt(bxor(fst(ai), fst(aj)), fst(d)) { exact hd1_beq }
+      }
+      have hd2 : bxor(snd(ai), snd(aj)) = snd(d) := by {
+        apply beq_eq_tt(bxor(snd(ai), snd(aj)), snd(d)) { exact hd2_beq }
+      }
+      trans beq(bxor(bxor(fst(ai), snd(ai)), bxor(fst(aj), snd(aj))), bxor(fst(d), snd(d))) {
+        simp_eq
+      } {
+        rw bxor_four(fst(ai), snd(ai), fst(aj), snd(aj))
+        rw hd1
+        rw hd2
+        exact beq_refl(bxor(fst(d), snd(d)))
+      }
+  }
+}
+
+theorem [IPV] complete_step_gadget
+  (ti : WH4) (tj : WH4) (ai : Sym4) (aj : Sym4) (d : Sym4) (r : W2) :
+  eval_con2_4_vals(ai, aj, d) = tt ->
+  wh4_eq(ti, wh_encode(ai)) = tt ->
+  wh4_eq(tj, wh_encode(aj)) = tt ->
+  count_ff(r) = 0 ->
+  count_ff(
+    cons(beq(fst(fst(ti)), ff),
+      cons(beq(bxor(fst(snd(ti)), snd(fst(ti))), snd(snd(ti))),
+        cons(beq(fst(fst(tj)), ff),
+          cons(beq(bxor(fst(snd(tj)), snd(fst(tj))), snd(snd(tj))),
+            cons(beq(bxor(fst(snd(ti)), fst(snd(tj))), fst(d)),
+              cons(beq(bxor(snd(snd(ti)), snd(snd(tj))), bxor(fst(d), snd(d))), r))))))) = 0 := by {
+  intro heval;
+  intro hti;
+  intro htj;
+  intro hr;
+  have eti : ti = wh_encode(ai) := by { apply wh4_eq_imp_eq(ti, wh_encode(ai)) { exact hti } }
+  have etj : tj = wh_encode(aj) := by { apply wh4_eq_imp_eq(tj, wh_encode(aj)) { exact htj } }
+  rw eti
+  rw etj
+  rw encode_blr0(ai)
+  rw encode_blr1(ai)
+  rw encode_blr0(aj)
+  rw encode_blr1(aj)
+  have he1 : beq(bxor(fst(snd(wh_encode(ai))), fst(snd(wh_encode(aj)))), fst(d)) = tt := by {
+    apply encode_xor_e1(ai, aj, d) { exact heval }
+  }
+  have he12 : beq(bxor(snd(snd(wh_encode(ai))), snd(snd(wh_encode(aj)))), bxor(fst(d), snd(d))) = tt := by {
+    apply encode_xor_e12(ai, aj, d) { exact heval }
+  }
+  rw he1
+  rw he12
+  apply count_ff_cons6_tt(r) { exact hr }
+}
+
+theorem [IPV] complete_step_opaque
+  (ti : WH4) (tj : WH4) (ai : Sym4) (aj : Sym4) (d : Sym4)
+  (x_eval : W2) (r_eval : W2) (x_wh : Two) (r_wh : Two) (x_red : W2) (r_red : W2) :
+  x_eval = cons(eval_con2_4_vals(ai, aj, d), r_eval) ->
+  x_wh = band(band(wh4_eq(ti, wh_encode(ai)), wh4_eq(tj, wh_encode(aj))), r_wh) ->
+  x_red = cons(beq(fst(fst(ti)), ff),
+            cons(beq(bxor(fst(snd(ti)), snd(fst(ti))), snd(snd(ti))),
+              cons(beq(fst(fst(tj)), ff),
+                cons(beq(bxor(fst(snd(tj)), snd(fst(tj))), snd(snd(tj))),
+                  cons(beq(bxor(fst(snd(ti)), fst(snd(tj))), fst(d)),
+                    cons(beq(bxor(snd(snd(ti)), snd(snd(tj))), bxor(fst(d), snd(d))), r_red)))))) ->
+  (count_ff(r_eval) = 0 -> r_wh = tt -> count_ff(r_red) = 0) ->
+  count_ff(x_eval) = 0 ->
+  x_wh = tt ->
+  count_ff(x_red) = 0 := by {
+  intro he_eq;
+  intro hw_eq;
+  intro hr_eq;
+  intro hih_fn;
+  intro hcnt;
+  intro hwh;
+  have hcnt2 : count_ff(cons(eval_con2_4_vals(ai, aj, d), r_eval)) = 0 := by {
+    rw <- he_eq
+    exact hcnt
+  }
+  have hwh2 : band(band(wh4_eq(ti, wh_encode(ai)), wh4_eq(tj, wh_encode(aj))), r_wh) = tt := by {
+    rw <- hw_eq
+    exact hwh
+  }
+  have hcnt_pair : eval_con2_4_vals(ai, aj, d) = tt /\ count_ff(r_eval) = 0 := by {
+    apply count_ff_cons_zero(eval_con2_4_vals(ai, aj, d), r_eval) { exact hcnt2 }
+  }
+  have hwh_outer : band(wh4_eq(ti, wh_encode(ai)), wh4_eq(tj, wh_encode(aj))) = tt /\ r_wh = tt := by {
+    apply band_eq_tt(band(wh4_eq(ti, wh_encode(ai)), wh4_eq(tj, wh_encode(aj))), r_wh) { exact hwh2 }
+  }
+  rw hr_eq
+  cases_and hcnt_pair {
+    (heval_c, hcnt_rest) =>
+      cases_and hwh_outer {
+        (hwh_ij, hwh_rest) =>
+          have hwh_pair : wh4_eq(ti, wh_encode(ai)) = tt /\ wh4_eq(tj, wh_encode(aj)) = tt := by {
+            apply band_eq_tt(wh4_eq(ti, wh_encode(ai)), wh4_eq(tj, wh_encode(aj))) { exact hwh_ij }
+          }
+          cases_and hwh_pair {
+            (hwh_i, hwh_j) =>
+              apply complete_step_gadget(ti, tj, ai, aj, d, r_red) {
+                exact heval_c
+              } {
+                exact hwh_i
+              } {
+                exact hwh_j
+              } {
+                apply hih_fn { exact hcnt_rest } { exact hwh_rest }
+              }
+          }
+      }
+  }
+}
+
+theorem [IPV] alpha_red_complete_at (cap : N1) (u : Assign4) (p : ProofWH) (phi : CSP2_4) :
+  |phi| <= cap ->
+  count_ff(eval_2csp4_at(cap, u, phi)) = 0 ->
+  wh_consistent(u, p, phi) = tt ->
+  count_ff(alpha_red_at(cap + cap, p, phi)) = 0 := by {
+  list_ind phi {
+    nil =>
+      intro hcap;
+      intro hcnt;
+      intro hwh;
+      rw alpha_red_at_nil(cap + cap, p)
+      exact count_ff_nil()
+  | cons c rest ih =>
+      intro hcap;
+      intro hcnt;
+      intro hwh;
+      apply complete_step_opaque(
+        wh4_nth(p, fst(fst(c))), wh4_nth(p, snd(fst(c))),
+        sym4_nth(u, fst(fst(c))), sym4_nth(u, snd(fst(c))), snd(c),
+        eval_2csp4_at(cap, u, cons(c, rest)), eval_2csp4_at(cap, u, rest),
+        wh_consistent(u, p, cons(c, rest)), wh_consistent(u, p, rest),
+        alpha_red_at(cap + cap, p, cons(c, rest)), alpha_red_at(cap + cap, p, rest)) {
+        apply eval_2csp4_at_cons(cap, u, c, rest) { exact hcap }
+      } {
+        exact wh_consistent_cons(u, p, c, rest)
+      } {
+        apply alpha_red_at_cons(cap + cap, p, c, rest) {
+          apply double_le(|cons(c, rest)|, cap) { exact hcap }
+        }
+      } {
+        apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+      } {
+        exact hcnt
+      } {
+        exact hwh
+      }
+  }
+}
+
+theorem [IPV] alpha_red_complete (u : Assign4) (p : ProofWH) (phi : CSP2_4) :
+  count_ff(eval_2csp4(u, phi)) = 0 ->
+  wh_consistent(u, p, phi) = tt ->
+  count_ff(alpha_red(p, phi)) = 0 := by {
+  intro hcnt;
+  intro hwh;
+  apply alpha_red_complete_at(|phi|, u, p, phi) {
+    refl
+  } {
+    exact hcnt
+  } {
+    exact hwh
+  }
+}
+
+theorem [IPV] count_ff_le_cons (b : Two) (w : W2) :
+  count_ff(w) <= count_ff(cons(b, w)) := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      rw count_ff_cons_ff(w)
+      sub_auto
+  | inr u =>
+      rw ax_d1_one(u)
+      rw count_ff_cons_tt(w)
+      sub_auto
+  }
+}
+
+theorem [IPV] count_ff_cons_le_succ (b : Two) (w : W2) :
+  count_ff(cons(b, w)) <= succ(count_ff(w)) := by {
+  cases_sum b {
+    inl u =>
+      rw ax_d1_one(u)
+      rw count_ff_cons_ff(w)
+      sub_auto
+  | inr u =>
+      rw ax_d1_one(u)
+      rw count_ff_cons_tt(w)
+      sub_auto
+  }
+}
+
+theorem [IPV] count_ff_le_cons2 (b1 : Two) (b2 : Two) (w : W2) :
+  count_ff(w) <= count_ff(cons(b1, cons(b2, w))) := by {
+  trans_sub count_ff(cons(b2, w)) {
+    exact count_ff_le_cons(b2, w)
+  } {
+    exact count_ff_le_cons(b1, cons(b2, w))
+  }
+}
+
+theorem [IPV] count_ff_le_cons3 (b1 : Two) (b2 : Two) (b3 : Two) (w : W2) :
+  count_ff(w) <= count_ff(cons(b1, cons(b2, cons(b3, w)))) := by {
+  trans_sub count_ff(cons(b2, cons(b3, w))) {
+    exact count_ff_le_cons2(b2, b3, w)
+  } {
+    exact count_ff_le_cons(b1, cons(b2, cons(b3, w)))
+  }
+}
+
+theorem [IPV] count_ff_le_cons4 (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (w : W2) :
+  count_ff(w) <= count_ff(cons(b1, cons(b2, cons(b3, cons(b4, w))))) := by {
+  trans_sub count_ff(cons(b2, cons(b3, cons(b4, w)))) {
+    exact count_ff_le_cons3(b2, b3, b4, w)
+  } {
+    exact count_ff_le_cons(b1, cons(b2, cons(b3, cons(b4, w))))
+  }
+}
+
+theorem [IPV] count_ff_le_cons5 (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (w : W2) :
+  count_ff(w) <= count_ff(cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, w)))))) := by {
+  trans_sub count_ff(cons(b2, cons(b3, cons(b4, cons(b5, w))))) {
+    exact count_ff_le_cons4(b2, b3, b4, b5, w)
+  } {
+    exact count_ff_le_cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, w)))))
+  }
+}
+
+theorem [IPV] count_ff_le_cons6 (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two) (w : W2) :
+  count_ff(w) <= count_ff(cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, w))))))) := by {
+  trans_sub count_ff(cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, w)))))) {
+    exact count_ff_le_cons5(b2, b3, b4, b5, b6, w)
+  } {
+    exact count_ff_le_cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, w))))))
+  }
+}
+
+theorem [IPV] succ_le_ff_at2 (b1 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two) (r : W2) :
+  succ(count_ff(r)) <= count_ff(cons(b1, cons(ff, cons(b3, cons(b4, cons(b5, cons(b6, r))))))) := by {
+  trans_sub count_ff(cons(ff, cons(b3, cons(b4, cons(b5, cons(b6, r)))))) {
+    rw count_ff_cons_ff(cons(b3, cons(b4, cons(b5, cons(b6, r)))))
+    apply n1_succ_mono(count_ff(r), count_ff(cons(b3, cons(b4, cons(b5, cons(b6, r)))))) {
+      exact count_ff_le_cons4(b3, b4, b5, b6, r)
+    }
+  } {
+    exact count_ff_le_cons(b1, cons(ff, cons(b3, cons(b4, cons(b5, cons(b6, r))))))
+  }
+}
+
+theorem [IPV] succ_le_ff_at4 (b1 : Two) (b2 : Two) (b3 : Two) (b5 : Two) (b6 : Two) (r : W2) :
+  succ(count_ff(r)) <= count_ff(cons(b1, cons(b2, cons(b3, cons(ff, cons(b5, cons(b6, r))))))) := by {
+  trans_sub count_ff(cons(ff, cons(b5, cons(b6, r)))) {
+    rw count_ff_cons_ff(cons(b5, cons(b6, r)))
+    apply n1_succ_mono(count_ff(r), count_ff(cons(b5, cons(b6, r)))) {
+      exact count_ff_le_cons2(b5, b6, r)
+    }
+  } {
+    exact count_ff_le_cons3(b1, b2, b3, cons(ff, cons(b5, cons(b6, r))))
+  }
+}
+
+theorem [IPV] succ_le_ff_at5 (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b6 : Two) (r : W2) :
+  succ(count_ff(r)) <= count_ff(cons(b1, cons(b2, cons(b3, cons(b4, cons(ff, cons(b6, r))))))) := by {
+  trans_sub count_ff(cons(ff, cons(b6, r))) {
+    rw count_ff_cons_ff(cons(b6, r))
+    apply n1_succ_mono(count_ff(r), count_ff(cons(b6, r))) {
+      exact count_ff_le_cons(b6, r)
+    }
+  } {
+    exact count_ff_le_cons4(b1, b2, b3, b4, cons(ff, cons(b6, r)))
+  }
+}
+
+theorem [IPV] succ_le_ff_at6 (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (r : W2) :
+  succ(count_ff(r)) <= count_ff(cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(ff, r))))))) := by {
+  trans_sub count_ff(cons(ff, r)) {
+    rw count_ff_cons_ff(r)
+    sub_auto
+  } {
+    exact count_ff_le_cons5(b1, b2, b3, b4, b5, cons(ff, r))
+  }
+}
+
+theorem [IPV] blr_gadget_unsat_step
+  (b_dec : Two)
+  (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two)
+  (r_dec : W2) (r_red : W2) :
+  count_ff(r_dec) <= count_ff(r_red) ->
+  (b2 = tt -> b4 = tt -> b5 = tt -> b6 = tt -> b_dec = tt) ->
+  count_ff(cons(b_dec, r_dec)) <= count_ff(cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r_red))))))) := by {
+  intro hih;
+  have hlhs : count_ff(cons(b_dec, r_dec)) <= succ(count_ff(r_red)) := by {
+    trans_sub succ(count_ff(r_dec)) {
+      exact count_ff_cons_le_succ(b_dec, r_dec)
+    } {
+      apply n1_succ_mono(count_ff(r_dec), count_ff(r_red)) { exact hih }
+    }
+  }
+  cases_sum b2 {
+    inl u2 =>
+      rw ax_d1_one(u2)
+      intro hsound;
+      trans_sub succ(count_ff(r_red)) { exact hlhs } { exact succ_le_ff_at2(b1, b3, b4, b5, b6, r_red) }
+  | inr u2 =>
+      rw ax_d1_one(u2)
+      cases_sum b4 {
+        inl u4 =>
+          rw ax_d1_one(u4)
+          intro hsound;
+          trans_sub succ(count_ff(r_red)) { exact hlhs } { exact succ_le_ff_at4(b1, tt, b3, b5, b6, r_red) }
+      | inr u4 =>
+          rw ax_d1_one(u4)
+          cases_sum b5 {
+            inl u5 =>
+              rw ax_d1_one(u5)
+              intro hsound;
+              trans_sub succ(count_ff(r_red)) { exact hlhs } { exact succ_le_ff_at5(b1, tt, b3, tt, b6, r_red) }
+          | inr u5 =>
+              rw ax_d1_one(u5)
+              cases_sum b6 {
+                inl u6 =>
+                  rw ax_d1_one(u6)
+                  intro hsound;
+                  trans_sub succ(count_ff(r_red)) { exact hlhs } { exact succ_le_ff_at6(b1, tt, b3, tt, tt, r_red) }
+              | inr u6 =>
+                  rw ax_d1_one(u6)
+                  intro hsound;
+                  have hb_dec : b_dec = tt := by {
+                    apply hsound { refl } { refl } { refl } { refl }
+                  }
+                  rw hb_dec
+                  rw count_ff_cons_tt(r_dec)
+                  trans_sub count_ff(r_red) {
+                    exact hih
+                  } {
+                    exact count_ff_le_cons6(b1, tt, b3, tt, tt, tt, r_red)
+                  }
+              }
+          }
+      }
+  }
+}
+
+theorem [IPV] blr_local_sound (ti : WH4) (tj : WH4) (d : Sym4) :
+  beq(bxor(fst(snd(ti)), snd(fst(ti))), snd(snd(ti))) = tt ->
+  beq(bxor(fst(snd(tj)), snd(fst(tj))), snd(snd(tj))) = tt ->
+  beq(bxor(fst(snd(ti)), fst(snd(tj))), fst(d)) = tt ->
+  beq(bxor(snd(snd(ti)), snd(snd(tj))), bxor(fst(d), snd(d))) = tt ->
+  eval_con2_4_vals(wh_decode(ti), wh_decode(tj), d) = tt := by {
+  intro h2;
+  intro h4;
+  intro h5;
+  intro h6;
+  have e2 : bxor(fst(snd(ti)), snd(fst(ti))) = snd(snd(ti)) := by {
+    apply beq_eq_tt(bxor(fst(snd(ti)), snd(fst(ti))), snd(snd(ti))) { exact h2 }
+  }
+  have e4 : bxor(fst(snd(tj)), snd(fst(tj))) = snd(snd(tj)) := by {
+    apply beq_eq_tt(bxor(fst(snd(tj)), snd(fst(tj))), snd(snd(tj))) { exact h4 }
+  }
+  have e5 : bxor(fst(snd(ti)), fst(snd(tj))) = fst(d) := by {
+    apply beq_eq_tt(bxor(fst(snd(ti)), fst(snd(tj))), fst(d)) { exact h5 }
+  }
+  have e6 : bxor(snd(snd(ti)), snd(snd(tj))) = bxor(fst(d), snd(d)) := by {
+    apply beq_eq_tt(bxor(snd(snd(ti)), snd(snd(tj))), bxor(fst(d), snd(d))) { exact h6 }
+  }
+  have e_mid : bxor(fst(d), bxor(snd(fst(ti)), snd(fst(tj)))) = bxor(fst(d), snd(d)) := by {
+    trans bxor(bxor(fst(snd(ti)), fst(snd(tj))), bxor(snd(fst(ti)), snd(fst(tj)))) {
+      rw e5
+      refl
+    } {
+      rw <- bxor_four(fst(snd(ti)), snd(fst(ti)), fst(snd(tj)), snd(fst(tj)))
+      rw e2
+      rw e4
+      exact e6
+    }
+  }
+  have e_snd : bxor(snd(fst(ti)), snd(fst(tj))) = snd(d) := by {
+    apply bxor_cancel_l(fst(d), bxor(snd(fst(ti)), snd(fst(tj))), snd(d)) { exact e_mid }
+  }
+  trans band(beq(bxor(fst(snd(ti)), fst(snd(tj))), fst(d)), beq(bxor(snd(fst(ti)), snd(fst(tj))), snd(d))) {
+    simp_eq
+  } {
+    rw e5
+    rw e_snd
+    rw beq_refl(fst(d))
+    rw beq_refl(snd(d))
+    simp_eq
+  }
+}
+
+theorem [IPV] unsat_step_opaque
+  (b_dec : Two)
+  (b1 : Two) (b2 : Two) (b3 : Two) (b4 : Two) (b5 : Two) (b6 : Two)
+  (x_dec : W2) (r_dec : W2) (x_red : W2) (r_red : W2) :
+  x_dec = cons(b_dec, r_dec) ->
+  x_red = cons(b1, cons(b2, cons(b3, cons(b4, cons(b5, cons(b6, r_red)))))) ->
+  count_ff(r_dec) <= count_ff(r_red) ->
+  (b2 = tt -> b4 = tt -> b5 = tt -> b6 = tt -> b_dec = tt) ->
+  count_ff(x_dec) <= count_ff(x_red) := by {
+  intro hd_eq;
+  intro hr_eq;
+  intro hih;
+  intro hsound;
+  rw hd_eq
+  rw hr_eq
+  apply blr_gadget_unsat_step(b_dec, b1, b2, b3, b4, b5, b6, r_dec, r_red) {
+    exact hih
+  } {
+    exact hsound
+  }
+}
+
+theorem [IPV] alpha_red_unsat_le_at (cap : N1) (p : ProofWH) (phi : CSP2_4) :
+  |phi| <= cap ->
+  count_ff(eval_2csp4_dec_at(cap, p, phi)) <= count_ff(alpha_red_at(cap + cap, p, phi)) := by {
+  list_ind phi {
+    nil =>
+      intro hcap;
+      rw eval_2csp4_dec_at_nil(cap, p)
+      rw alpha_red_at_nil(cap + cap, p)
+      refl
+  | cons c rest ih =>
+      intro hcap;
+      apply unsat_step_opaque(
+        eval_con2_4_vals(wh_decode(wh4_nth(p, fst(fst(c)))), wh_decode(wh4_nth(p, snd(fst(c)))), snd(c)),
+        chk_blr0_i(p, c), chk_blr1_i(p, c), chk_blr0_j(p, c), chk_blr1_j(p, c), chk_xor_e1(p, c), chk_xor_e12(p, c),
+        eval_2csp4_dec_at(cap, p, cons(c, rest)), eval_2csp4_dec_at(cap, p, rest),
+        alpha_red_at(cap + cap, p, cons(c, rest)), alpha_red_at(cap + cap, p, rest)) {
+        apply eval_2csp4_dec_at_cons(cap, p, c, rest) { exact hcap }
+      } {
+        apply alpha_red_at_cons(cap + cap, p, c, rest) {
+          apply double_le(|cons(c, rest)|, cap) { exact hcap }
+        }
+      } {
+        apply ih { apply cons_rest_le(cap, c, rest) { exact hcap } }
+      } {
+        exact blr_local_sound(wh4_nth(p, fst(fst(c))), wh4_nth(p, snd(fst(c))), snd(c))
+      }
+  }
+}
+
+theorem [IPV] alpha_red_unsat_le (p : ProofWH) (phi : CSP2_4) :
+  count_ff(eval_2csp4_dec(p, phi)) <= count_ff(alpha_red(p, phi)) := by {
+  apply alpha_red_unsat_le_at(|phi|, p, phi) {
+    refl
+  }
+}
+
+theorem [IPV] n1_mul_mono_r (k : N1) (x : N1) (y : N1) :
+  x <= y -> k * x <= k * y := by {
+  n1_ind k {
+    zero =>
+      intro h;
+      have hz1 : 0 * x = 0 := by { simp_eq }
+      have hz2 : 0 * y = 0 := by { simp_eq }
+      rw hz1
+      rw hz2
+      sub_auto
+  | succ k0 ih =>
+      intro h;
+      have hs1 : succ(k0) * x = x + k0 * x := by { simp_eq }
+      have hs2 : succ(k0) * y = y + k0 * y := by { simp_eq }
+      rw hs1
+      rw hs2
+      have hih : k0 * x <= k0 * y := by {
+        apply ih { exact h }
+      }
+      apply n1_add_le_add(x, y, k0 * x, k0 * y) { exact h } { exact hih }
+  }
+}
+
+theorem [IPV] ring_a_6l (a : N1) (l : N1) : a * (6 * l) = 6 * (a * l) := by {
+  n1_ind a {
+    zero => simp_eq
+  | succ a0 ih =>
+      trans (6 * l + a0 * (6 * l)) { simp_eq } {
+        rw ih
+        trans (6 * (l + a0 * l)) {
+          sym
+          exact n1_mul_add_l(6, l, a0 * l)
+        } {
+          simp_eq
+        }
+      }
+  }
+}
+
+theorem [IPV] ring_6_be (b : N1) (e : N1) : 6 * (b * e) = (6 * b) * e := by {
+  sym
+  exact n1_mul_assoc(6, b, e)
+}
+
+theorem [IPV] gap_preserve_opaque (a : N1) (b : N1) (l1 : N1) (l2 : N1) (e1 : N1) (e2 : N1) :
+  l2 = 6 * l1 ->
+  e1 <= e2 ->
+  a * l1 <= b * e1 ->
+  a * l2 <= (6 * b) * e2 := by {
+  intro hl;
+  intro he;
+  intro hgap;
+  rw hl
+  rw ring_a_6l(a, l1)
+  have h1 : 6 * (a * l1) <= 6 * (b * e1) := by {
+    apply n1_mul_mono_r(6, a * l1, b * e1) { exact hgap }
+  }
+  have h2 : (6 * b) * e1 <= (6 * b) * e2 := by {
+    apply n1_mul_mono_r(6 * b, e1, e2) { exact he }
+  }
+  trans_sub (6 * (b * e1)) {
+    exact h1
+  } {
+    rw ring_6_be(b, e1)
+    exact h2
+  }
+}
+
+theorem [IPV] alpha_red_gap_preserve (a : N1) (b : N1) (u : Assign4) (p : ProofWH) (phi : CSP2_4) :
+  a * w2_len(eval_2csp4(u, phi)) <= b * count_ff(eval_2csp4_dec(p, phi)) ->
+  a * w2_len(alpha_red(p, phi)) <= (6 * b) * count_ff(alpha_red(p, phi)) := by {
+  intro hgap;
+  apply gap_preserve_opaque(a, b, w2_len(eval_2csp4(u, phi)), w2_len(alpha_red(p, phi)), count_ff(eval_2csp4_dec(p, phi)), count_ff(alpha_red(p, phi))) {
+    exact alpha_red_count(u, p, phi)
+  } {
+    exact alpha_red_unsat_le(p, phi)
+  } {
+    exact hgap
+  }
+}
