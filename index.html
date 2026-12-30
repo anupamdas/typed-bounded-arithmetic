@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Polly Proof Assistant — Multi-Sorted Bounded Arithmetic Studio</title>
+  <meta
+    name="description"
+    content="Interactive browser proof assistant, complexity bound inspector, ¬¬+Dialectica/KPT program extractor, and Rocq certificate exporter for multi-sorted bounded arithmetic (IPV, PV, IS12, S12, ..., IS2, S2)."
+  />
+  <link
+    rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310755b'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-family='Georgia,serif' font-size='20' font-weight='bold' fill='white'%3EP%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="topbar-brand">
+      <div class="brand-mark" aria-hidden="true">P</div>
+      <div class="brand-copy">
+        <div class="brand-title-row">
+          <h1 class="brand-title">Polly Proof Assistant</h1>
+          <span class="version-badge" title="Experimental prerelease software at the pre-alpha / alpha stage; Layer 1 kernel frozen at v0">v0.1-alpha · Pre-Alpha</span>
+        </div>
+        <p class="brand-subtitle">Multi-Sorted Bounded Arithmetic · Experimental Pre-Alpha Studio · Frozen v0 Kernel in WebAssembly</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="kernel-status" class="status-pill status-loading" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="kernel-status-text">Initializing WASM kernel…</span>
+      </div>
+
+      <label class="auto-check-toggle" for="chk-auto-check" title="Automatically re-verify 320ms after editing">
+        <input id="chk-auto-check" type="checkbox" checked />
+        <span>Auto-Check</span>
+      </label>
+
+      <button id="btn-verify" class="btn btn-primary" type="button" title="Verify current module (Ctrl+Enter)">
+        Verify Module
+        <kbd>Ctrl+↵</kbd>
+      </button>
+
+      <button id="btn-new-scratch" class="btn btn-secondary" type="button" title="Create a blank scratch .polly module">
+        New Scratch
+      </button>
+
+      <button id="btn-reset-layout" class="btn btn-ghost" type="button" title="Restore default pane sizes (sidebar, editor, hover, workbench)">
+        Reset Layout
+      </button>
+
+      <a
+        id="repo-link"
+        class="btn btn-ghost"
+        href="https://github.com/anupamdas/typed-bounded-arithmetic"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        GitHub Repo
+      </a>
+
+      <button id="btn-theme" class="btn btn-ghost" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+        <span id="theme-label">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Navigation Sidebar: Corpus & Case Studies -->
+    <aside class="sidebar" aria-label="Case Studies and Standard Library">
+      <div class="sidebar-header">
+        <div class="sidebar-title-row">
+          <h2 class="pane-heading">Modules &amp; Case Studies</h2>
+          <button id="btn-toggle-sidebar" class="icon-btn mobile-only" type="button" aria-label="Collapse sidebar">×</button>
+        </div>
+        <label class="search-wrap" for="corpus-search">
+          <span class="visually-hidden">Filter modules</span>
+          <input
+            id="corpus-search"
+            class="search-input"
+            type="search"
+            placeholder="Filter §8, stdlib, IS12, S12, S2, KPT…"
+            autocomplete="off"
+          />
+        </label>
+      </div>
+
+      <nav id="corpus-list" class="corpus-list" aria-label="Module list"></nav>
+
+      <footer class="sidebar-footer">
+        <div class="architecture-note">
+          <strong>Polly v0.1 (0.1.0-alpha · Pre-Alpha)</strong>
+          <span>Experimental pre-alpha/alpha prerelease software. Zero-dependency Rust kernel frozen at <code>v0</code>, compiled to <code>wasm32</code> and aligned with <code>KernelChecker.v</code>. Archived benchmark trials evaluated unmodified <code>v0</code>.</span>
+        </div>
+      </footer>
+    </aside>
+
+    <div
+      id="split-sidebar"
+      class="splitter splitter-v"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar (drag, arrow keys; double-click to reset)"
+      title="Drag to resize sidebar · double-click to reset"
+      tabindex="0"
+    ></div>
+
+    <!-- Center Editor Pane -->
+    <section class="editor-pane" aria-label="polly Source Editor">
+      <div id="guide-banner" class="guide-banner">
+        <div class="guide-head">
+          <div class="guide-meta">
+            <span id="guide-section" class="section-tag">Tutorial</span>
+            <h2 id="guide-title" class="guide-title">Loading module…</h2>
+            <div id="guide-footprints" class="footprint-row"></div>
+          </div>
+          <div class="guide-controls">
+            <button id="btn-fill-holes" class="btn btn-accent hidden" type="button">
+              Fill Proof Holes
+            </button>
+            <button id="btn-reset-source" class="btn btn-ghost btn-sm hidden" type="button">
+              Reset
+            </button>
+            <button id="btn-download-source" class="btn btn-ghost btn-sm" type="button">
+              Download .polly
+            </button>
+            <button id="btn-toggle-guide" class="btn btn-ghost btn-sm" type="button" aria-expanded="true">
+              Hide Guide
+            </button>
+          </div>
+        </div>
+        <div id="guide-body" class="guide-body">
+          <p id="guide-summary" class="guide-summary"></p>
+          <div id="guide-quick-actions" class="quick-chips"></div>
+        </div>
+      </div>
+
+      <div class="editor-toolbar">
+        <div class="file-tab">
+          <span id="editor-filename" class="file-name">interactive_hole_tutorial.polly</span>
+          <span id="dirty-indicator" class="dirty-badge hidden">Modified</span>
+        </div>
+        <div class="editor-stats">
+          <span id="editor-module-name" class="meta-chip">module: —</span>
+          <span id="editor-cursor-pos" class="meta-chip">Ln 1, Col 1</span>
+        </div>
+      </div>
+
+      <div class="editor-shell">
+        <div id="editor-gutter" class="editor-gutter" aria-hidden="true"></div>
+        <div class="editor-stack">
+          <pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre>
+          <textarea
+            id="source-editor"
+            class="source-editor"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            autocorrect="off"
+            wrap="off"
+            aria-label=".polly proof source code"
+          ></textarea>
+        </div>
+      </div>
+
+      <div
+        id="split-hover"
+        class="splitter splitter-h"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize LSP hover panel (drag, arrow keys; double-click to reset)"
+        title="Drag to resize hover panel · double-click to reset"
+        tabindex="0"
+      ></div>
+
+      <div id="hover-bar" class="hover-bar" aria-live="polite">
+        <span class="hover-label">LSP Hover</span>
+        <div id="hover-content" class="hover-content">
+          Move cursor onto a <code>def</code>, <code>rec def</code>, <code>theorem</code>, or <code>?hole</code> to inspect types, Theorem 2.11 bounds, or open sequents.
+        </div>
+      </div>
+    </section>
+
+    <div
+      id="split-workbench"
+      class="splitter splitter-v"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize Proofs &amp; Goals workbench (drag, arrow keys; double-click to reset)"
+      title="Drag to resize workbench · double-click to reset"
+      tabindex="0"
+    ></div>
+
+    <!-- Right Workbench: Proofs, Eval/Bounds, Extraction, Rocq Certificate -->
+    <section class="workbench-pane" aria-label="Inspection, Evaluation, Extraction, and Certificates">
+      <div class="tab-bar" role="tablist" aria-label="Workbench Views">
+        <button
+          id="tab-btn-proofs"
+          class="tab-btn active"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="tab-panel-proofs"
+          data-tab="proofs"
+        >
+          Proofs &amp; Goals
+          <span id="tab-badge-proofs" class="tab-badge">0</span>
+        </button>
+        <button
+          id="tab-btn-eval"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="tab-panel-eval"
+          data-tab="eval"
+        >
+          Eval &amp; Bounds
+        </button>
+        <button
+          id="tab-btn-extract"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="tab-panel-extract"
+          data-tab="extract"
+        >
+          Extraction
+        </button>
+        <button
+          id="tab-btn-rocq"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="tab-panel-rocq"
+          data-tab="rocq"
+        >
+          Rocq Cert
+        </button>
+      </div>
+
+      <!-- Tab 1: Proofs & Goals -->
+      <div id="tab-panel-proofs" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-proofs">
+        <div id="verify-summary-card" class="summary-banner"></div>
+
+        <div id="infoview-section" class="panel-section">
+          <h3 class="section-subtitle">Live Goal at Cursor (Infoview)</h3>
+          <div id="infoview-card" class="infoview-card empty-state">
+            Move the editor cursor inside a theorem proof or onto a <code>?hole</code> to inspect the live sequent state.
+          </div>
+        </div>
+
+        <div id="diagnostics-section" class="panel-section hidden">
+          <h3 class="section-subtitle">Diagnostics</h3>
+          <div id="diagnostics-list" class="stack-list"></div>
+        </div>
+
+        <div id="holes-section" class="panel-section hidden">
+          <h3 class="section-subtitle">Open Goal Holes (Γ; Δ ⊢ φ)</h3>
+          <div id="holes-list" class="stack-list"></div>
+        </div>
+
+        <div id="imports-types-section" class="panel-section hidden">
+          <h3 class="section-subtitle">Imports &amp; Algebraic Type Aliases</h3>
+          <div id="imports-types-list" class="compact-list"></div>
+        </div>
+
+        <div class="panel-section">
+          <div class="section-head-row">
+            <h3 class="section-subtitle">Theorems &amp; Proof Footprints</h3>
+            <span id="theorems-count-label" class="muted-count">0 theorems</span>
+          </div>
+          <div id="theorems-list" class="stack-list"></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Standard-Model Evaluator & Cobham Bounds -->
+      <div id="tab-panel-eval" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-eval">
+        <div class="panel-section">
+          <h3 class="section-subtitle">Standard-Model Term Evaluator</h3>
+          <p class="panel-help">
+            Evaluate closed <code>.polly</code> terms inside the current module context with exact Cobham work cost and Theorem 2.11 bounding polynomials.
+          </p>
+          <div class="eval-form">
+            <input
+              id="eval-expr-input"
+              class="text-input mono"
+              type="text"
+              placeholder="e.g. cut_weight(cons(ff, cons(tt, nil[Two])), cons((0, 1), nil[Edge]))"
+              aria-label="Closed term expression to evaluate"
+            />
+            <button id="btn-run-eval" class="btn btn-primary" type="button">Run Eval</button>
+          </div>
+          <div id="eval-presets" class="preset-chips"></div>
+          <div id="eval-result-box" class="result-box empty-state">
+            Choose a sample expression or type any closed expression and click <strong>Run Eval</strong>.
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="section-head-row">
+            <h3 class="section-subtitle">Theorem 2.11 Cobham Polynomial Bounds</h3>
+            <span id="defs-count-label" class="muted-count">0 definitions</span>
+          </div>
+          <div id="bounds-table-wrap" class="table-wrap"></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Layer 4 Program Extraction -->
+      <div id="tab-panel-extract" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-extract">
+        <div class="panel-section">
+          <h3 class="section-subtitle">¬¬ + Dialectica &amp; KPT Program Extraction</h3>
+          <p class="panel-help">
+            Gated at Tier ≤ 1 (<code>IPV</code>, <code>PV</code>, <code>IS12</code>, <code>S12</code>). Classical proofs pass self-checking Gödel–Gentzen ¬¬-translation before extraction and IR simplification (<code>simplify_htm</code>).
+          </p>
+
+          <div class="controls-grid">
+            <label class="field-label" for="extract-theorem">
+              Theorem
+              <select id="extract-theorem" class="select-input">
+                <option value="">All extractable theorems</option>
+              </select>
+            </label>
+
+            <label class="field-label" for="extract-target">
+              Target Language
+              <select id="extract-target" class="select-input">
+                <option value="ir">Higher-Order IR</option>
+                <option value="ocaml">OCaml (standalone)</option>
+                <option value="haskell">Haskell (standalone)</option>
+                <option value="lisp">Common Lisp (standalone)</option>
+                <option value="rust">Rust (standalone)</option>
+                <option value="python">Python 3 (standalone)</option>
+              </select>
+            </label>
+
+            <label class="field-label" for="extract-mode">
+              Protocol Mode
+              <select id="extract-mode" class="select-input">
+                <option value="auto">Auto (Π₂ / KPT)</option>
+                <option value="witness">Π₂ Polynomial Witness</option>
+                <option value="kpt">KPT Student–Teacher</option>
+              </select>
+            </label>
+
+            <label class="checkbox-field" for="extract-force-neg">
+              <input id="extract-force-neg" type="checkbox" />
+              <span>Force ¬¬-translation</span>
+            </label>
+          </div>
+
+          <div class="action-bar">
+            <button id="btn-run-extract" class="btn btn-primary" type="button">Extract Program</button>
+            <button id="btn-copy-extract" class="btn btn-ghost btn-sm" type="button">Copy Code</button>
+            <button id="btn-download-extract" class="btn btn-ghost btn-sm" type="button">Download</button>
+          </div>
+
+          <div id="extract-status" class="status-note hidden"></div>
+          <pre id="extract-output" class="code-output"><code>// Select a theorem (or Auto-extract all) and click "Extract Program".</code></pre>
+        </div>
+      </div>
+
+      <!-- Tab 4: Layer 1 Rocq Certificate & S-Expressions -->
+      <div id="tab-panel-rocq" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-rocq">
+        <div class="panel-section">
+          <h3 class="section-subtitle">Trusted Certificate Export</h3>
+          <p class="panel-help">
+            Slice any theorem's transitive <code>KProof::Lemma</code> dependency closure via <code>slice_module_by_names</code> and export an independently checkable certificate for axiom-free <code>rocq/theories/KernelChecker.v</code>.
+          </p>
+
+          <div class="controls-grid controls-grid-2">
+            <label class="field-label" for="cert-theorem">
+              Theorem Scope
+              <select id="cert-theorem" class="select-input">
+                <option value="">Full module closure</option>
+              </select>
+            </label>
+
+            <label class="field-label" for="cert-format">
+              Certificate Format
+              <select id="cert-format" class="select-input">
+                <option value="rocq">Rocq (.v for KernelChecker.v)</option>
+                <option value="sexpr">Layer 1 S-Expression (.sexpr)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="action-bar">
+            <button id="btn-run-cert" class="btn btn-primary" type="button">Export Certificate</button>
+            <button id="btn-copy-cert" class="btn btn-ghost btn-sm" type="button">Copy</button>
+            <button id="btn-download-cert" class="btn btn-ghost btn-sm" type="button">Download</button>
+          </div>
+
+          <div id="cert-meta" class="cert-meta hidden"></div>
+          <div class="coqc-tip">
+            <code>coqc -Q rocq/theories MuPV exported_certificate.v</code>
+          </div>
+          <pre id="cert-output" class="code-output"><code>(* Select scope and click "Export Certificate" to emit a Rocq or Layer 1 S-expression certificate. *)</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./layout.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
